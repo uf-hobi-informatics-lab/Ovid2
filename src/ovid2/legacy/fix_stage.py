@@ -22,10 +22,10 @@ directory. The legacy ``commonFunctions`` / ``settings`` / ``ovid_logging``
 modules are provided by :mod:`ovid2.legacy.fix_shim` so the scripts see the
 Ovid2 Spark session and write through the legacy single-file CSV writer.
 
-Ovid2 orchestration for a ``legacy_ovid`` run therefore becomes two-phase:
-format → dedup → map for **every** table (each writes ``mapped_<t>.csv`` to
-the scratch dir), then this fix stage, then the ``fixed_<t>.csv`` files are
-read back and written to the output address.
+Ovid2 orchestration (``ovid2.legacy.runner``) maps a table, then fixes and
+publishes every table whose fix inputs are mapped (:func:`fix_plan`), so a
+table lands in the output as soon as it is done; tables the multi-table
+fixes rewrite are published after those fixes.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ import ast
 import contextlib
 import logging
 import os
+import re
 import runpy
 import sys
 import time
@@ -562,6 +563,86 @@ def run_multi_table_fixes(
             )
 
 
+# -- fix dependencies (per-table publishing) -----------------------------------
+#
+# Legacy mapped *every* table before fixing any, so a fix could read any
+# other table's ``mapped_<t>.csv``. To publish each table as soon as it is
+# done, the runner needs to know which tables a table's fixes read (they
+# must be mapped first) and which tables the multi-table fixes rewrite
+# (they can only be published after those fixes). Both come from the
+# vendored ``fixes`` dicts — parsed, never executed.
+
+#: ``mapped_<t>.csv`` / ``fixed_<t>.csv`` references inside ``src1`` / ``src2``.
+_TABLE_REF = re.compile(r"(?:mapped|fixed)_([a-z0-9_]+)\.csv")
+
+#: Fixes that read another table's mapped file under a hard-coded name
+#: (not via ``src1`` / ``src2``).
+IMPLICIT_FIX_INPUTS: dict[str, tuple[str, ...]] = {
+    "future_date_to_null_fix": ("harvest",),
+    "null_date_to_harvest_refresh_fix": ("harvest",),
+}
+
+#: Tables a ``multi_tables_fixer.py`` fix rewrites in ``fixer_output``.
+#: A multi-table fix missing here defers *every* table (safe default).
+MULTI_FIX_OUTPUTS: dict[str, tuple[str, ...]] = {
+    "loinc_mover_fix": ("lab_result_cm", "obs_clin", "obs_gen"),
+    "sync_private_address_from_lds_fix": ("private_address_history",),
+}
+
+
+@dataclass(frozen=True)
+class FixPlan:
+    """When each table of a legacy run may be fixed and published.
+
+    Attributes:
+        inputs: ``table -> tables`` whose phase 1 (map) must be over before
+            the table's fixes may run (they read those mapped files).
+        deferred: Tables the multi-table fixes rewrite; they are published
+            only after those fixes. ``None`` means every table (an unknown
+            multi-table fix).
+    """
+
+    inputs: dict[str, frozenset[str]]
+    deferred: frozenset[str] | None
+
+    def is_deferred(self, table: str) -> bool:
+        """Return whether ``table`` waits for the multi-table fixes."""
+        return self.deferred is None or table in self.deferred
+
+
+def _referenced_tables(entry: LegacyFixEntry) -> set[str]:
+    refs = set(_TABLE_REF.findall(f"{entry.src1},{entry.src2}"))
+    refs.update(IMPLICIT_FIX_INPUTS.get(entry.fix_name, ()))
+    return refs
+
+
+def fix_plan(partner: str) -> FixPlan:
+    """Return the :class:`FixPlan` of ``partner``'s vendored fixer scripts."""
+    folder = vendor_root() / "partners" / vendor_partner(partner) / "fixer_scripts"
+    inputs: dict[str, frozenset[str]] = {}
+    for table in fixer_tables(partner):
+        refs: set[str] = set()
+        script = folder / f"{table}_fixer.py"
+        for entry in read_fixes(script) if script.is_file() else []:
+            refs |= _referenced_tables(entry)
+        refs.discard(table)
+        inputs[table] = frozenset(refs)
+    multi = folder / "multi_tables_fixer.py"
+    deferred: set[str] = set()
+    for entry in read_fixes(multi) if multi.is_file() else []:
+        outputs = MULTI_FIX_OUTPUTS.get(entry.fix_name)
+        if outputs is None:
+            logger.warning(
+                "multi-table fix %s has no declared outputs; every table of %s "
+                "is published after the multi-table fixes",
+                entry.fix_name,
+                partner,
+            )
+            return FixPlan(inputs=inputs, deferred=None)
+        deferred.update(outputs)
+    return FixPlan(inputs=inputs, deferred=frozenset(deferred))
+
+
 def run_fix_stage(
     spark: SparkSession,
     *,
@@ -592,33 +673,80 @@ def run_fix_stage(
     """
     failures: dict[str, str] = {}
     for table in tables:
-        raise_if_cancelled()
-        started = time.monotonic()
+        error = fix_one_table(
+            spark,
+            partner=partner,
+            table=table,
+            work_root=work_root,
+            folder_label=folder_label,
+            on_table=on_table,
+            on_fix=on_fix,
+        )
+        if error is not None:
+            failures[table] = error
+    error = fix_multi_tables(
+        spark, partner=partner, work_root=work_root, folder_label=folder_label, on_fix=on_fix
+    )
+    if error is not None:
+        failures[MULTI_TABLES] = error
+    return failures
+
+
+def fix_one_table(
+    spark: SparkSession,
+    *,
+    partner: str,
+    table: str,
+    work_root: str,
+    folder_label: str,
+    on_table: Callable[[str, str], None] | None = None,
+    on_fix: FixCallback | None = None,
+) -> str | None:
+    """Run one table's legacy fixes; return the failure message or ``None``.
+
+    A cancel propagates (``KeyboardInterrupt``); any other error is logged
+    and returned, as legacy quarantined only that table.
+    """
+    raise_if_cancelled()
+    started = time.monotonic()
+    if on_table is not None:
+        on_table(table, "active")
+    try:
+        run_table_fixes(
+            spark,
+            partner=partner,
+            table=table,
+            work_root=work_root,
+            folder_label=folder_label,
+            on_fix=on_fix,
+        )
+        logger.info("legacy fixes for %s took %.1fs", table, time.monotonic() - started)
+        return None
+    except Exception as exc:
+        raise_if_cancelled(exc)
+        logger.exception("legacy fix stage failed for %s", table)
+        return str(exc)
+    finally:
         if on_table is not None:
-            on_table(table, "active")
-        try:
-            run_table_fixes(
-                spark,
-                partner=partner,
-                table=table,
-                work_root=work_root,
-                folder_label=folder_label,
-                on_fix=on_fix,
-            )
-            logger.info("legacy fixes for %s took %.1fs", table, time.monotonic() - started)
-        except Exception as exc:
-            raise_if_cancelled(exc)
-            logger.exception("legacy fix stage failed for %s", table)
-            failures[table] = str(exc)
-        finally:
-            if on_table is not None:
-                on_table(table, "waiting")
+            on_table(table, "waiting")
+
+
+def fix_multi_tables(
+    spark: SparkSession,
+    *,
+    partner: str,
+    work_root: str,
+    folder_label: str,
+    on_fix: FixCallback | None = None,
+) -> str | None:
+    """Run ``multi_tables_fixer.py``; return the failure message or ``None``."""
+    raise_if_cancelled()
     try:
         run_multi_table_fixes(
             spark, partner=partner, work_root=work_root, folder_label=folder_label, on_fix=on_fix
         )
+        return None
     except Exception as exc:
         raise_if_cancelled(exc)
         logger.exception("legacy multi_tables_fixer failed")
-        failures["multi_tables"] = str(exc)
-    return failures
+        return str(exc)

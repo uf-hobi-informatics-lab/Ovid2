@@ -1413,7 +1413,7 @@ def navigator_page(
     group_by: str = "cdm",
     include_unused: bool = False,
 ) -> HTMLResponse:
-    """The Ovid Atlas: the whole workspace as one lane board.
+    """The pipeline navigator: the whole workspace as one lane board.
 
     Three orthogonal layers — storage, compute, algorithms. Every run config
     is one pipeline component (name · shape · material · input → output)

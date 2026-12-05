@@ -9,6 +9,14 @@ audience: [user, admin]
 `/runs/<instance_id>` shows a run's live canvas, timeline and console.
 The **Jobs** page lists every run. See [Jobs & runs](../03-web-panel/jobs.md).
 
+The console's *Tables* list shows counts per status, for example
+`12 done · 1 running · 3 waiting · 9 queued`. A table is in the output
+once its row is **done**. On a legacy-port run, a table whose fixes read a
+later table (for example `provider`, which reads `obs_gen`), or one that a
+multi-table fix rewrites, shows as *waiting*, with the reason in its detail.
+A table with no input file in the batch shows as **skipped**. That is not
+a failure.
+
 ## In the terminal
 
 ```bash
@@ -120,7 +128,7 @@ reads *paused*. Health and DQ runs hold between checks. One-shot jobs
 (exports) cannot pause.
 
 - **Web**: **‖** on the pipeline's card or run console in the
-  [Atlas](../03-web-panel/navigator.md#running-pausing-cancelling); **▶**
+  [navigator](../03-web-panel/navigator.md#running-pausing-stopping); **▶**
   resumes with the next table.
 - **API**: `POST /api/v1/jobs/{job_id}/pause` and `…/resume`.
 - **MCP**: `pause_job` / `resume_job` (proposals for the assistant).

@@ -55,7 +55,7 @@ touching the others:
 | Formatter / mapper / fixer spec engines, transforms library | PCORnet → OMOP converter (18/18 tables) |
 | CDM registry (`CdmHandle`) and semantic layer (vocabularies + bindings) | Clinical vocabularies: LOINC, SNOMED, ICD-10/9-CM, RxNorm, NDC, OMOP CONCEPT |
 | Data-health check framework (operators, packages, reports) | PCORnet EDC check packages (`dcq_v7_03`, `20r1`) and clinical fixers |
-| Web panel, REST API, MCP server, LLM assistant, scheduler, Ovid Atlas (navigator), Report Studio | `hash_id` patient-identifier hashing, PHI-aware defaults |
+| Web panel, REST API, MCP server, LLM assistant, scheduler, Navigator, Report Studio | `hash_id` patient-identifier hashing, PHI-aware defaults |
 
 A new domain is a new CDM directory (`resources/cdms/<model>/`), optional
 vocabularies and bindings (`resources/semantic/`), and pipeline specs — see
@@ -65,7 +65,7 @@ vocabularies and bindings (`resources/semantic/`), and pipeline specs — see
 Around that engine sits an event-driven display layer, a pip/pipx-installable
 package, XDG-compliant paths, a **web control panel + JSON API**, an
 **MCP server** for AI agents, an optional **LLM assistant**, the
-**Ovid Atlas** — a live, workspace-wide board of every workflow and pipeline
+**Navigator** — a live, workspace-wide board of every workflow and pipeline
 across storage ⟂ compute ⟂ algorithms, where you run, pause at a table
 boundary, resume and edit pipelines and trace every field to the functions
 applied to it — a
@@ -96,7 +96,7 @@ deploying organization (see [Pipelines](#pipelines-adapters-mappers--fixes)).
 | Web control panel + JSON API + MCP server | Feature-complete, alpha |
 | Web authentication (OIDC SSO + RBAC) | Implemented, **on by default** outside dev instances |
 | LLM assistant (general + System 1) | Implemented, **off until you configure a model** |
-| Ovid Atlas (workspace board, pause / resume, field-level lineage, declarative UDFs) | Implemented, alpha |
+| Navigator (workspace board, run history, pause / resume, field-level lineage, declarative UDFs) | Implemented, alpha |
 | Report Studio (reports, charts, themes, sharing, exports) | Implemented, alpha |
 | Native drivers | `disc`, `s3`, `azure_blob`, `snowflake`, `access`; the rest run through a legacy adapter |
 | Version | `0.1.0` (pre-1.0; no stability guarantees) |
@@ -118,7 +118,7 @@ deploying organization (see [Pipelines](#pipelines-adapters-mappers--fixes)).
 - [Data health & EDC checks](#data-health--edc-checks)
 - [Web control panel & MCP](#web-control-panel--mcp)
 - [LLM assistant](#llm-assistant)
-- [Ovid Atlas (navigator)](#ovid-atlas-navigator)
+- [Navigator](#navigator)
 - [Report Studio](#report-studio)
 - [Scheduling & the worker](#scheduling--the-worker)
 - [Testing](#testing)
@@ -522,7 +522,7 @@ tier read exactly what the pipeline wrote. A daemon sampler thread emits cheap
 Every engine runs a pipeline's tables **one at a time**. On entering each
 stage of a table, `core/pipeline.py` emits a `stage.progress` *enter* event
 (`stage_entered`, with `extra.lazy` for steps that only build the lazy plan),
-so the run console and the Atlas show the real chain and never present lazy
+so the run console and the navigator show the real chain and never present lazy
 plan time as work. Between tables (and between health checks) every loop
 calls `core.pause.gate`: an operator **pause** (`POST /api/v1/jobs/{id}/pause`,
 mirrored by the worker to a `{WORK_DIR}/pause-<id>` flag file) holds the run
@@ -685,7 +685,7 @@ in `<pipeline>/transforms/assignments.yaml` run in their own **transform**
 stage (deduplicate → transform → map); user-defined transforms (UDFs) are
 declarative chains or `derive_column` computed columns whose Spark-SQL
 expression must pass `ovid2.config.sql_expr_guard` — apply them from the
-[Ovid Atlas](#ovid-atlas-navigator). The catalogue
+[Navigator](#navigator). The catalogue
 is browsable at `GET /api/v1/transforms` and via MCP. See
 [`docs/transforms.md`](docs/transforms.md).
 
@@ -1117,7 +1117,7 @@ See [`docs/pipelines.md`](docs/pipelines.md#health-checks-report-cycle-packages-
 JSON API at `/api/v1` (**186 paths**; interactive docs at `/docs`, schema at `/openapi.json`) and a live D3
 run canvas. Submit, monitor, pause / resume, cancel, rerun, and schedule runs; chain pipelines into
 **workflows** on a visual canvas; browse
-the whole workspace on the **Ovid Atlas** (`/navigator`), pipelines, formatters, mappers, transforms,
+the whole workspace on the **Navigator** (`/navigator`), pipelines, formatters, mappers, transforms,
 connections, addresses, engines, CDMs, health reports, research reports (Report Studio), and the Data Space; edit configs and secrets (secret
 *values* are never returned by the API). Appearance is themeable: eight
 built-in themes (sorted A to Z; **Data Factory** "LINE ONE" by default,
@@ -1215,40 +1215,45 @@ allow-list of Ovid2 API routes
 
 Full guide: [`docs/llm.md`](docs/llm.md).
 
-## Ovid Atlas (navigator)
+## Navigator
 
-**Operate → Navigator** (`/navigator`) is the **Ovid Atlas**: the whole
-workspace drawn as one live lane board across the three independent layers
-— **storage** ⟂ **compute** ⟂ **algorithms**. It is built statically (JSON /
+**Operate → Navigator** (`/navigator`) draws the whole workspace as one
+live, always-dark lane board across the three independent layers —
+**storage** ⟂ **compute** ⟂ **algorithms**. It is built statically (JSON /
 YAML / `ast`, `web/services/atlas_svc.py`); nothing reads data until you ask
 for sample rows, and no secret is ever loaded.
 
-- **Pipeline components.** Every saved pipeline is one component: *name*
-  (clock, ▶ ‖ ■, status) · *shape* (run kind · package) · *material* (engine,
-  with its logo) · *input → output* (each with its storage logo).
-- **Lines and groups.** ⛓ *Workflows* (one line per workflow, its steps laid
-  out as the DAG you linked: data links solid, after links dashed, failure
-  branches red), ▶ *Pipelines* (saved pipelines no workflow uses),
-  ◫ *Storage accounts* and ∅ *Not used*.
+- **Pipeline lines.** Every saved pipeline is one line: *trigger* → *input*
+  → a rectangle (status dot, name, run kind · package · engine on the left;
+  the clock with ‖ pause / ■ stop and, on its own line, the table count on
+  the right) → *output*. The clock ticks for a live job and otherwise shows
+  the latest run's time. The wires between the parts move to the right only
+  while both of their ends are active.
+- **Lines and groups.** ⛓ *Workflows* (the workflow's trigger, then its
+  steps as a chain or the DAG you linked), ● *Pipelines*, ◫ *Storage
+  accounts* and ∅ *Not used*. Every group, line and panel section folds on
+  its own; **collapse all** folds every line; the choice is kept per browser.
 - **Fits the page.** Lines share the canvas height and re-fit on every
-  resize; the page never scrolls and cards never expand in place.
-  **running on top** (`t`) floats running / queued / paused lines up. Layer
-  buttons (`1` `2` `3`), find (`/`), jump to running (`r`), clear (`c`).
-- **The dock** holds everything about the selection: overview (recent runs,
-  **replay**), live **run console**, **lanes** (fields × stages with the
-  spec editor — the former field-level navigator, old
-  `?p=&t=&f=` links still work), **data space** (browse / describe / sample),
-  in-place **edit**, and **ask steward**.
-- **Run, pause, cancel.** ▶ runs; **‖ pauses at the next table boundary**
+  resize. **running on top** (`t`) floats running / queued / paused lines
+  up. Layer buttons (`1` `2` `3`), find (`/`), jump to running (`r`).
+- **The bottom panel** (click a pipeline): **run** — the run history (always
+  on the latest; pick one or step with ‹ ›; live runs animate) and the chosen
+  run with ▶ start / ‖ pause / ■ stop, tables, stage chain and event log;
+  **algorithm & transforms** — the package, the transform chains assigned per
+  table (assign / remove) and the field lanes with the spec editor and UDFs;
+  **input · output · engine** — graphical Data Space pickers (a warehouse
+  offers only `DATABASE/SCHEMA`; read-only storage is never an output), the
+  engine and the trigger.
+- **Run, pause, stop.** ▶ runs; **‖ pauses at the next table boundary**
   (the running table's write finishes first; health / DQ runs hold between
-  checks); ▶ resumes; ■ cancels, paused or not.
+  checks); ▶ resumes; ■ stops, paused or not.
   `POST /api/v1/jobs/{id}/pause|resume|cancel`, MCP `pause_job` /
   `resume_job` / `cancel_job`.
 - **Honest animation.** The chain `read › format › deduplicate › transform ›
   map › fix › write` follows the running table from per-table
   `stage_entered` events; dashed (lazy) steps only build the plan, so the
   write's clock is the table's real time. Clocks use server times.
-- **Drag to rebind** an engine or location onto a pipeline; the drop is
+- **Drag to rebind** an engine or location onto a pipeline; every change is
   checked first (capability plan, read-only outputs, engine ↔ storage).
 - **Overlays:** heat (30-day median time / failures), data health (failed
   checks pinned to locations and tables, with remediation), changed since
@@ -1261,14 +1266,16 @@ for sample rows, and no secret is ever loaded.
   Python UDFs are not supported; `legacy_ovid` ports are read-only.
 - **For agents.** `atlas_subgraph`, `atlas_live` and
   `inspect_pipeline_lineage` return metadata only — never row values or
-  secrets. The Atlas adds **no second write path**: run, pause, save and
+  secrets. The navigator adds **no second write path**: run, pause, save and
   edit all go through their owning routes.
 
-API: `/api/v1/atlas/*` (graph, nodes, live, replay, heat / health / drift
-overlays, impact, subgraph, `rebind:check`, shared layouts, presence), `GET /api/v1/pipeline-packages/{p}/lineage[?table=]`,
-`POST …/udfs:apply`, `POST /api/v1/expressions:check`.
+API: `/api/v1/atlas/*` (graph, nodes, live, run history, replay, heat /
+health / drift overlays, impact, subgraph, `rebind:check`, shared layouts,
+presence), `POST /api/v1/addresses:resolve`,
+`GET /api/v1/pipeline-packages/{p}/lineage[?table=]`, `POST …/udfs:apply`,
+`POST /api/v1/expressions:check`.
 
-Full guide: [Atlas (navigator)](src/ovid2/resources/manual/03-web-panel/navigator.md)
+Full guide: [Navigator](src/ovid2/resources/manual/03-web-panel/navigator.md)
 in the Ovid2 Manual; ADR `adr-atlas.md`.
 
 ## Report Studio
@@ -1426,7 +1433,7 @@ uv run pre-commit run --all            # everything the commit hooks run
 | `test_control_tier_no_row_access.py` | Control-tier code calls no row-access or data-plane driver method |
 | `test_driver_data_plane_declared.py` | Every driver declares `spark_capable` and has a data plane |
 | `test_web_openapi_stable.py` | The public API schema only changes intentionally |
-| `test_atlas_catalogue.py` | Atlas node kinds match between `atlas_svc.NODE_KINDS` and `static/atlas/kinds.js` |
+| `test_atlas_catalogue.py` | Navigator node kinds match between `atlas_svc.NODE_KINDS` and `static/atlas/kinds.js` |
 | `test_engine_logos.py` | Every engine and storage type has a logo mark |
 | `test_fullscreen_mode.py` | Full screen is wired on every page and the panel can only be framed by itself |
 | `test_no_menu_numbering.py` | No theme numbers the left menu |

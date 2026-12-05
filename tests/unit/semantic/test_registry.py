@@ -246,3 +246,89 @@ class TestColumnBindings:
         assert self._COL_A in added
         assert self._COL_B in added
         assert all(b.table == self._TABLE for b in bindings)
+
+
+class TestMultiLeggedBindings:
+    """A column may carry several conditional legs on one discriminator."""
+
+    @staticmethod
+    def _leg(vocabulary: str, *values: str, when: str = "TEST_TYPE") -> ColumnBinding:
+        return ColumnBinding(
+            cdm="pcornet_7_0",
+            table="demographic",
+            column="TEST_COL_LEGS",
+            vocabulary=vocabulary,
+            when_column=when,
+            when_values=values,
+        )
+
+    def test_disjoint_legs_coexist_and_sort_by_value(self) -> None:
+        semantic.bind_column(self._leg("icd10cm", "10"))
+        semantic.bind_column(self._leg("icd9cm", "09"))
+        legs = semantic.bindings_for_column("pcornet_7_0", "demographic", "TEST_COL_LEGS")
+        assert [(leg.vocabulary, leg.when_values) for leg in legs] == [
+            ("icd9cm", ("09",)),
+            ("icd10cm", ("10",)),
+        ]
+        assert all(leg.conditional for leg in legs)
+        # ``binding_for`` only answers for an unconditional binding.
+        assert semantic.binding_for("pcornet_7_0", "demographic", "TEST_COL_LEGS") is None
+        listed = semantic.bindings_for("pcornet_7_0", table="demographic")
+        assert sum(b.column == "TEST_COL_LEGS" for b in listed) == 2
+
+    def test_overlapping_values_raise(self) -> None:
+        semantic.bind_column(self._leg("icd10cm", "10", "11"))
+        with pytest.raises(ValueError, match="are already bound to 'icd10cm'"):
+            semantic.bind_column(self._leg("icd9cm", "11"))
+
+    def test_legs_must_share_one_discriminator(self) -> None:
+        semantic.bind_column(self._leg("icd10cm", "10"))
+        with pytest.raises(ValueError, match="one discriminator column"):
+            semantic.bind_column(self._leg("icd9cm", "09", when="OTHER_TYPE"))
+
+    def test_conditional_and_unconditional_do_not_mix(self) -> None:
+        semantic.bind_column(self._leg("icd10cm", "10"))
+        unconditional = ColumnBinding(
+            cdm="pcornet_7_0", table="demographic", column="TEST_COL_LEGS", vocabulary="icd9cm"
+        )
+        with pytest.raises(ValueError, match="not both"):
+            semantic.bind_column(unconditional)
+        # ``overwrite`` lets the unconditional binding replace every leg.
+        semantic.bind_column(unconditional, overwrite=True)
+        assert semantic.bindings_for_column("pcornet_7_0", "demographic", "TEST_COL_LEGS") == (
+            unconditional,
+        )
+        assert semantic.binding_for("pcornet_7_0", "demographic", "TEST_COL_LEGS") == unconditional
+
+    def test_overwrite_replaces_only_the_conflicting_leg(self) -> None:
+        semantic.bind_column(self._leg("icd10cm", "10"))
+        semantic.bind_column(self._leg("icd9cm", "09"))
+        semantic.bind_column(self._leg("snomed", "09"), overwrite=True)
+        legs = semantic.bindings_for_column("pcornet_7_0", "demographic", "TEST_COL_LEGS")
+        assert [leg.vocabulary for leg in legs] == ["snomed", "icd10cm"]
+
+    def test_when_fields_must_come_together(self) -> None:
+        with pytest.raises(ValueError, match="needs a 'when_column'"):
+            ColumnBinding(
+                cdm="pcornet_7_0",
+                table="demographic",
+                column="TEST_COL_LEGS",
+                vocabulary="icd10cm",
+                when_values=("10",),
+            )
+        with pytest.raises(ValueError, match="lists no values"):
+            ColumnBinding(
+                cdm="pcornet_7_0",
+                table="demographic",
+                column="TEST_COL_LEGS",
+                vocabulary="icd10cm",
+                when_column="TEST_TYPE",
+            )
+
+    def test_bundled_dx_is_bound_per_dx_type(self) -> None:
+        legs = semantic.bindings_for_column("pcornet_7_0", "diagnosis", "DX")
+        assert {(leg.when_column, leg.when_values, leg.vocabulary) for leg in legs} == {
+            ("DX_TYPE", ("09",), "icd9cm"),
+            ("DX_TYPE", ("10",), "icd10cm"),
+            ("DX_TYPE", ("SM",), "snomed"),
+        }

@@ -497,7 +497,14 @@
    * /api/v1/me/appearance), so applyUiAction itself never fetches. */
 
   var UI_ACTIONS = ["set_appearance", "save_appearance", "apply_saved_appearance", "edit_report_layout",
-                    "open_workflow_canvas"];
+                    "open_workflow_canvas", "focus_navigator"];
+  // Methods a proposal card may run (DELETE only on approval-gated routes —
+  // pinned by test_agent_tools_catalogue.py; the server gate is the guard).
+  var PROPOSAL_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
+  // focus_navigator: node ids and dock tabs the navigator page understands.
+  var NAV_ID = /^(config|address|engine|package|account|workflow):[A-Za-z0-9_.:\/-]{1,128}$/;
+  var NAV_TABS = ["overview", "run", "io", "algorithm", "lanes", "data", "impact"];
+  function navLib() { return window.Ovid2Atlas || null; }
   // open_workflow_canvas: the unsaved working copy travels to /workflows/new
   // through this sessionStorage key (read + removed by workflow_canvas.js).
   var WF_PREFILL_KEY = "ovid2WorkflowPrefill";
@@ -539,7 +546,42 @@
     }
     var outline = st && st.outline ? st.outline() : null;
     if (outline) { ctx = ctx || {}; ctx.report = outline; }
+    var nav = navLib();
+    var navCtx = nav && nav.context ? nav.context() : null;
+    if (navCtx) { ctx = ctx || {}; ctx.navigator = navCtx; }
     return ctx;
+  }
+
+  // focus_navigator: structure check here; the navigator re-checks every id
+  // against the graph it loaded and reports the ones it does not know.
+  function checkNavArgs(args) {
+    var nav = navLib();
+    if (!nav || !nav.focus) return "the pipeline navigator is not open on this page";
+    if (!isObj(args)) return "arguments must be an object";
+    var bad = onlyKeys(args, ["ids", "tab", "note"]);
+    if (bad) return "unknown argument " + bad;
+    if (!Array.isArray(args.ids) || !args.ids.length || args.ids.length > 20) return "ids must be a list of 1-20 node ids";
+    for (var i = 0; i < args.ids.length; i++) {
+      if (typeof args.ids[i] !== "string" || !NAV_ID.test(args.ids[i])) return "bad node id " + args.ids[i];
+    }
+    if (args.tab !== undefined && NAV_TABS.indexOf(args.tab) === -1) return "unknown tab " + args.tab;
+    if (args.note !== undefined && (typeof args.note !== "string" || args.note.length > 200 ||
+        !WF_TEXT.test(args.note))) return "bad note";
+    return "";
+  }
+
+  function applyNavFocus(u) {
+    var nav = navLib();
+    var res = nav.focus(u.args.ids, u.args.tab || null);
+    if (!res || !res.applied || !res.applied.length) {
+      u.state = "refused";
+      u.outcome = "Refused: none of those nodes is on the navigator.";
+      return;
+    }
+    u.before = { focus: res.before || null };
+    u.state = "applied";
+    u.outcome = "Navigator: " + (u.args.note || ("showing " + res.applied.join(", "))) +
+      (res.unknown && res.unknown.length ? " (not found: " + res.unknown.join(", ") + ")" : "") + ".";
   }
 
   // Validate one CSS-var override; returns an error string or "".
@@ -637,6 +679,7 @@
   function checkUiArgs(name, args) {
     if (name === "edit_report_layout") return checkReportArgs(args);
     if (name === "open_workflow_canvas") return checkCanvasArgs(args);
+    if (name === "focus_navigator") return checkNavArgs(args);
     var t = themeLib(), a = appLib();
     if (!t || !a || !a.repaint) return "appearance controls are not loaded on this page";
     if (UI_ACTIONS.indexOf(name) === -1) return "unknown UI action " + name;
@@ -722,6 +765,7 @@
     if (err) { u.state = "refused"; u.outcome = "Refused: " + err + "."; return; }
     if (u.name === "edit_report_layout") { applyReportEdit(u); return; }
     if (u.name === "open_workflow_canvas") { applyCanvasPrefill(u); return; }
+    if (u.name === "focus_navigator") { applyNavFocus(u); return; }
     var t = themeLib(), a = appLib(), args = u.args;
     var before = snapshot(u.name === "save_appearance");
     try {
@@ -811,6 +855,14 @@
 
   function undoUiAction(u) {
     if (u.state !== "applied" || !u.before) return;
+    if (u.name === "focus_navigator") {
+      var nav = navLib();
+      if (nav && nav.restoreFocus) nav.restoreFocus(u.before.focus);
+      u.state = "undone";
+      u.outcome = (u.outcome || "Navigator focus") + " \u2014 undone.";
+      save(); renderAll();
+      return;
+    }
     if (u.name === "open_workflow_canvas") {
       try { sessionStorage.removeItem(WF_PREFILL_KEY); } catch (e) { /* ignore */ }
       if (state.pendingNav === WF_PREFILL_URL) state.pendingNav = null;
@@ -1007,9 +1059,10 @@
       }
       return dc;
     }
-    var card = el("div", "llm-block llm-proposal " + (p.state || "pending"));
+    var isDelete = p.method === "DELETE";
+    var card = el("div", "llm-block llm-proposal " + (p.state || "pending") + (isDelete ? " llm-proposal-delete" : ""));
     var head = el("div", "llm-block-title");
-    head.innerHTML = "Proposed action <code>" + esc(p.name) + "</code>" +
+    head.innerHTML = (isDelete ? "Proposed delete <code>" : "Proposed action <code>") + esc(p.name) + "</code>" +
       (p.state === "done" ? ' <span class="badge severity-ok">ran</span>' :
        p.state === "failed" ? ' <span class="badge severity-error">failed</span>' :
        p.state === "awaiting" ? ' <span class="badge severity-warning">awaiting approval</span>' :
@@ -1035,9 +1088,10 @@
       card.appendChild(pre);
     }
     if (p.outcome) card.appendChild(el("div", "small muted", p.outcome));
-    if (!p.state || p.state === "pending") {
+    if (!p.state || p.state === "pending" || p.state === "awaiting") {
       var row = el("div", "llm-proposal-actions");
-      var run = el("button", "button primary small", "Run");
+      var run = el("button", "button small " + (isDelete ? "danger" : "primary"),
+                   p.state === "awaiting" ? "Run again (after approval)" : (isDelete ? "Delete" : "Run"));
       run.type = "button";
       run.disabled = state.busy;
       run.addEventListener("click", function () { runProposal(m, p); });
@@ -1047,8 +1101,9 @@
       row.appendChild(run);
       row.appendChild(dis);
       card.appendChild(row);
-      card.appendChild(el("div", "small muted",
-        "Runs with your own permissions. Nothing happens until you click Run."));
+      card.appendChild(el("div", "small muted", isDelete
+        ? "Runs with your own permissions and needs an approver's OK. Nothing is deleted until both."
+        : "Runs with your own permissions. Nothing happens until you click Run."));
     }
     return card;
   }
@@ -1173,7 +1228,7 @@
   }
 
   function runProposal(m, p, formReq) {
-    if (state.busy || (p.state && p.state !== "pending")) return;
+    if (state.busy || (p.state && p.state !== "pending" && p.state !== "awaiting")) return;
     var fl = formLib();
     var editable = !!(formReq && fl && fl.editable(p));
     // A form proposal sends what the human completed; the stored body is the
@@ -1182,16 +1237,20 @@
     var reqBody = editable ? formReq.body : p.body;
     if (editable) { p.path = formReq.path; p.body = fl.redactedBody(p); }
     if (!/^\/api\/v1\/[A-Za-z0-9_\-%.:\/]+$/.test(reqPath || "") ||
-        ["POST", "PUT"].indexOf(p.method) === -1) {
+        PROPOSAL_METHODS.indexOf(p.method) === -1) {
       p.state = "failed";
       p.outcome = "Refused: not an Ovid2 API action.";
       save(); renderAll();
       return;
     }
+    if (p.method === "DELETE" && !window.confirm(
+        "Delete via " + p.path + "?\n\nThis removes the item. It also needs an approver's OK on the Approvals page.")) {
+      return;
+    }
     p.state = "running";
     renderAll();
     var opts = { method: p.method, headers: { "Accept": "application/json" }, credentials: "same-origin" };
-    if (p.method !== "GET") {
+    if (p.method !== "GET" && p.method !== "DELETE") {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(reqBody || {});
     }
@@ -1205,7 +1264,10 @@
       var detail = r.data && r.data.detail;
       if (r.status === 202 && detail && detail.status === "awaiting_approval") {
         p.state = "awaiting";
-        p.outcome = "Awaiting human approval (" + detail.approval_id + ").";
+        p.outcome = "Awaiting human approval (" + detail.approval_id + "). Approve it on the Approvals page, then press Run again.";
+        save();
+        renderAll();
+        return; // nothing happened yet: the human re-runs it after approval
       } else {
         p.state = r.ok ? "done" : "failed";
         p.outcome = "HTTP " + r.status;

@@ -53,11 +53,16 @@ framework (`src/ovid2/legacy/*`, the migrators, `gen_reference.py`) and then reg
 - demo `procedures`: the custom fix script is missing, so legacy writes `FAILED_fixed_procedures.csv`.
 - beta / chi2 `obs_gen`: the legacy formatter is empty, so neither side produces output.
 - mu: `loinc_mover_fix` leaves an empty `fixed_lab_result_cm.csv` when no input table exists.
-- acme `external_meds`: the formatter aliases `"EXT_PAT_END_DATE "` (trailing space) and the
-  mapper selects `EXT_PAT_END_DATE`, so mapping fails on every engine. Legacy's
-  `mapped_external_meds.csv` is stale (2026-09-17). It needs a fix in the legacy partner
-  script, then re-vendoring and regeneration — never in the generated port. (acme
-  `procedures` had the same kind of bug — `RAW_PX_TYPE` read `vocabulary_id` after the
-  concept frame renamed it — and was fixed that way on 2026-11-25.)
 - Partner formatters that reference columns absent from a given batch fail on both sides
   (for example, kappa 20261014 `diagnosis`).
+- A table whose input file is absent from the batch (for example, acme `pcornet_trial` with
+  no `*PREVENTABLE*` file) fails in legacy. Ovid2 reports it as `table.skipped` instead.
+
+Fixed in the legacy partner scripts, then re-vendored and regenerated (never in the
+generated port):
+
+- acme `procedures` (2026-11-25): `RAW_PX_TYPE` read `vocabulary_id` after the concept frame
+  renamed it.
+- acme `external_meds` (2026-12-01): the formatter aliased `"EXT_PAT_END_DATE "` and
+  `"EXTMED_SOURCE "` with a trailing space, so the mapper's `EXT_PAT_END_DATE` did not
+  resolve on any engine.

@@ -8,7 +8,8 @@ checks keep it honest:
 2. Every entry names a real route + method in the pinned OpenAPI
    snapshot, and the capability it declares equals the capability the
    route actually enforces.
-3. ``mutating`` ⇔ non-GET, and no DELETE is ever listed.
+3. ``mutating`` ⇔ non-GET; a DELETE is listed only on a route behind the
+   human-approval gate, and only as a proposal.
 4. Sensitive surfaces are never exposed (secrets, settings writes,
    install, users, approvals, LLM connections, storage browse, file
    preview, filesystem listing, assistant chat itself).
@@ -103,7 +104,8 @@ def test_declared_capability_matches_route(tmp_path: Path, monkeypatch: pytest.M
                 if type(value).__name__ == "Capability":
                     caps.add(value.value)
         for method in getattr(route, "methods", set()):
-            enforced[(method, route.path)] = caps
+            # ``{node_id:path}`` → ``{node_id}`` (OpenAPI drops converters).
+            enforced[(method, re.sub(r"\{(\w+):\w+\}", r"{\1}", route.path))] = caps
     # Guard against a vacuous pass if route discovery ever breaks again.
     assert sum(1 for caps in enforced.values() if caps) > 10, "no capability-gated routes found"
     bad = [
@@ -124,9 +126,14 @@ def test_mutating_flag_and_no_delete() -> None:
                 f"{tool.name}: ui_action tools must start their description with UI:"
             )
             continue
-        assert tool.method in ("GET", "POST", "PUT"), tool.name
+        assert tool.method in ("GET", "POST", "PUT", "PATCH", "DELETE"), tool.name
         assert tool.mutating is (tool.method != "GET"), tool.name
         assert not tool.description.startswith("UI:"), tool.name
+        if tool.method == "DELETE":
+            assert not tool.opens_draft, tool.name
+            assert tool.description.startswith("PROPOSE DELETE"), (
+                f"{tool.name}: DELETE tools must start their description with PROPOSE DELETE"
+            )
         if tool.opens_draft:
             assert tool.description.startswith("DRAFT"), (
                 f"{tool.name}: opens_draft tools must start their description with DRAFT"
@@ -136,6 +143,44 @@ def test_mutating_flag_and_no_delete() -> None:
                 f"{tool.name}: write tools must start their description with PROPOSE "
                 "so the model knows they only create a confirmation card"
             )
+
+
+@pytest.mark.contract
+def test_delete_tools_only_on_approval_gated_routes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A DELETE tool is a proposal *and* behind the human-approval gate.
+
+    Its route handler must call ``_gate("<x>.delete", ...)`` (the destructive
+    ops approval, ``approvals_svc.DESTRUCTIVE_ACTIONS``), so even a clicked
+    card only creates a pending approval. Widening this is an ADR change
+    (adr-llm-dual-system.md §4 "Writes are proposals").
+    """
+    import inspect
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    from ovid2.web.app import create_app
+    from ovid2.web.services.approvals_svc import DESTRUCTIVE_ACTIONS
+
+    handlers: dict[tuple[str, str], Any] = {}
+    for route in _flat_routes(create_app()):
+        for method in getattr(route, "methods", set()) or ():
+            handlers[(method, getattr(route, "path", ""))] = getattr(route, "endpoint", None)
+    deletes = [t for t in load_catalogue() if t.method == "DELETE"]
+    assert deletes, "expected the navigator delete proposals"
+    bad: list[str] = []
+    for tool in deletes:
+        fn = handlers.get(("DELETE", tool.path))
+        if fn is None:
+            bad.append(f"{tool.name}: no DELETE {tool.path} route")
+            continue
+        actions = re.findall(r"_gate\(\s*\"([a-z_.]+)\"", inspect.getsource(fn))
+        if not actions or not all(a in DESTRUCTIVE_ACTIONS for a in actions):
+            bad.append(f"{tool.name}: {tool.path} is not behind a destructive-op approval gate")
+        if set(tool.params.get("properties") or {}) - set(tool.path_params):
+            bad.append(f"{tool.name}: DELETE tools take path params only")
+    assert not bad, "\n".join(bad)
 
 
 # Routes that create a *non-executing* draft job. ``opens_draft`` (browser
@@ -256,6 +301,9 @@ _UI_ACTIONS = {
     # Workflow canvas hand-off (adr-llm-dual-system.md "UI actions"): opens
     # /workflows/new with an unsaved, browser-revalidated working copy.
     "open_workflow_canvas",
+    # Pipeline navigator selection / highlight (adr-atlas.md "Steward"):
+    # ids re-checked against the loaded graph, no fetch, undoable.
+    "focus_navigator",
 }
 # A UI action is ``use_llm`` unless its effect only makes sense for a user
 # who can finish it (the workflow canvas hand-off needs ``manage_config``).

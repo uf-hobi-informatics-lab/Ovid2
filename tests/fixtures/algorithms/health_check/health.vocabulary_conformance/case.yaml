@@ -1,0 +1,66 @@
+# Conformance fixture — data only (tests/integration/_conformance.py).
+# `vocab_<name>` tables stand in for the vocabulary slice files.
+tables:
+  diagnosis:
+    columns: [DIAGNOSISID, DX, DX_TYPE]
+    rows:
+    - [D1, E11.9, '10']
+    - [D2, E119, '10']
+    - [D3, ZZZ.9, '10']
+    - [D4, e10.9, '10']
+    - [D5, '250.00', '09']
+    - [D6, E11.9, '09']
+    - [D7, NI, '10']
+    - [D8, null, '10']
+    - [D9, E11.9, OT]
+  lab_result_cm:
+    columns: [LAB_RESULT_CM_ID, LAB_LOINC]
+    rows:
+    - [L1, 2951-2]
+    - [L2, 9999-9]
+  vocab_icd10cm:
+    columns: [concept_code, invalid_reason]
+    rows:
+    - [E11.9, null]
+    - [E10.9, D]
+  vocab_icd9cm:
+    columns: [concept_code, invalid_reason]
+    rows:
+    - ['250.00', null]
+  vocab_snomed:
+    columns: [concept_code, invalid_reason]
+    rows:
+    - ['44054006', null]
+  vocab_loinc:
+    columns: [concept_code, invalid_reason]
+    rows:
+    - [2951-2, null]
+expected:
+  columns:
+  - source_table
+  - metric
+  - value_num
+  - value_str
+  - exception_flag
+  rows:
+  # DX when DX_TYPE = 09 (ICD-9-CM): 250.00 valid, E11.9 not ICD-9
+  - [DIAGNOSIS, CODED_ROWS, 2.0, null, false]
+  - [DIAGNOSIS, INVALID_CODE_ROWS, 1.0, null, false]
+  - [DIAGNOSIS, INVALID_CODE_PCT, 50.0, null, true]
+  - [DIAGNOSIS, DEPRECATED_CODE_ROWS, 0.0, null, false]
+  # DX when DX_TYPE = 10 (ICD-10-CM): E119 matches E11.9, e10.9 is deprecated, ZZZ.9 invalid
+  - [DIAGNOSIS, CODED_ROWS, 4.0, null, false]
+  - [DIAGNOSIS, INVALID_CODE_ROWS, 1.0, null, false]
+  - [DIAGNOSIS, INVALID_CODE_PCT, 25.0, null, true]
+  - [DIAGNOSIS, DEPRECATED_CODE_ROWS, 1.0, null, false]
+  # DX when DX_TYPE = SM (SNOMED CT): no rows
+  - [DIAGNOSIS, CODED_ROWS, 0.0, null, false]
+  - [DIAGNOSIS, INVALID_CODE_ROWS, 0.0, null, false]
+  - [DIAGNOSIS, INVALID_CODE_PCT, 0.0, null, false]
+  - [DIAGNOSIS, DEPRECATED_CODE_ROWS, 0.0, null, false]
+  # LAB_LOINC (LOINC)
+  - [LAB_RESULT_CM, CODED_ROWS, 2.0, null, false]
+  - [LAB_RESULT_CM, INVALID_CODE_ROWS, 1.0, null, false]
+  - [LAB_RESULT_CM, INVALID_CODE_PCT, 50.0, null, true]
+  - [LAB_RESULT_CM, DEPRECATED_CODE_ROWS, 0.0, null, false]
+note: one metric set per binding leg; NI / null / unselected DX_TYPE rows are not counted

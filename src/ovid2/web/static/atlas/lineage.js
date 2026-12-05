@@ -1,8 +1,8 @@
 /*
- * Ovid Atlas — lineage: a table's field lanes and the spec editor.
+ * Pipeline navigator — lineage: a table's field lanes and the spec editor.
  *
  * Ported from the former /navigator page (it is now the deepest zoom of
- * the Atlas). One row per CDM field × one column per stage; each chip is a
+ * the navigator). One row per CDM field × one column per stage; each chip is a
  * function applied to the field; table-wide steps are a band. Clicking a
  * chip opens the document that defines it in the shared spec editor
  * (static/spec_builder.js) scrolled to the step; generated / vendored

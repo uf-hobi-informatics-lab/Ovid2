@@ -1,5 +1,5 @@
 /*
- * Ovid Atlas — node-kind renderer catalogue.
+ * Pipeline navigator — node-kind renderer catalogue.
  *
  * One entry per server node kind (``atlas_svc.NODE_KINDS``; the two sets
  * are pinned equal by tests/contract/test_atlas_catalogue.py). Each entry
@@ -17,7 +17,7 @@ export const KINDS = {
   address:  { layer: "storage",   glyph: "▤", w: 190, tabs: ["overview", "data", "edit"], expandable: true },
   engine:   { layer: "compute",   glyph: "⚙", w: 190, tabs: ["overview", "edit"],         expandable: false },
   package:  { layer: "algorithm", glyph: "ƒ", w: 230, tabs: ["overview", "lanes", "edit"], expandable: true },
-  config:   { layer: "algorithm", glyph: "▶", w: 230, tabs: ["overview", "run", "edit"],  expandable: true },
+  config:   { layer: "algorithm", glyph: "●", w: 230, tabs: ["run", "algorithm", "io"],    expandable: true },
   workflow: { layer: "algorithm", glyph: "⛓", w: 220, tabs: ["overview", "edit"],         expandable: false },
 };
 

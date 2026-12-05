@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # ---------------------------------------------------------------------------
 # Doctor / health
@@ -53,6 +53,25 @@ class AddressSummary(BaseModel):
         None,
         description="Name of the backing connection, when this address uses the W7 shape.",
     )
+
+
+class AddressPickRequest(BaseModel):
+    """Body of ``POST /addresses:resolve`` — a location chosen in a storage picker."""
+
+    connection: str = Field(..., description="Storage account (connection) name.")
+    path: str = Field(
+        "",
+        description=(
+            "Folder under the account, or `DATABASE/SCHEMA` for a warehouse "
+            "(exactly two levels; a database or a table is refused)."
+        ),
+    )
+
+
+class AddressPickResult(BaseModel):
+    """Response of ``POST /addresses:resolve``."""
+
+    name: str = Field(..., description="The existing or newly created address name.")
 
 
 class AddressDetail(BaseModel):
@@ -1443,6 +1462,32 @@ class PipelineWrite(BaseModel):
     trigger: PipelineTrigger = Field(default_factory=lambda: PipelineTrigger(type="manual"))
 
 
+class PipelinePatch(BaseModel):
+    """Body of ``PATCH /pipelines/{name}``: change only the fields given.
+
+    Used for the navigator's rebind / trigger edits (and the assistant's
+    ``update_pipeline_config`` / ``rebind_pipeline_config`` proposals).
+    Changed bindings are checked like ``POST /atlas/rebind:check`` before
+    saving. ``allow_overwrite`` is deliberately not patchable — set it
+    through ``PUT`` so its approval gate applies.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    input_address: str | None = Field(None, description="Address the config reads.")
+    output_address: str | None = Field(None, description="Address the config writes.")
+    engine: str | None = Field(None, description="Engine config / type name.")
+    pipeline: str | None = Field(None, description="Pipeline package the config runs.")
+    tables: list[str] | None = Field(None, description="Tables to run (`all` = every table).")
+    description: str | None = Field(None, max_length=500)
+    enabled: bool | None = None
+    trigger: PipelineTrigger | None = None
+
+    def changes(self) -> dict[str, Any]:
+        """Return the fields the caller set (``None`` = unchanged), typed."""
+        return {k: getattr(self, k) for k in self.model_fields_set if getattr(self, k) is not None}
+
+
 class PipelineRunRequest(BaseModel):
     """Optional body for ``POST /pipelines/{name}/run``.
 
@@ -2317,6 +2362,14 @@ class LlmUiContext(BaseModel):
         description=(
             "Outline of the report open in the Report Studio (ids, titles, chart kinds, "
             "visibility) so edit_report_layout ops can target it. Re-sanitised by the executor."
+        ),
+    )
+    navigator: dict[str, Any] | None = Field(
+        None,
+        description=(
+            "Pipeline navigator state (selected / pinned node ids, open dock tab, live "
+            "job ids, node counts) so the assistant can act on what the user sees and "
+            "focus_navigator can target it. Metadata only; re-sanitised by the executor."
         ),
     )
 

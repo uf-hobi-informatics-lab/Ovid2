@@ -228,6 +228,12 @@ def test_runner_wires_on_fix_into_the_fix_stage(
         lambda _df, folder, name: Path(folder, name).write_text("x\n", encoding="utf-8"),
     )
     monkeypatch.setattr(fix_stage, "fixer_tables", lambda _p: ["a"])
+    # The plan is parsed from the vendored scripts, which the public mirror omits.
+    monkeypatch.setattr(
+        fix_stage,
+        "fix_plan",
+        lambda _p: fix_stage.FixPlan(inputs={"a": frozenset()}, deferred=frozenset()),
+    )
 
     def _fixes(_spark: Any, *, table: str, work_root: str, on_fix: Any = None, **_k: Any) -> None:
         on_fix(FixProgress(table, _A, 1, 2))

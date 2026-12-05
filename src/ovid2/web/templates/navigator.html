@@ -1,20 +1,20 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
 {% import "_help.html" as help %}
-{% block title %}Atlas &mdash; Ovid2{% endblock %}
+{% block title %}Navigator &mdash; Ovid2{% endblock %}
 {% block content %}
 {#
-  Ovid Atlas — the workspace as a lane board (adr-atlas.md).
+  Pipeline navigator — the workspace as a lane board (adr-atlas.md).
 
-  One line per workflow and per pipeline (run config). A pipeline lane is
-  its beam in fixed columns: pipeline | input → engine → package → output;
-  a workflow lane is its steps in order, each with its beam. Lanes share
-  the canvas height exactly and are re-fitted on every resize; below a
-  one-line height only the lane list scrolls. Cards never expand in place:
-  editors, the Data Space browser, lineage lanes and the live run console
-  open in the resizable dock. "Running on top" floats live lanes to the
-  top. Everything after first paint is fetched from /api/v1/atlas and the
-  existing per-resource APIs by static/atlas/atlas.js.
+  One line per workflow and per pipeline (run config). A pipeline line is
+  trigger → input → [name · algorithm · engine | clock · ‖ ■ / tables]
+  → output; a workflow line is its trigger, then its steps. Lines share
+  the canvas height and are re-fitted on every resize; every group and
+  line collapses on its own (kept per browser). Selecting a card opens
+  the bottom panel (run · algorithm & transforms · input / output /
+  engine). The page is always dark. Everything after first paint is
+  fetched from /api/v1/atlas and the per-resource APIs by
+  static/atlas/atlas.js.
 #}
 <section class="page atlas-page nv-page" id="atlas"
          data-can-write="{{ 'true' if can_write else 'false' }}"
@@ -27,22 +27,25 @@
          data-initial-t="{{ initial.t }}"
          data-initial-f="{{ initial.f }}"
          data-initial-node="{{ initial.node }}">
-  <header class="atlas-bar terminal-pane console-fill" aria-label="Atlas controls">
+  <header class="atlas-bar terminal-pane console-fill" aria-label="Navigator controls">
     <div class="atlas-bar-left">
       <span class="term-prompt-label atlas-wordmark" data-status="idle">ovid2</span>
       <span class="atlas-sep">::</span>
-      <h1 class="atlas-title">atlas
-        {% call help.tip_block(label="Ovid Atlas") %}
+      <h1 class="atlas-title">navigator
+        {% call help.tip_block(label="Navigator") %}
           The whole workspace as one board, one line per workflow and per
-          pipeline. A pipeline line reads left to right as its <em>beam</em>:
-          input location → engine → package → output location. A workflow
-          line shows its steps in order. The lines always fill the page; with
-          many of them they shrink to one line each and then scroll. Click any
-          card to open it in the dock below (editors, lineage, sample rows,
-          the live run console). The layer buttons hide the
-          <strong>algorithms</strong>, <strong>compute</strong> or
-          <strong>storage</strong> columns. Everyone in the workspace sees the
-          same Atlas and its saved views.
+          pipeline. A pipeline line reads left to right: its
+          <strong>trigger</strong> → input location → the pipeline (name,
+          algorithm and engine; on the right the clock, pause / stop and the
+          table count) → output location. The lines between them move while
+          both of their ends are running. The clock ticks while a job runs and
+          otherwise shows how long the latest run took. Click a pipeline to open
+          the panel below: the run history and live run, the algorithm and its
+          transformations, and the input / output / engine. Every group and
+          line folds on its own with its ▾ button; <em>collapse all</em> folds
+          them all. The layer buttons hide the <strong>algorithms</strong>,
+          <strong>compute</strong> or <strong>storage</strong> parts. Everyone in
+          the workspace sees the same saved views.
         {% endcall %}
       </h1>
       <span class="atlas-ws mono small" title="Workspace">{{ workspace }}</span>
@@ -64,6 +67,8 @@
       </label>
       <button type="button" class="term-prompt-btn atlas-btn" data-atlas-focus-running
               title="Scroll to and open what is running now (r)">{{ icons.icon("activity", size=14) }} running</button>
+      <button type="button" class="term-prompt-btn atlas-btn" data-atlas-fold-all aria-pressed="false"
+              title="Collapse or expand every line (each one also folds on its own)">{{ icons.icon("layers", size=14) }} <span data-fold-all-label>collapse all</span></button>
       <button type="button" class="term-prompt-btn atlas-btn" data-atlas-collapse
               title="Clear search and highlights, back to the top (c)">{{ icons.icon("close", size=14) }} clear</button>
       <details class="atlas-menu">
@@ -93,7 +98,7 @@
 
   <div class="atlas-shell" data-atlas-shell>
     <div class="atlas-stage terminal-pane console-fill" data-atlas-stage tabindex="0"
-         aria-label="Atlas lanes">
+         aria-label="Pipeline lines">
       <div class="atlas-lanes" data-atlas-lanes></div>
       <div class="atlas-hud small mono" data-atlas-hud aria-live="polite"></div>
       <div class="atlas-presence" data-atlas-presence aria-label="Who is here"></div>
@@ -107,22 +112,21 @@
     </div>
 
     <div class="atlas-resizer" data-atlas-resizer role="separator" aria-orientation="horizontal"
-         aria-label="Resize the dock" tabindex="0"></div>
+         aria-label="Resize the panel" tabindex="0"></div>
 
-    <section class="atlas-dock terminal-pane console-fill" data-atlas-dock aria-label="Dock">
+    <section class="atlas-dock terminal-pane console-fill" data-atlas-dock aria-label="Details panel">
       <div class="atlas-dock-head">
         <div class="atlas-tabs" role="tablist" data-atlas-tabs></div>
         <span class="pl-flex"></span>
-        <button type="button" class="term-prompt-btn" data-atlas-dock-side title="Dock to the side / bottom">⇆</button>
-        <button type="button" class="term-prompt-btn" data-atlas-dock-max title="Maximise the dock">▢</button>
-        <button type="button" class="term-prompt-btn" data-atlas-dock-min title="Minimise the dock">▁</button>
+        <button type="button" class="term-prompt-btn" data-atlas-dock-max title="Maximise the panel">▢</button>
+        <button type="button" class="term-prompt-btn" data-atlas-dock-min title="Collapse the panel" aria-label="Collapse the panel">▁</button>
       </div>
       <div class="atlas-dock-body" data-atlas-dock-body>
-        <p class="empty">Select a card.</p>
+        <p class="empty">Select a pipeline.</p>
       </div>
 
       {# The shared spec editor (static/spec_builder.js Editor) — moved into a
-         dock tab by atlas.js when a step / spec is opened. #}
+         panel tab by atlas.js when a step / spec is opened. #}
       <section class="pl-panel atlas-editor" id="pb-editor-panel" hidden>
         <div class="pl-panel-head">
           <span class="pl-card-badge" data-editor-icon>{{ icons.icon("edit", size=16) }}</span>

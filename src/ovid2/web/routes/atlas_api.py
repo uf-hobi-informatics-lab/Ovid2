@@ -1,10 +1,10 @@
-"""JSON API of the Ovid Atlas (``/navigator``) — ``/api/v1/atlas/*``.
+"""JSON API of the pipeline navigator (``/navigator``) — ``/api/v1/atlas/*``.
 
 Read routes need ``VIEW_PIPELINE_DATA`` (the same as the navigator and the
 Data Space). Saving a shared view needs ``MANAGE_CONFIG``; presence is a
 per-tab heartbeat any viewer sends. Every action that *changes* the system
 (run / pause / cancel a job, save a spec, edit an address, re-bind an
-engine) goes through the routes that already own it — the Atlas adds no
+engine) goes through the routes that already own it — the navigator adds no
 second write path. ``rebind:check`` is a dry-run only.
 
 All JSON writes declare :func:`require_json_content_type` (the API's CSRF
@@ -43,7 +43,7 @@ class AtlasPresenceBeat(BaseModel):
     """Body of ``POST /atlas/presence``: one tab's heartbeat."""
 
     client_id: str = Field(..., description="Random per-tab id (6-64 chars, [A-Za-z0-9_-]).")
-    node: str | None = Field(None, description="Atlas node id the tab is focused on.")
+    node: str | None = Field(None, description="Navigator node id the tab is focused on.")
     mode: str = Field("view", description="`view`, or `edit` while an editor is open (soft lock).")
 
 
@@ -51,8 +51,8 @@ class AtlasRebindCheck(BaseModel):
     """Body of ``POST /atlas/rebind:check`` (dry run; nothing is saved)."""
 
     config: str = Field(..., description="Saved pipeline config name.")
-    role: str = Field(..., description="`engine`, `input` or `output`.")
-    target: str = Field(..., description="Engine name / address name to bind.")
+    role: str = Field(..., description="`engine`, `input`, `output` or `package`.")
+    target: str = Field(..., description="Engine / address / package name to bind.")
 
 
 def _no_store(response: Response) -> None:
@@ -61,7 +61,7 @@ def _no_store(response: Response) -> None:
 
 @router.get(
     "",
-    summary="The workspace's Atlas graph: storage, compute and algorithm layers",
+    summary="The workspace's navigator graph: storage, compute and algorithm layers",
     response_model=dict[str, Any],
     dependencies=[Depends(require_capability(Capability.VIEW_PIPELINE_DATA))],
 )
@@ -73,7 +73,7 @@ def api_atlas_graph(response: Response) -> dict[str, Any]:
 
 @router.get(
     "/nodes/{node_id:path}",
-    summary="Expand one Atlas node (lineage, saved config, address, engine, workflow)",
+    summary="Expand one navigator node (lineage, saved config, address, engine, workflow)",
     response_model=dict[str, Any],
     dependencies=[Depends(require_capability(Capability.VIEW_PIPELINE_DATA))],
 )
@@ -96,6 +96,23 @@ def api_atlas_live(response: Response) -> dict[str, Any]:
     """Return ``{server_now_ms, jobs, workflow_runs}`` for the live animation."""
     _no_store(response)
     return atlas_svc.live_state()
+
+
+@router.get(
+    "/runs/{config}",
+    summary="Run history of one saved pipeline config, newest first",
+    response_model=dict[str, Any],
+    dependencies=[Depends(require_capability(Capability.VIEW_RUNS))],
+)
+def api_atlas_config_runs(
+    config: str, response: Response, limit: int = Query(50, ge=1, le=200)
+) -> dict[str, Any]:
+    """Return ``{config, runs: [...]}``; each run carries its table counts."""
+    _no_store(response)
+    try:
+        return atlas_svc.config_runs(config, limit=limit)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
 
 
 @router.get(
@@ -203,6 +220,32 @@ def api_atlas_rebind_check(body: AtlasRebindCheck) -> dict[str, Any]:
 
 
 @router.get(
+    "/rebind:candidates",
+    summary="Inputs / outputs / engines / packages a config could be re-bound to, pre-checked",
+    response_model=dict[str, Any],
+    dependencies=[Depends(require_capability(Capability.VIEW_PIPELINE_DATA))],
+)
+def api_atlas_rebind_candidates(
+    response: Response,
+    config: str = Query(..., description="Saved pipeline config name."),
+    role: str = Query(..., description="`input`, `output`, `engine` or `package`."),
+    limit: int = Query(100, ge=1, le=200),
+) -> dict[str, Any]:
+    """Return ``{config, role, field, current, candidates, truncated}`` (dry run; read-only).
+
+    Each candidate carries the ``rebind:check`` verdict (``ok`` / ``reason``);
+    compatible ones come first. Save a choice with ``PATCH /pipelines/{name}``.
+    """
+    _no_store(response)
+    try:
+        return atlas_svc.rebind_candidates(config, role=role, limit=limit)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@router.get(
     "/forms/{kind}/{type_name}",
     summary="Field catalogue of one connection / location / engine type (for in-place edit)",
     response_model=dict[str, Any],
@@ -236,7 +279,7 @@ def api_atlas_form(kind: str, type_name: str) -> dict[str, Any]:
 
 @router.get(
     "/layouts",
-    summary="Shared saved views of the workspace's Atlas",
+    summary="Shared saved views of the workspace's navigator",
     response_model=list[dict[str, Any]],
     dependencies=[Depends(require_capability(Capability.VIEW_PIPELINE_DATA))],
 )
@@ -247,7 +290,7 @@ def api_atlas_layouts() -> list[dict[str, Any]]:
 
 @router.put(
     "/layouts/{name}",
-    summary="Save a shared Atlas view",
+    summary="Save a shared navigator view",
     response_model=dict[str, Any],
     dependencies=[
         Depends(require_capability(Capability.MANAGE_CONFIG)),
@@ -269,7 +312,7 @@ def api_atlas_save_layout(
 @router.delete(
     "/layouts/{name}",
     status_code=204,
-    summary="Delete a saved Atlas view you created",
+    summary="Delete a saved navigator view you created",
     dependencies=[Depends(require_capability(Capability.MANAGE_CONFIG))],
     openapi_extra=owner_scoped(
         "Deletes only a saved canvas view the caller created; no data or config."
@@ -291,7 +334,7 @@ def api_atlas_delete_layout(
 
 @router.post(
     "/presence",
-    summary="Heartbeat this tab's Atlas presence; returns everyone else's",
+    summary="Heartbeat this tab's navigator presence; returns everyone else's",
     response_model=list[dict[str, Any]],
     dependencies=[
         Depends(require_capability(Capability.VIEW_PIPELINE_DATA)),
@@ -317,7 +360,7 @@ def api_atlas_presence(
 
 @router.get(
     "/presence",
-    summary="Who else is viewing / editing which Atlas node",
+    summary="Who else is viewing / editing which navigator node",
     response_model=list[dict[str, Any]],
     dependencies=[Depends(require_capability(Capability.VIEW_PIPELINE_DATA))],
 )

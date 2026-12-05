@@ -282,7 +282,7 @@ function normalise(node) {
 }
 
 /** Short human text of a condition (canvas chip / summary line). */
-export function summarise(cond, cat, limit = 0) {
+export function summarise(cond, cat) {
   const ops = (cat && cat.ops) || {};
   const val = (v) => (Array.isArray(v) ? `[${v.join(", ")}]` : typeof v === "string" && (v === "" || /\s/.test(v)) ? JSON.stringify(v) : String(v));
   const text = (n) => {
@@ -295,6 +295,5 @@ export function summarise(cond, cat, limit = 0) {
   };
   let out = cond ? text(cond) : "";
   if (cond && (cond.all || cond.any)) out = out.slice(1, -1);
-  if (limit && out.length > limit) out = out.slice(0, limit - 1) + "\u2026";
   return out;
 }

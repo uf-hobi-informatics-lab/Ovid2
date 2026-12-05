@@ -331,9 +331,13 @@ def _run_health_check(
 
     algorithm = registry.get("health_check", case.name)
     tables = {
-        k.upper(): v for k, v in frames.items() if k != "input" and not k.startswith("prior_")
+        k.upper(): v
+        for k, v in frames.items()
+        if k != "input" and not k.startswith(("prior_", "vocab_"))
     }
     prior = {k.upper()[6:]: v for k, v in frames.items() if k.startswith("prior_")}
+    # ``vocab_<name>`` tables stand in for a vocabulary's slice file.
+    vocabularies = {k[6:]: v for k, v in frames.items() if k.startswith("vocab_")}
     ctx = OpContext(
         session=engine.get_session(),
         cdm=_cdm(),
@@ -345,6 +349,7 @@ def _run_health_check(
         functions=engine.get_functions(),
         frames=tables,
         reference_reader=local_file_reader(engine),
+        vocabulary_frames=vocabularies,
     )
     metric_rows = algorithm.apply(None, ctx)
     columns = ["source_table", "metric", "value_num", "value_str", "exception_flag"]

@@ -107,6 +107,11 @@ class WebApiClient:
         response = await self._client.put(path, json=json_body)
         return self._unwrap(response)
 
+    async def patch(self, path: str, json_body: Any = None) -> Any:
+        """Issue a ``PATCH`` (partial update) and return the decoded JSON body."""
+        response = await self._client.patch(path, json=json_body)
+        return self._unwrap(response)
+
     async def delete(self, path: str) -> Any:
         """Issue a ``DELETE`` and return the decoded JSON body."""
         response = await self._client.delete(path)

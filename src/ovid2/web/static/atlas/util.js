@@ -1,5 +1,5 @@
 /*
- * Ovid Atlas — shared helpers (HTTP, escaping, time, CSRF).
+ * Pipeline navigator — shared helpers (HTTP, escaping, time, CSRF).
  */
 
 export const esc = (s) => String(s == null ? "" : s).replace(/[<>&"']/g,
@@ -23,7 +23,7 @@ export async function api(method, path, body) {
     const d = data && data.detail;
     const msg = typeof d === "string" ? d : d && d.status === "awaiting_approval"
       ? "Awaiting human approval (" + d.approval_id + ") — approve it on the Approvals page, then retry."
-      : d && d.error === "overwrite_required" ? "overwrite_required"
+      : d && d.status === "overwrite_required" ? "overwrite_required"
       : JSON.stringify(d || data || r.statusText);
     const err = new Error(msg);
     err.status = r.status;
@@ -72,6 +72,16 @@ export function itemElapsed(row, frozenAtMs) {
     return since != null ? base + Math.max(0, now - since) : base;
   }
   return base;
+}
+
+/* Short local date-time of an ISO stamp: "14:05" today, else "Nov 28 14:05". */
+export function fmtWhen(ts) {
+  const ms = parseTs(ts);
+  if (ms == null) return "";
+  const d = new Date(ms), now = new Date(serverNow());
+  const hm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  if (d.toDateString() === now.toDateString()) return hm;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " " + hm;
 }
 
 export function debounce(fn, ms) {

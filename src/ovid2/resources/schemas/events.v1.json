@@ -24,6 +24,7 @@
                 "table.started",
                 "table.completed",
                 "table.failed",
+                "table.skipped",
                 "check.started",
                 "check.completed",
                 "check.failed",
@@ -89,6 +90,10 @@
         {
             "if": {"properties": {"kind": {"const": "table.failed"}}, "required": ["kind"]},
             "then": {"required": ["pipeline", "batch_id", "table", "error"]}
+        },
+        {
+            "if": {"properties": {"kind": {"const": "table.skipped"}}, "required": ["kind"]},
+            "then": {"required": ["pipeline", "batch_id", "table", "reason"]}
         },
         {
             "if": {"properties": {"kind": {"const": "check.started"}}, "required": ["kind"]},

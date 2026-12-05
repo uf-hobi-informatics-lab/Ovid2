@@ -1,18 +1,18 @@
 ---
-title: Atlas (navigator)
+title: Navigator
 summary: The whole workspace as a board, one line per workflow and per pipeline, fitted to the page — to navigate, edit, run, pause and watch every pipeline without leaving the page.
 audience: [user, developer, researcher]
 ---
 
-**Operate → Navigator** (`/navigator`) is the **Ovid Atlas**: the whole
-setup of your workspace drawn as one continuous object. Everyone in the
-workspace sees the same Atlas. Nothing on it reads data until you ask for
-sample rows.
+**Operate → Navigator** (`/navigator`) draws the whole setup of your
+workspace as one board. Everyone in the workspace sees the same board.
+Nothing on it reads data until you ask for sample rows. The navigator is
+always dark, whatever theme the rest of the panel uses.
 
 ## The three layers
 
 Ovid2 keeps *where data lives*, *what computes it* and *what is computed*
-independent. The Atlas keeps them as three layers:
+independent. The navigator keeps them as three layers:
 
 | Layer | Holds |
 | --- | --- |
@@ -20,131 +20,184 @@ independent. The Atlas keeps them as three layers:
 | **compute** | engines — saved engine configs and the built-in types a pipeline uses |
 | **storage** | output locations, input locations, and the storage accounts that hold them |
 
-Every saved pipeline is drawn as one **pipeline component**:
+## A pipeline line
+
+Every saved pipeline is one **line**, read left to right:
+
+```
+[⏱ cron 0 3 * * *] ── [▤ lake:raw/demo] ── ┃● demo_etl             04:12  ‖ ■┃ ── [▤ lake:cdm/demo]
+                                          ┃  ETL example_pcornet · duckdb  3/12 tables┃
+```
 
 | Part | Shows |
 | --- | --- |
-| **name** | the saved pipeline's name, its clock, ▶ ‖ ■ and its status |
-| **shape** | the run kind and the package it runs, e.g. *ETL · example_pcornet* |
-| **material** | the engine type (DuckDB, PySpark, Snowpark, Databricks Spark) |
-| **input → output** | the input and output locations, each with its storage logo; *per run* when the location is chosen at run time |
+| **trigger** (left end) | how the pipeline starts: *manual*, *cron …*, *every 15m* or *watch*, with the next fire time. Struck through when the pipeline is disabled. Click it to change the trigger |
+| **input** / **output** | the exact locations it reads and writes, as *account:path* with a storage icon. *per run* (dashed) when the location is chosen at run time; dimmed when it no longer exists |
+| **the rectangle** | on the left: a status **dot** (hollow = never ran), the name, and under it the **algorithm** — the run kind (its shape and colour: the shape is the kind, the colour is the engine type) and the package — and the **engine**. On the right: the **clock** with **‖ pause** / **■ stop** (or **▶ run**), and the **table count** on its own line under them |
 
-Click a part to open that location, engine or package in the dock. Drag an
-engine or a location from one pipeline onto another to re-bind it.
+The **clock** ticks while a job runs (it freezes while paused). When
+nothing runs it shows how long the **latest run** took, so every line
+always shows a time; *--:--* means the pipeline has never run. The table
+count is the live run's *done/total*, else the latest run's.
+
+The **lines between the parts** move to the right while the pipeline runs,
+like a conveyor. Each line only moves while *both* of its ends are active:
+a running (not paused) job makes its pipeline, its input and its output
+active. A paused or queued run, or a finished one, stops them.
+
+- Click a **location**, the **package** or the **engine** to open it; click
+  anywhere else on the line for the pipeline.
+- Drag a location or the engine onto another pipeline — or onto a
+  workflow step — to re-bind it.
+- Hiding a layer hides its parts: no storage hides the ends, no compute
+  drops the engine and its colour, no algorithms hides the kind and the
+  package.
 
 ### Workflows and pipelines
 
-The Atlas is a board of **lines** in groups, stacked top to bottom with a
-wide gap between groups:
+The board is a list of **lines** in groups, stacked top to bottom with a
+wide gap between groups. A thin rule separates each workflow from the next,
+so a workflow that takes several rows is easy to tell from its neighbours:
 
 | Group | Shows |
 | --- | --- |
-| ⛓ **Workflows** | one line per workflow: its pipeline components laid out the way the workflow links them. A *data* link is a solid arrow, an *after* link a dashed one; a failure branch is red (✗), *always* is ∀ and *otherwise* is "else". A step that joins with *any* carries an **any** badge. A pipeline used by two steps shows twice. |
-| ▶ **Pipelines** | one line per saved pipeline that no workflow uses |
+| ⛓ **Workflows** | one line per workflow: a head panel (name, status, ▶ run workflow, and *3 steps · cron · last ✓ done*), then the workflow's **trigger** and its steps. A straight chain sits on one line, each step a compact rectangle. Where a step writes what the next reads, the two meet at one location printed once; steps that pass no data are separated by a dotted *after* gap. A workflow that branches is laid out the way it links its steps (*data* solid, *after* dashed, failure ✗ red, *always* ∀, *otherwise* "else", an **any** badge on a step that joins with *any*) |
+| ● **Pipelines** | one line per saved pipeline that no workflow uses |
 | ◫ **Storage accounts** | the storage accounts, the way into the Data Space |
 | ∅ **Not used** | packages and engines no pipeline uses |
 
-The lines always **fit the page exactly**. They share the canvas height and
-are re-fitted when you resize the window, the dock or the side panel. Tall
-lines show more on each card: the summary line and, for a running pipeline,
-its progress and stage chain. With many lines they shrink to one line each,
-and only then does the list scroll, inside the canvas. The page itself never
-scrolls.
+The lines always **fit the page**. They share the canvas height and are
+re-fitted when you resize the window, the panel or the side panel. Tall
+lines show more: a compact line is one row, a normal line has the two rows
+of the rectangle, and a tall line adds the running table and its stage
+chain. With many lines they shrink to one row each, and only then does the
+list scroll, inside the canvas.
 
-- **running on top** (bar, key `t`, on by default) floats every line with a
-  running, queued or paused job to the top of its group. A workflow counts as running if
-  any of its steps is running. Other lines keep their order. Lines glide to
-  their new place.
-- **Layer buttons** (bar, or keys `1` `2` `3`) show or hide a layer's
-  parts of every pipeline component. Double-click a layer button (or Alt-click it) to show only that
-  layer.
-- **Find** (`/`) dims every card that does not match and outlines the lines
-  that hold a match. Press Enter to scroll to and open the first hit.
-- **Running** (`r`) scrolls to the first running line and opens its run
-  console. **Clear** (`c`) clears the search and highlights and goes back to
-  the top.
+Nothing on a line is cut short. Every part — a workflow or step name, a
+package, an engine, a location — is as wide as its whole text. A workflow
+too wide for the canvas extends to the right: use the scroll bar under the
+board (or Shift + mouse wheel). The workflow's name stays in view on the
+left while you scroll.
 
-## Cards and the dock
+### Collapsing
 
-Cards have a fixed size and never expand in place. Click a card (or press
-Enter on it) to **select** it. Everything about it opens in the dock. A
-running pipeline opens straight on its run console. Shift-click a card for
-its blast radius, and `p` pins the selection.
+Every **group**, every **line** and every **section of the bottom panel**
+has its own ▾ button: folding one leaves the others as they are. A folded
+line keeps one row (the dot, the name, the clock, the buttons). **collapse
+all** (bar) folds every line at once and turns into **expand all**. Your
+choices are kept in this browser and come back the next time you open the
+page.
 
-The **dock** under the canvas shows everything about the selection, in
-tabs. Drag its edge to resize it. ⇆ docks it to the right, ▢ maximises it
-and ▁ minimises it.
+### The bar
+
+- **running on top** (key `t`, on by default) floats every line with a
+  running, queued or paused job to the top of its group.
+- **Layer buttons** (or keys `1` `2` `3`) show or hide a layer's parts.
+  Double-click a layer button (or Alt-click it) to show only that layer.
+- **Find** (`/`) dims every card that does not match. Press Enter to scroll
+  to and open the first hit.
+- **running** (`r`) opens the first running pipeline. **clear** (`c`)
+  clears the search and highlights.
+
+## The bottom panel
+
+Click a pipeline (or press Enter on it) to open the **panel** under the
+board. Drag its top edge to resize it, ▢ maximises it and ▁ collapses it;
+selecting something opens it again at the size you left it. A pipeline has
+three tabs:
 
 | Tab | Shows |
 | --- | --- |
-| **overview** | facts, links to the classic pages, recent runs (with **replay**) |
-| **run console** | the live run of a pipeline (see below) |
-| **lanes** | a package table's fields × stages and the spec editor |
-| **data space** | browse a storage account or location; a table's columns, size and row count; **load sample rows** |
-| **edit** | the saved pipeline, location, storage account or engine, edited in place |
-| **ask steward** | ask Agent Ovid about the selection |
+| **run** | the run history and the chosen run (see below) |
+| **algorithm & transforms** | what the pipeline runs (see below) |
+| **input · output · engine** | where it reads, where it writes, what it runs on, and its trigger (see below) |
+
+Other cards (locations, storage accounts, engines, packages, workflows)
+open their own tabs: **overview**, **data space** (browse, a table's
+columns and row count, **load sample rows**), **lanes** and **edit**.
+**ask steward** asks Agent Ovid about the selection.
 
 The address bar is a deep link: `/navigator?node=config:<name>&tab=run`.
 The old navigator links (`/navigator?p=<package>&t=<table>&f=<FIELD>`) open
 that package's lanes.
 
-## Running, pausing, cancelling
+### Run
 
-On a pipeline card (and in its run console):
+The **runs** list on the left is the pipeline's history, newest first. It
+always follows the **latest** run; click another run (or use **‹** older /
+**›** newer, or ← → on the keyboard) to look at it. Clicking the latest run
+again goes back to following it. A running run's row has a moving bar.
+
+The right side shows the chosen run:
+
+- its time, status and clock, with **▶ start** (run now), **‖ pause** and
+  **■ stop**;
+- **tables**: one row per table with its status and time; click one to see
+  its stage chain;
+- the **chain** `R › F › D › T › M › X › W` of a table;
+- **events**: the run's event log, live.
+
+### Running, pausing, stopping
 
 - **▶** runs the pipeline now. If its output already holds tables you are
   asked to confirm the overwrite.
 - **‖** pauses the run *at the next table boundary*. The table that is
   running finishes first, because its write is already executing. The run
-  then holds, its clocks freeze and the card reads *paused*. Health and DQ
-  runs hold between checks. One-shot jobs (exports) cannot pause.
+  then holds and its clocks freeze. Health and DQ runs hold between
+  checks. One-shot jobs (exports) cannot pause.
 - **▶** on a paused run resumes it with the next table.
-- **■** cancels the run, paused or not.
+- **■** stops (cancels) the run, paused or not.
 
 These need the submit-jobs capability. The same actions are
 `POST /api/v1/jobs/{id}/pause|resume|cancel`, and the MCP tools
 `pause_job` / `resume_job` / `cancel_job`.
 
-### What the animation means
+About the chain: finished steps are filled, the running step pulses,
+pending steps are hollow. **Dashed steps** (R to X) only build the engine's
+*lazy plan*, so they finish almost instantly and never show a time. The
+engine does the real work during **write**. Clocks use the server's times,
+so every member sees the same numbers. Turn on *reduce motion* in your
+system settings to stop every animation.
 
-- A running pipeline is outlined in orange, and its input → output arrow
-  and the workflow links leaving it pulse orange. A paused pipeline is pale.
-  A failed one is red.
-- The **chain** shows `read › format › deduplicate › transform › map › fix ›
-  write` for the table that is running. Finished steps are filled, the
-  running step pulses, and pending steps are hollow.
-- **Dashed steps** only build the engine's *lazy plan*, so they finish
-  almost instantly. The engine does the real work during **write**, and the
-  write's clock is the table's real time.
-- Clocks use the server's times, so every member sees the same numbers.
+### Algorithm & transforms
 
-### Replay
+- **pipeline type** — the run kind (read only: another kind is a new
+  pipeline) and the **package** it runs. Pick another package and press
+  **use**; the switch is checked against the engine's capabilities first.
+- **transformations** — the transform chains assigned to each table
+  (`transforms/assignments.yaml`, *every table* = `*`). **assign** adds a
+  chain from your library, the shipped library or the package; **remove**
+  drops one. Generated legacy ports are read-only.
+- **fields & functions** — a table's field lanes, the spec editor, and the
+  UDF buttons (see below).
 
-**replay** on a finished run (overview → recent runs) plays the run back on
-its line and run console from its saved timings. Drag the scrubber to move through it;
-**live** goes back.
+### Input · output · engine
 
-## Editing in place
+The **input** and **output** are chosen on a graphical **Data Space
+picker**: the workspace's storage accounts as a tree you open level by
+level. What you can choose depends on the storage:
 
-The **edit** tab edits the selected object with the same checks as its own
-page:
+| Storage | You can choose |
+| --- | --- |
+| a warehouse (Snowflake, PostgreSQL, SQL Server, Databricks) | only a **schema** (`DATABASE/SCHEMA`, catalog/schema on Databricks). A database only opens; tables are not listed |
+| a folder store (disc, S3, Azure Blob, GCS) | any folder, the account root included |
+| Microsoft Access | a database file — as an input only, it is read-only |
 
-- **pipeline** — input, engine, output, trigger, enabled, description.
-  Changing the engine or a location is checked first (see drag-to-rebind).
-- **location** — its storage account and location fields.
-- **storage account / engine** — their catalogue fields. Secrets show as
-  `***`; leave them to keep the stored value.
-- **workflow** — opens its DAG canvas.
-
-Saving needs the manage-config capability. If another member has the same
-object open in an editor, you see *"X is editing this right now"*. This is a
-soft lock: you can still save.
+Read-only storage is not offered for the output. Pressing **use** checks
+the choice (the engine can read and write that storage, the output is
+writable) and reuses or creates the matching location. The middle column
+sets the **engine**, the **trigger** (manual, cron, interval, watch) and
+whether the pipeline is enabled. **save** keeps the changes; nothing is
+written before. This needs the manage-config capability. If another member
+has the pipeline open in an editor, you see *"X is editing this right
+now"* — a soft lock: you can still save.
 
 ### Drag to rebind
 
-Drag an **engine** or a **location** card onto a **pipeline** card to
-re-bind it. For a location you are asked whether it is the input or the
-output. Before anything is saved the drop is checked:
+Drag an **engine** or a **location** onto a **pipeline** to re-bind it.
+Drop a location on the target's input or output to bind that end; dropped
+elsewhere you are asked which end it is. Before anything is saved the drop
+is checked:
 
 - the engine has every capability the package's steps need;
 - an output is not read-only storage (Microsoft Access);
@@ -215,16 +268,31 @@ written. The same action is available to agents as
 everything that is *not* downstream of it. Esc clears it.
 
 **Saved views** keep the layers, *running on top*, pinned cards, overlays
-and dock size. Everyone in the workspace can open them. Saving one needs
+and the panel size (what you folded stays in your browser only). Everyone in the workspace can open them. Saving one needs
 manage-config. You can delete only the views you created.
 
 ## Ask the Steward
 
-Pin cards with `p` to add them to the context, then use **ask steward**.
-Agent Ovid reads the selection through the `atlas_subgraph` tool. This
-gives it metadata and links only, never row values or secrets. Anything it
-proposes appears in the assistant panel, and the cards it would touch get a
-dashed purple outline. Nothing runs until you click **Run** on the proposal.
+Pin cards with `p` to add them to the context, then use **ask steward**,
+or just type in the assistant panel. On this page the panel sends the
+selection, pinned cards, open tab and live job ids (ids only). Agent Ovid
+then reads what it needs through the `atlas_*` tools: metadata and links
+only, never row values or secrets.
+
+It can:
+
+- tell you what is running and offer to **pause** or **cancel** it;
+- list the inputs, outputs, engines or packages a pipeline could use, each
+  already checked like a drag-to-rebind, and offer to switch one;
+- chain pipelines into a workflow (input → ETL → output) or extend one;
+- create a run config, or offer to **delete** a run config, workflow,
+  location, storage account or engine. A delete also needs an approver.
+
+When it points at something, the cards get a solid purple outline and the
+panel opens the right tab (**Undo** on its chip restores your selection).
+Cards a pending proposal would touch get a dashed purple outline. Nothing
+changes until you click **Run** on the proposal. See
+[assistant tools](../07-assistant/assistant-tools.md#on-the-navigator).
 
 ## Packages that are listed
 
@@ -237,9 +305,18 @@ a pipeline template. To delete a package, use its package hub (see
 
 | Tool | Returns |
 | --- | --- |
-| `atlas_subgraph` | the Atlas around some nodes |
+| `atlas_graph` | the whole navigator (static) |
+| `atlas_subgraph` | the navigator around some nodes |
+| `atlas_node` | one node's details (a config's recent jobs, …) |
 | `atlas_live` | what runs now, per table and stage |
+| `atlas_config_runs` | one config's run history |
+| `atlas_impact` | everything downstream of a node |
+| `atlas_rebind_candidates` | compatible inputs / outputs / engines / packages for a config |
 | `inspect_pipeline_lineage` | one package's field lineage |
 
-Pausing and resuming are proposals (`pause_job`, `resume_job`). The REST
+Changes go through the routes that own them. Pausing and resuming are
+proposals (`pause_job`, `resume_job`). A rebind is
+`PATCH /api/v1/pipelines/{name}` (`update_pipeline_config` for the
+assistant, `patch_pipeline_config` over MCP), which changes only the given
+fields and re-runs the rebind check. Deletes are approval-gated. The REST
 surface is `/api/v1/atlas/*` — see the [API reference](../10-reference/api.md).

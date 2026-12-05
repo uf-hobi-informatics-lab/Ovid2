@@ -69,7 +69,8 @@ class AgentTool:
     Attributes:
         name: Function-calling name the model sees.
         description: Model-facing description.
-        method: ``GET`` / ``POST`` / ``PUT`` (empty for a UI action).
+        method: ``GET`` / ``POST`` / ``PUT`` / ``PATCH`` / ``DELETE`` (empty
+            for a UI action). ``DELETE`` only on approval-gated routes.
         path: Route template, e.g. ``/api/v1/jobs/{job_id}`` (empty for a
             UI action).
         capability: RBAC capability the route requires.
@@ -185,6 +186,18 @@ def _parse(doc: Any) -> tuple[AgentTool, ...]:
             raise CatalogueError(f"tool '{name}': method and path are required")
         if tool.opens_draft and not tool.mutating:
             raise CatalogueError(f"tool '{name}': opens_draft requires a non-GET method")
+        if tool.method == "DELETE":
+            if tool.opens_draft:
+                raise CatalogueError(f"tool '{name}': a DELETE can never open a draft")
+            extra = set(params["properties"]) - set(tool.path_params)
+            if extra:
+                raise CatalogueError(
+                    f"tool '{name}': DELETE tools take path params only, not {sorted(extra)}"
+                )
+            if not tool.description.startswith("PROPOSE DELETE"):
+                raise CatalogueError(
+                    f"tool '{name}': DELETE tools must start their description with PROPOSE DELETE"
+                )
         required = set(params.get("required") or [])
         for ph in tool.path_params:
             if ph not in params["properties"] or ph not in required:
@@ -284,6 +297,8 @@ def build_request(tool: AgentTool, args: Any) -> dict[str, Any]:
     if tool.method == "GET":
         query = {k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in clean.items()}
         return {"method": "GET", "path": path, "query": query, "body": None}
+    if tool.method == "DELETE":
+        return {"method": "DELETE", "path": path, "query": {}, "body": None}
     return {"method": tool.method, "path": path, "query": {}, "body": clean}
 
 

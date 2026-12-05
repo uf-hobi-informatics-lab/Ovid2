@@ -813,33 +813,103 @@ def delete_pipeline(name: str, *, actor: str = "web") -> WriteResult:
     return WriteResult(name=name, path=str(target), action="deleted")
 
 
+def _detail_to_write(detail: PipelineConfigDetail, **changes: Any) -> PipelineWrite:
+    """Rebuild the full :class:`PipelineWrite` of a saved config, plus ``changes``."""
+    stored_input_cdm = str(_read_raw(Path(detail.path)).get("input_cdm") or "") or None
+    fields: dict[str, Any] = {
+        "kind": detail.kind,
+        "cdm": detail.cdm,
+        "input_cdm": stored_input_cdm,
+        "pipeline": detail.pipeline,
+        "input_address": detail.input_address,
+        "output_address": detail.output_address,
+        "tables": list(detail.tables),
+        "transformations": list(detail.transformations),
+        "packages": list(detail.packages),
+        "engine": detail.engine,
+        "description": detail.description,
+        "workers": detail.workers,
+        "sf_database": detail.sf_database,
+        "sf_account": detail.sf_account,
+        "sf_schema": detail.sf_schema,
+        "stderr_log": detail.stderr_log,
+        "allow_overwrite": detail.allow_overwrite,
+        "enabled": detail.enabled,
+        "trigger": detail.trigger,
+    }
+    fields.update(changes)
+    return PipelineWrite(**fields)
+
+
+#: ``PipelinePatch`` field → binding role checked by ``atlas_svc.check_binding``.
+_PATCH_BINDING_ROLES: dict[str, str] = {
+    "input_address": "input",
+    "output_address": "output",
+    "engine": "engine",
+    "pipeline": "package",
+}
+
+
+def patch_pipeline(name: str, changes: dict[str, Any], *, actor: str = "web") -> WriteResult:
+    """Change only some fields of a saved pipeline config.
+
+    The partial-update counterpart of :func:`write_pipeline` used by
+    ``PATCH /pipelines/{name}`` (the assistant's rebind / trigger edits and
+    the navigator). Changed bindings (input / output / engine / package) are
+    checked first with the same static checks as the navigator's
+    ``rebind:check``; an incompatible combination is refused, not saved.
+
+    Args:
+        name: Saved config name.
+        changes: Field → new value; only keys present are changed.
+        actor: Audit actor.
+
+    Raises:
+        PipelineError: Unknown config, nothing to change, or an incompatible
+            binding.
+    """
+    from ovid2.web.services import atlas_svc
+
+    detail = get_pipeline(name)
+    if detail is None:
+        raise PipelineError(f"Pipeline '{name}' not found.")
+    if not changes:
+        raise PipelineError("Nothing to change: name at least one field.")
+    payload = _detail_to_write(detail, **changes)
+    changed = {
+        role
+        for field, role in _PATCH_BINDING_ROLES.items()
+        if field in changes and changes[field] != getattr(detail, field)
+    }
+    if changed or "tables" in changes:
+        verdict = atlas_svc.check_binding(
+            kind=payload.kind,
+            engine=payload.engine,
+            input_address=payload.input_address,
+            output_address=payload.output_address,
+            package=payload.pipeline,
+            tables=list(payload.tables),
+            transformations=list(payload.transformations),
+            changed=changed,
+        )
+        if not verdict.get("ok"):
+            raise PipelineError(str(verdict.get("reason") or "Incompatible binding."))
+    result = write_pipeline(name, payload, actor=actor)
+    web_db.audit(
+        actor=actor,
+        action="pipeline.patched",
+        target=name,
+        detail_json=json.dumps({"fields": sorted(changes)}),
+    )
+    return result
+
+
 def set_enabled(name: str, enabled: bool, *, actor: str = "web") -> PipelineConfigDetail:
     """Flip a pipeline's ``enabled`` flag (in state + on disk)."""
     detail = get_pipeline(name)
     if detail is None:
         raise PipelineError(f"Pipeline '{name}' not found.")
-    stored_input_cdm = str(_read_raw(Path(detail.path)).get("input_cdm") or "") or None
-    payload = PipelineWrite(
-        kind=detail.kind,
-        cdm=detail.cdm,
-        input_cdm=stored_input_cdm,
-        pipeline=detail.pipeline,
-        input_address=detail.input_address,
-        output_address=detail.output_address,
-        tables=list(detail.tables),
-        transformations=list(detail.transformations),
-        packages=list(detail.packages),
-        engine=detail.engine,
-        description=detail.description,
-        workers=detail.workers,
-        sf_database=detail.sf_database,
-        sf_account=detail.sf_account,
-        sf_schema=detail.sf_schema,
-        stderr_log=detail.stderr_log,
-        allow_overwrite=detail.allow_overwrite,
-        enabled=enabled,
-        trigger=detail.trigger,
-    )
+    payload = _detail_to_write(detail, enabled=enabled)
     write_pipeline(name, payload, actor=actor)
     web_db.audit(
         actor=actor,
@@ -990,12 +1060,15 @@ def run_now(
     # ``SubmitError`` escape as a 500.
     try:
         if draft:
-            return jobs_svc.create_draft(request, actor=actor)
+            draft_resp = jobs_svc.create_draft(request, actor=actor)
+            jobs_svc.tag_config(draft_resp.job_id, name)
+            return draft_resp
         response = jobs_svc.submit(request, actor=actor)
     except jobs_svc.OverwriteRequired as exc:
         raise OverwriteRequired(exc) from exc
     except jobs_svc.SubmitError as exc:
         raise PipelineError(str(exc)) from exc
+    jobs_svc.tag_config(response.job_id, name)
     record_dispatch(name, job_id=response.job_id)
     return response
 

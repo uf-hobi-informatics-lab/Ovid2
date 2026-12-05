@@ -160,6 +160,15 @@ def _apply_event(
         if isinstance(elapsed, (int, float)):
             table.elapsed_ms = int(elapsed)
         stage_counts[stage]["failed"] += 1
+    elif kind == "table.skipped" and table is not None:
+        # No input in the batch: not a failure, nothing ran.
+        table.status = "skipped"
+        reason = ev.get("reason")
+        if isinstance(reason, str):
+            table.error = reason
+        ended_ts = ev.get("ts")
+        if isinstance(ended_ts, str):
+            table.ended_at = ended_ts
     elif kind == "fix.applied":
         fix_name = ev.get("fix")
         if isinstance(fix_name, str):

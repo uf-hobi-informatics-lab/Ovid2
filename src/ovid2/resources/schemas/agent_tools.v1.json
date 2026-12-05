@@ -42,10 +42,13 @@
                     "maxLength": 1024
                 },
                 "method": {
+                    "description": "GET runs in the executor; POST / PUT / PATCH / DELETE are proposals the human runs from the browser. DELETE is allowed only on routes behind the human-approval gate (_gate / owner_scoped), takes no body, and must start its description with 'PROPOSE DELETE'.",
                     "enum": [
                         "GET",
                         "POST",
-                        "PUT"
+                        "PUT",
+                        "PATCH",
+                        "DELETE"
                     ]
                 },
                 "path": {

@@ -1,5 +1,5 @@
 /*
- * Ovid Atlas (/navigator) — the lane board.
+ * Pipeline navigator (/navigator) — the lane board.
  *
  *   lanes      one line per workflow and per pipeline (layout.js) in groups
  *              (Workflows · Pipelines · Storage accounts · Not used) with a
@@ -7,16 +7,19 @@
  *              re-fitted whenever the canvas changes size (window, dock, side
  *              panel). Lanes shrink to a one-line height before the list
  *              scrolls — inside the canvas only; the page never grows. A run
- *              config is one pipeline component (name · shape · material ·
- *              input → output); a workflow lane lays its components out as
- *              the workflow's DAG with its links drawn in SVG. Cards never
- *              expand in place: selecting one (or one of its parts) opens
- *              everything about it in the dock.
+ *              config is one pipeline line (trigger → input → body →
+ *              output, the body holding name · algorithm · engine and, on
+ *              the right, clock · transport over the table count); a
+ *              workflow lane starts with the workflow's trigger and lays
+ *              its steps out as a chain or a DAG. Every group and lane
+ *              collapses on its own (remembered per browser). Selecting a
+ *              card opens it in the bottom panel.
  *   running    "running on top" (default on) floats every lane with a live
  *              job to the top; lanes move with a short FLIP animation.
- *   live       one poll of /api/v1/atlas/live; running beams glow, cards
- *              show clocks synced to server time; ▶ ‖ ■ act through
- *              /api/v1/jobs
+ *   live       one poll of /api/v1/atlas/live; a wire flows to the right
+ *              only while both of its ends are active; clocks tick for a
+ *              live job and show the latest run otherwise (server time);
+ *              ▶ ‖ ■ act through /api/v1/jobs
  *   dock       everything about the selection (dock.js)
  *   overlays   heat · data health · changed-since-last-success · presence
  *   magic      blast radius (shift-click), drag an engine / location onto a
@@ -28,9 +31,10 @@
  */
 
 import { LAYERS } from "/static/atlas/kinds.js";
-import { state, on, persist, viewState, applyView, setGraph, configsUsing } from "/static/atlas/state.js";
-import { buildLanes, orderLanes, laneConfigs, fitLanes, groupLanes, LANE_GAP, LANE_MIN, GROUP_GAP, GROUP_HEAD } from "/static/atlas/layout.js";
-import { cardHtml, pipelineHtml, cardStatus, jobFor, jobStatus } from "/static/atlas/cards.js";
+import { state, on, emit, persist, persistUi, toggleCollapsed, viewState, applyView, setGraph, configsUsing } from "/static/atlas/state.js";
+import { buildLanes, orderLanes, laneConfigs, fitLanes, groupLanes, workflowSeps, LANE_GAP, LANE_MIN, GROUP_GAP, GROUP_HEAD } from "/static/atlas/layout.js";
+import { cardHtml, pipelineHtml, bodyHtml, pipeStatus, cardStatus, jobFor, jobStatus, beamModel, locButton, locEnd, statusPill, tbtn, triggerHtml, wireHtml } from "/static/atlas/cards.js";
+import { activeSets, chainSegments, locationModel, beamVisibility, runStatus, workflowSummary } from "/static/atlas/beam.js";
 import { initDock, show, onLive, currentNode, currentTab, openTab } from "/static/atlas/dock.js";
 import { $, $$, api, debounce, enc, esc, fmtClock, itemElapsed, parseTs, serverNow, setServerNow } from "/static/atlas/util.js";
 
@@ -77,16 +81,16 @@ function card(id, density) {
 }
 
 /*
- * One pipeline component (a run config): name · shape · material ·
- * input → output in one card. ``beam`` is the config's (or the workflow
- * step's) beam; ``opts`` = {step, label, badges, wide}.
+ * One pipeline line (a run config): trigger → input → body → output.
+ * ``beam`` is the config's (or the workflow step's) beam; ``opts`` =
+ * {step, label, badges, wide, noTrigger, collapsed}.
  */
 function pipeCard(id, beam, density, opts = {}) {
   const n = state.byId.get(id);
   if (!n) return "";
-  const st = cardStatus(n);
-  const cls = "atl-card atl-pipe is-config layer-algorithm" + (opts.wide ? " is-wide" : "") +
-    (state.pinned.has(id) ? " is-pinned" : "") + (state.selected === id ? " is-selected" : "") + (st ? " st-" + st : "");
+  const st = pipeStatus(n) || "idle";
+  const cls = "atl-card atl-pipe is-config d-" + density + " st-" + st + (opts.wide ? " is-wide" : "") +
+    (state.pinned.has(id) ? " is-pinned" : "") + (state.selected === id ? " is-selected" : "");
   return '<article class="' + cls + '" data-id="' + esc(id) + '"' + (opts.step ? ' data-step="' + esc(opts.step) + '"' : "") +
     (opts.style ? ' style="' + opts.style + '"' : "") +
     ' tabindex="0" role="button" aria-label="' + esc("pipeline " + n.name) + '">' + pipelineHtml(n, beam, density, opts) + "</article>";
@@ -94,44 +98,144 @@ function pipeCard(id, beam, density, opts = {}) {
 
 const ON_MARK = { failure: "✗", always: "∀", otherwise: "else" };
 
+/* A step's display label (the step id when it differs from the config). */
+function stepLabel(s) {
+  const n = state.byId.get(s.config);
+  const label = s.label || (n && s.id !== n.name && s.id !== s.config ? s.id : "");
+  return label && n ? label : "";
+}
+
+/* The live workflow run of ``name`` (if any). */
+function workflowRun(name) {
+  return (state.live.workflow_runs || []).find((r) => r.workflow === name) || null;
+}
+
+/*
+ * A linear workflow's chain: the workflow's trigger, then each step as a
+ * compact pipeline rectangle. A shared output → input is one joint
+ * location printed once between the two steps; no shared data is the
+ * step's own output, a dotted "after" gap, then the next step's input.
+ * Every wire flows only while both of its ends are active.
+ */
+function chainBody(lane, seg) {
+  const byStep = new Map(lane.steps.map((s) => [s.id, s]));
+  const vis = beamVisibility(state.layers);
+  const wf = state.byId.get(lane.head);
+  const loc = (role, ids, s) => locButton(role, locationModel(ids, state.byId, role), { short: true, step: s.id, config: s.config });
+  const cfgEnd = (s) => ({ kind: "config", name: (state.byId.get(s.config) || { name: "" }).name });
+  let html = wf ? triggerHtml(wf.meta, wf.id) : "";
+  let prev = null;
+  seg.order.forEach((sid, i) => {
+    const s = byStep.get(sid);
+    const n = state.byId.get(s.config);
+    const beam = lane.beams[s.id];
+    const b = beamModel(n, beam);
+    const me = cfgEnd(s);
+    const fusedIn = i > 0 && seg.joints[i - 1].kind === "fused";
+    if (i === 0) prev = { kind: "trigger", config: me.name };
+    if (vis.storage && !fusedIn) {
+      const inEnd = locEnd(b.input, me.name);
+      html += wireHtml(prev, inEnd, i === 0 ? "is-trig" : "") + loc("input", beam.input, s);
+      prev = inEnd;
+    }
+    html += wireHtml(prev, me) + bodyHtml(n, beam, "compact", { step: s.id, label: s.label || (s.id !== n.name ? s.id : "") });
+    prev = me;
+    if (i < seg.joints.length) {
+      const j = seg.joints[i];
+      const next = byStep.get(seg.order[i + 1]);
+      if (j.kind === "fused" && vis.storage) {
+        const lm = locationModel([j.address], state.byId, "location");
+        const end = locEnd(lm, me.name);
+        const text = lm.state === "ok" && lm.account ? '<span class="k">' + esc(lm.account) + ":</span>" + esc(lm.path) : esc(lm.text);
+        const title = "output of " + sid + " → input of " + seg.order[i + 1] + " · " + lm.text;
+        html += wireHtml(me, end, "to") + (lm.id ? '<button type="button" class="atl-loc atl-jn-l is-ok" data-part-id="' + esc(lm.id) + '" data-role="input" data-step="' + esc(next.id) + '" data-config="' + esc(next.config) + '"' +
+            (state.caps.write ? ' draggable="true" data-drag-id="' + esc(lm.id) + '"' : "") + ' title="' + esc(title) + '">' + text + "</button>"
+            : '<span class="atl-loc atl-jn-l" title="' + esc(title) + '">' + text + "</span>");
+        prev = end;
+      } else if (j.kind === "fused") {
+        prev = me;
+      } else {
+        if (vis.storage) html += wireHtml(me, locEnd(b.output, me.name), "to") + loc("output", beam.output, s);
+        html += '<span class="atl-after" title="' + esc(sid + " then " + seg.order[i + 1] + " (" + j.label + ": no data passed)") + '">' + esc(j.label) + "</span>";
+        prev = { kind: "trigger", config: cfgEnd(next).name };
+      }
+    } else if (vis.storage) {
+      html += wireHtml(me, locEnd(b.output, me.name), "to") + loc("output", beam.output, s);
+    }
+  });
+  return '<div class="atl-wf-chain' + (vis.fill ? "" : " no-cmp") + '" data-chain="' + esc(lane.id) + '" role="group" aria-label="' + esc("workflow " + lane.label + " steps") + '">' + html + "</div>";
+}
+
+/* A workflow lane's head panel: ⛓ name · status · ▶, then its summary. */
+function workflowHead(lane, density) {
+  const n = state.byId.get(lane.head);
+  if (!n) return "";
+  const run = workflowRun(n.name);
+  const st = runStatus(run);
+  const btn = state.caps.run ? tbtn("run-workflow", "play", "Run workflow " + n.name, "is-go") : "";
+  return '<div class="atl-wf-head' + (state.selected === n.id ? " is-selected" : "") + (state.pinned.has(n.id) ? " is-pinned" : "") +
+    '" data-id="' + esc(n.id) + '" tabindex="0" role="button" aria-label="' + esc("workflow " + n.name) + '">' +
+    '<div class="atl-c-row">' + collapseBtn("lanes", lane.id, "workflow " + n.name) + '<span class="atl-c-name" title="' + esc(n.name) + '">⛓ ' + esc(n.name) + "</span>" + statusPill(st) +
+    '<span class="atl-c-grow"></span>' + btn + "</div>" +
+    (density === "compact" ? "" : '<span class="atl-wf-meta">' + esc(workflowSummary(n.meta)) + "</span>") + "</div>";
+}
+
 /* A workflow lane body: its steps as pipeline components on the DAG grid. */
 function workflowBody(lane, density) {
   if (!lane.steps.length) return '<span class="atl-empty-cell mono small">no steps</span>';
-  const { pos, cols, rows } = lane.dag;
+  const seg = lane.steps.length > 1 ? chainSegments(lane) : null;
+  if (seg) return chainBody(lane, seg);
+  const { pos, cols, halves } = lane.dag;
   const incoming = new Map();
   for (const e of lane.edges) incoming.set(e.to, (incoming.get(e.to) || 0) + 1);
   const cells = lane.steps.map((s) => {
-    const p = pos[s.id] || { col: 0, row: 0 };
-    const n = state.byId.get(s.config);
-    const label = s.label || (n && s.id !== n.name && s.id !== s.config ? s.id : "");
+    const p = pos[s.id] || { col: 0, half: 0 };
+    const label = stepLabel(s);
     const badges = s.join === "any" && (incoming.get(s.id) || 0) > 1 ? '<span class="atl-badge is-join" title="runs when any incoming link is taken">any</span>' : "";
-    return pipeCard(s.config, lane.beams[s.id], density, { step: s.id, label: label && n ? label : "", badges, style: "grid-column:" + (p.col + 1) + ";grid-row:" + (p.row + 1) });
+    return pipeCard(s.config, lane.beams[s.id], density, { step: s.id, label, badges, noTrigger: true, style: "grid-column:" + (p.col + 1) + ";grid-row:" + (p.half + 1) + " / span 2" });
   }).join("");
-  return '<div class="atl-dag" data-dag="' + esc(lane.id) + '" style="--cols:' + cols + ";--rows:" + rows + '">' +
-    '<svg class="atl-links" aria-hidden="true"></svg>' + cells + "</div>";
+  const wf = state.byId.get(lane.head);
+  return '<div class="atl-wf-dagwrap">' + (wf ? triggerHtml(wf.meta, wf.id) + '<span class="atl-wire is-trig" aria-hidden="true"></span>' : "") +
+    '<div class="atl-dag" data-dag="' + esc(lane.id) + '" style="--cols:' + cols + ";--rows:" + (halves || 2) + '">' +
+    '<svg class="atl-links" aria-hidden="true"></svg>' + cells + "</div></div>";
+}
+
+/* A collapse toggle (``kind`` = groups | lanes; state persisted per browser). */
+function collapseBtn(kind, key, label) {
+  const on = state.collapsed[kind].has(key);
+  return '<button type="button" class="atl-fold" data-fold="' + esc(kind) + '" data-fold-key="' + esc(key) + '" aria-expanded="' + String(!on) + '" title="' + esc((on ? "Expand " : "Collapse ") + label) + '" aria-label="' + esc((on ? "Expand " : "Collapse ") + label) + '">' +
+    '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
 }
 
 function laneHtml(lane, density) {
   const live = laneLive(lane);
-  const style = ' style="--w:' + (lane.weight || 1) + '"';
-  const open = '<section class="atl-lane is-' + lane.kind + (live ? " is-live" : "") + '" data-lane="' + esc(lane.id) + '"' + style + ">";
+  const folded = state.collapsed.lanes.has(lane.id);
+  const style = ' style="--w:' + (folded ? 1 : lane.weight || 1) + '"';
+  const open = '<section class="atl-lane is-' + lane.kind + (live ? " is-live" : "") + (folded ? " is-folded" : "") + '" data-lane="' + esc(lane.id) + '"' + style + ">";
   if (lane.kind === "pipeline") {
-    return open + '<div class="atl-lane-body">' + pipeCard(lane.head, lane.beam, density, { wide: true }) + "</div></section>";
+    return open + collapseBtn("lanes", lane.id, "pipeline " + lane.label) + '<div class="atl-lane-body">' + pipeCard(lane.head, lane.beam, folded ? "compact" : density, { wide: true, collapsed: folded }) + "</div></section>";
   }
-  const headNode = lane.head && state.byId.get(lane.head);
-  const glyph = lane.kind === "workflow" ? "⛓" : lane.kind === "accounts" ? "◫" : "∅";
-  const count = lane.kind === "workflow" ? lane.steps.length + " step" + (lane.steps.length === 1 ? "" : "s") : (lane.nodes || []).length + "";
-  const head = '<header class="atl-lane-head">' +
+  if (lane.kind === "workflow") {
+    const n = state.byId.get(lane.head);
+    const d = folded ? "compact" : density;
+    const summary = folded && n ? '<span class="atl-wf-folded">' + esc(workflowSummary(n.meta)) + "</span>" : "";
+    return open.replace('class="atl-lane is-workflow', 'class="atl-lane is-workflow atl-wf d-' + d) +
+      workflowHead(lane, d) + '<div class="atl-lane-body">' + (folded ? summary : workflowBody(lane, density)) + "</div></section>";
+  }
+  const glyph = lane.kind === "accounts" ? "◫" : "∅";
+  const count = (lane.nodes || []).length + "";
+  const head = '<header class="atl-lane-head">' + collapseBtn("lanes", lane.id, lane.label) +
     '<span class="atl-lane-glyph">' + glyph + "</span>" +
-    (headNode && lane.kind === "workflow" ? card(lane.head, "compact") : '<span class="atl-lane-name mono" title="' + esc(lane.label) + '">' + esc(lane.label) + "</span>") +
+    '<span class="atl-lane-name mono" title="' + esc(lane.label) + '">' + esc(lane.label) + "</span>" +
     '<span class="atl-lane-count small mono">' + esc(count) + "</span></header>";
-  const body = lane.kind === "workflow" ? workflowBody(lane, density)
-    : '<div class="atl-pool">' + (lane.nodes || []).map((id) => card(id, "compact")).join("") + "</div>";
+  const body = folded ? "" : '<div class="atl-pool">' + (lane.nodes || []).map((id) => card(id, "compact")).join("") + "</div>";
   return open + head + '<div class="atl-lane-body">' + body + "</div></section>";
 }
 
 function groupHead(g, first) {
-  return '<h3 class="atl-group-head mono' + (first ? " is-first" : "") + '" data-group="' + g.key + '">' + esc(g.label) +
+  const on = state.collapsed.groups.has(g.key);
+  return '<h3 class="atl-group-head mono' + (first ? " is-first" : "") + (on ? " is-folded" : "") + '" data-group="' + g.key + '">' +
+    collapseBtn("groups", g.key, g.label) + esc(g.label) +
     '<span class="atl-group-count">' + g.lanes.length + "</span></h3>";
 }
 
@@ -172,7 +276,24 @@ function drawLinks() {
   }
 }
 
+/*
+ * Every workflow head is as wide as its whole name; give them all the widest
+ * one's width (``--wf-head-w``) so the chains start on one line, and every
+ * workflow lane the widest lane's width (``--wf-board-w``) so each head stays
+ * in view while the board scrolls sideways.
+ */
+function alignWorkflowHeads() {
+  const widest = (sel) => Math.ceil(Math.max(0, ...$$(sel, lanesEl).map((el) => el.getBoundingClientRect().width)));
+  const head = widest(".atl-wf-head");
+  if (!head) return;
+  root.style.setProperty("--wf-head-w", head + "px");
+  root.style.setProperty("--wf-board-w", widest(".atl-lane.atl-wf") + "px");
+}
+
 let laneById = new Map();
+
+/* The divider between two consecutive workflows (counted by layout.workflowSeps). */
+const WF_SEP_HTML = '<div class="atl-wf-sep" role="separator"></div>';
 
 function render() {
   const first = captureTops();
@@ -180,8 +301,9 @@ function render() {
   lanes = orderLanes(built, { floatRunning: state.floatRunning, isLive: laneLive });
   laneById = new Map(lanes.map((l) => [l.id, l]));
   const groups = groupLanes(lanes);
+  const shown = groups.filter((g) => !state.collapsed.groups.has(g.key)).flatMap((g) => g.lanes);
   const H = lanesEl.clientHeight || stage.clientHeight || 600;
-  fitInfo = fitLanes(lanes.map((l) => l.weight || 1), H, { groups: groups.length });
+  fitInfo = fitLanes(shown.length ? shown.map((l) => (state.collapsed.lanes.has(l.id) ? 1 : l.weight || 1)) : [1], H, { groups: groups.length, seps: workflowSeps(shown) });
   root.style.setProperty("--lane-min", LANE_MIN + "px");
   root.style.setProperty("--lane-gap", LANE_GAP + "px");
   root.style.setProperty("--group-gap", GROUP_GAP + "px");
@@ -189,17 +311,44 @@ function render() {
   lanesEl.dataset.density = fitInfo.density;
   lanesEl.classList.toggle("is-scrolling", fitInfo.scroll);
   const scrollTop = lanesEl.scrollTop;
+  root.style.removeProperty("--wf-head-w");
+  root.style.removeProperty("--wf-board-w");
   lanesEl.innerHTML = lanes.length
-    ? groups.map((g, i) => groupHead(g, i === 0) + g.lanes.map((l) => laneHtml(l, fitInfo.density)).join("")).join("")
+    ? groups.map((g, i) => groupHead(g, i === 0) + (state.collapsed.groups.has(g.key) ? "" : g.lanes.map((l, j) => (j && l.kind === "workflow" && g.lanes[j - 1].kind === "workflow" ? WF_SEP_HTML : "") + laneHtml(l, fitInfo.density)).join(""))).join("")
     : '<p class="empty">Nothing here yet — save a run config to see it as a lane.</p>';
   lanesEl.scrollTop = scrollTop;
+  alignWorkflowHeads();
   drawLinks();
   flip(first);
   applyMatches();
   applyImpact();
   applyProposals();
   tickClocks();
+  syncFoldAll();
   root.dataset.mode = "lanes";
+}
+
+/* Collapse / expand every line at once (each one still folds on its own). */
+function allFolded() {
+  return lanes.length > 0 && lanes.every((l) => state.collapsed.lanes.has(l.id));
+}
+
+function syncFoldAll() {
+  const b = $("[data-atlas-fold-all]", root);
+  if (!b) return;
+  const all = allFolded();
+  b.setAttribute("aria-pressed", String(all));
+  const label = $("[data-fold-all-label]", b);
+  if (label) label.textContent = all ? "expand all" : "collapse all";
+}
+
+function foldAll() {
+  const fold = !allFolded();
+  for (const l of lanes) state.collapsed.lanes[fold ? "add" : "delete"](l.id);
+  if (!fold) state.collapsed.groups.clear();
+  persistUi();
+  emit("fold-all", fold);
+  render();
 }
 
 /* FLIP: lanes that changed position glide to their new slot. */
@@ -222,17 +371,20 @@ function flip(first) {
 
 /* Every element standing for a node: cards and pipeline-component parts. */
 function nodeEls() {
-  return $$(".atl-card, [data-part-id]", lanesEl);
+  return $$(".atl-card, .atl-wf-head, [data-part-id]", lanesEl);
 }
 const elId = (el) => el.dataset.partId || el.dataset.id;
 
 function applyProposals() {
-  for (const el of nodeEls()) el.classList.toggle("is-proposed", state.proposals.has(elId(el)));
+  for (const el of nodeEls()) {
+    el.classList.toggle("is-proposed", state.proposals.has(elId(el)));
+    el.classList.toggle("is-steward-focus", stewardFocus.has(elId(el)));
+  }
 }
 
 /* Scroll the lane holding ``id`` into view (only the lane list scrolls). */
 function scrollToNode(id) {
-  const el = lanesEl.querySelector('.atl-card[data-id="' + CSS.escape(id) + '"], [data-part-id="' + CSS.escape(id) + '"]');
+  const el = lanesEl.querySelector('.atl-card[data-id="' + CSS.escape(id) + '"], .atl-wf-head[data-id="' + CSS.escape(id) + '"], [data-part-id="' + CSS.escape(id) + '"]');
   if (!el) {
     const n = state.byId.get(id);
     if (n && !state.layers.has(n.layer)) { state.layers.add(n.layer); persist(); syncBar(); render(); return scrollToNode(id); }
@@ -249,7 +401,7 @@ function scrollToNode(id) {
 function select(id, { tab, extra, fly = false, push = true } = {}) {
   state.selected = id;
   for (const el of $$(".is-selected", lanesEl)) el.classList.remove("is-selected");
-  if (id) for (const el of $$('.atl-card[data-id="' + CSS.escape(id) + '"], [data-part-id="' + CSS.escape(id) + '"]', lanesEl)) el.classList.add("is-selected");
+  if (id) for (const el of $$('.atl-card[data-id="' + CSS.escape(id) + '"], .atl-wf-head[data-id="' + CSS.escape(id) + '"], [data-part-id="' + CSS.escape(id) + '"]', lanesEl)) el.classList.add("is-selected");
   if (id) show(id, tab, extra);
   if (fly && id) scrollToNode(id);
   setUrl(push);
@@ -284,6 +436,8 @@ async function pollLive() {
     const live = await api("GET", "/atlas/live");
     setServerNow(live.server_now_ms);
     state.live = live;
+    state.live.latest = live.latest || {};
+    state.active = activeSets(live.jobs);
     state.liveByConfig = new Map();
     for (const j of live.jobs) {
       if (!j.config) continue;
@@ -326,12 +480,13 @@ function tickClocks() {
     let t = end != null ? end : now;
     if (el.dataset.clockPaused) { if (!pausedAt.has(el.dataset.clockStart)) pausedAt.set(el.dataset.clockStart, now); t = pausedAt.get(el.dataset.clockStart); }
     else pausedAt.delete(el.dataset.clockStart);
-    el.textContent = fmtClock(t - s);
+    el.textContent = el.dataset.clockShort ? fmtClock(t - s).replace(/\.\d$/, "") : fmtClock(t - s);
   }
   for (const el of $$("[data-item-clock]", root)) {
     let row;
     try { row = JSON.parse(el.dataset.itemClock); } catch (_e) { continue; }
-    el.textContent = fmtClock(itemElapsed(row, state.replay ? state.replay.t : null));
+    const txt = fmtClock(itemElapsed(row, state.replay ? state.replay.t : null));
+    el.textContent = el.classList.contains("atl-c-st-t") ? txt.replace(/\.\d$/, "") : txt;
   }
 }
 function loop() { tickClocks(); requestAnimationFrame(loop); }
@@ -350,12 +505,13 @@ async function act(id, what) {
         await api("POST", "/pipelines/" + enc(n.name) + "/run", body);
       } catch (err) {
         if (err.message !== "overwrite_required") throw err;
-        const tables = (err.detail && err.detail.tables) || [];
+        const tables = (err.detail && err.detail.existing_tables) || [];
         if (!window.confirm("The output already holds " + tables.length + " table(s)" + (tables.length ? " (" + tables.slice(0, 6).join(", ") + (tables.length > 6 ? ", …" : "") + ")" : "") + ".\nOverwrite them?")) return;
         body = { confirm_overwrite: true };
         await api("POST", "/pipelines/" + enc(n.name) + "/run", body);
       }
       say("▶ " + n.name + " queued");
+      emit("run-started", id);
     } else if (what === "pause" && job) { await api("POST", "/jobs/" + enc(job.job_id) + "/pause"); say("‖ " + n.name + " pauses after the current table"); }
     else if (what === "resume" && job) { await api("POST", "/jobs/" + enc(job.job_id) + "/resume"); say("▶ " + n.name + " resumed"); }
     else if (what === "cancel" && job) {
@@ -492,30 +648,49 @@ function stopReplay() {
 
 function wireDrag() {
   lanesEl.addEventListener("dragstart", (e) => {
-    const card = e.target.closest("[data-part-id][draggable], .atl-card[draggable]");
+    const card = e.target.closest("[data-drag-id][draggable], [data-part-id][draggable], .atl-card[draggable]");
     if (!card) return;
-    dragId = card.dataset.partId || card.dataset.id;
+    dragId = card.dataset.dragId || card.dataset.partId || card.dataset.id;
     e.stopPropagation();
     e.dataTransfer.setData("text/plain", dragId);
     e.dataTransfer.effectAllowed = "link";
     root.classList.add("is-dragging");
   });
   lanesEl.addEventListener("dragend", () => { dragId = null; root.classList.remove("is-dragging"); $$(".is-droptarget", root).forEach((x) => x.classList.remove("is-droptarget", "is-refused")); });
-  lanesEl.addEventListener("dragover", (e) => {
+  // A drop target: a pipeline card, or a workflow step (its box or a
+  // location label next to it) — that step's config is re-bound.
+  const dropTarget = (e) => {
     const card = e.target.closest(".atl-card.is-config");
+    if (card) return { el: card, config: card.dataset.id, end: e.target.closest(".atl-loc[data-role]") };
+    const stepEl = e.target.closest(".atl-wf-chain [data-step]");
+    if (!stepEl) return null;
+    const config = stepEl.dataset.config || stepEl.dataset.partId;
+    return { el: stepEl.closest(".atl-sw") || stepEl, config, end: stepEl.dataset.role ? stepEl : null };
+  };
+  lanesEl.addEventListener("dragover", (e) => {
+    const t = dropTarget(e);
+    const card = t && t.el;
     if (!card || !dragId) return;
     e.preventDefault();
-    $$(".is-droptarget", root).forEach((x) => { if (x !== card) x.classList.remove("is-droptarget"); });
+    $$(".atl-loc.is-droptarget", root).forEach((x) => x.classList.remove("is-droptarget"));
+    const end = state.byId.get(dragId) && state.byId.get(dragId).kind === "address" && t.end;
+    if (end) end.classList.add("is-droptarget");
+    $$(".atl-card.is-droptarget, .atl-sw.is-droptarget", root).forEach((x) => { if (x !== card) x.classList.remove("is-droptarget"); });
     card.classList.add("is-droptarget");
   });
   lanesEl.addEventListener("drop", async (e) => {
-    const card = e.target.closest(".atl-card.is-config");
+    const t = dropTarget(e);
+    const card = t && t.el;
     if (!card || !dragId) return;
     e.preventDefault();
-    const src = state.byId.get(dragId), cfg = state.byId.get(card.dataset.id);
+    const src = state.byId.get(dragId), cfg = state.byId.get(t.config);
+    if (!src || !cfg || src.id === cfg.id) return;
     let role = "engine";
     if (src.kind === "address") {
-      role = window.confirm("Bind " + src.name + " as the INPUT of " + cfg.name + "?\n(Cancel = bind it as the OUTPUT)") ? "input" : "output";
+      // Dropped on the target's input / output location: that role. Elsewhere: ask.
+      const end = t.end;
+      role = end ? end.dataset.role
+        : window.confirm("Bind " + src.name + " as the INPUT of " + cfg.name + "?\n(Cancel = bind it as the OUTPUT)") ? "input" : "output";
     }
     const check = await api("POST", "/atlas/rebind:check", { config: cfg.name, role, target: src.name }).catch((err) => ({ ok: false, reason: err.message }));
     if (!check.ok) {
@@ -527,9 +702,8 @@ function wireDrag() {
     }
     if (!window.confirm("Re-bind " + cfg.name + ": " + role + " → " + src.name + "?\n(checked: the engine supports every step and the storage pair is valid)")) return;
     try {
-      const d = await api("GET", "/pipelines/" + enc(cfg.name));
-      const { pipelineWrite } = await import("/static/atlas/dock.js");
-      await api("PUT", "/pipelines/" + enc(cfg.name), Object.assign(pipelineWrite(d), check.patch));
+      // Partial update: only the re-bound field changes (the server re-checks it).
+      await api("PATCH", "/pipelines/" + enc(cfg.name), check.patch);
       hud.textContent = "✓ " + cfg.name + " " + role + " → " + src.name;
       await refreshGraph();
     } catch (err) { hud.textContent = err.message; }
@@ -539,7 +713,9 @@ function wireDrag() {
 /* -------------------------------------------------------- dock resize */
 
 function applyDock() {
-  shell.dataset.side = state.dock.side;
+  // The panel always sits at the bottom of the board.
+  state.dock.side = "bottom";
+  shell.dataset.side = "bottom";
   shell.classList.toggle("dock-min", !!state.dock.min);
   shell.classList.toggle("dock-max", !!state.dock.max);
   shell.style.setProperty("--dock-size", Math.max(160, state.dock.size) + "px");
@@ -563,7 +739,6 @@ function wireDock() {
     e.preventDefault();
     state.dock.size += d; applyDock(); persist();
   });
-  $("[data-atlas-dock-side]", root).addEventListener("click", () => { state.dock.side = state.dock.side === "bottom" ? "right" : "bottom"; state.dock.size = state.dock.side === "bottom" ? 340 : 520; applyDock(); persist(); });
   $("[data-atlas-dock-max]", root).addEventListener("click", () => { state.dock.max = !state.dock.max; state.dock.min = false; applyDock(); persist(); });
   $("[data-atlas-dock-min]", root).addEventListener("click", () => { state.dock.min = !state.dock.min; state.dock.max = false; applyDock(); persist(); });
   applyDock();
@@ -634,10 +809,51 @@ function setFloat(on) {
 
 function wireCanvas() {
   lanesEl.addEventListener("click", (e) => {
+    const fold = e.target.closest("[data-fold]");
+    if (fold) {
+      e.stopPropagation();
+      toggleCollapsed(fold.dataset.fold, fold.dataset.foldKey);
+      render();
+      return;
+    }
+    const trig = e.target.closest("[data-trigger-of]");
+    if (trig) {
+      e.stopPropagation();
+      const tn = state.byId.get(trig.dataset.triggerOf);
+      select(trig.dataset.triggerOf, { tab: tn && tn.kind === "config" ? "io" : undefined });
+      return;
+    }
+    // A workflow lane: head panel (workflow) and chain panel (step boxes,
+    // location labels) are not cards; each element names its own node.
+    const wfEl = e.target.closest(".atl-wf-head, .atl-wf-chain");
+    if (wfEl) {
+      const a = e.target.closest("[data-act]");
+      if (a) {
+        e.stopPropagation();
+        const owner = a.closest("[data-act-id]");
+        act(owner ? owner.dataset.actId : wfEl.dataset.id, a.dataset.act);
+        return;
+      }
+      const bodyEl = e.target.closest(".atl-body[data-act-id]");
+      if (bodyEl && !e.target.closest("[data-part-id]")) {
+        const n = state.byId.get(bodyEl.dataset.actId);
+        select(bodyEl.dataset.actId, { tab: n && LIVE.has(cardStatus(n)) ? "run" : undefined });
+        return;
+      }
+      const partEl = e.target.closest("[data-part-id]");
+      const id = partEl ? (e.altKey && partEl.dataset.engineId ? partEl.dataset.engineId : partEl.dataset.partId) : wfEl.dataset.id;
+      if (!id) return;
+      if (e.shiftKey) { showImpact(id); return; }
+      const n = state.byId.get(id);
+      select(id, { tab: n && n.kind === "config" && LIVE.has(cardStatus(n)) ? "run" : undefined });
+      return;
+    }
     const cardEl = e.target.closest(".atl-card");
     if (!cardEl) return;
     const partEl = e.target.closest("[data-part-id]");
-    const id = partEl && !e.target.closest("[data-act]") ? partEl.dataset.partId : cardEl.dataset.id;
+    // The beam's box is the package; Alt-click it for the engine it runs on.
+    const engineAlt = e.altKey && partEl && partEl.dataset.engineId;
+    const id = partEl && !e.target.closest("[data-act]") ? (engineAlt ? partEl.dataset.engineId : partEl.dataset.partId) : cardEl.dataset.id;
     const a = e.target.closest("[data-act]");
     if (a) {
       e.stopPropagation();
@@ -649,7 +865,7 @@ function wireCanvas() {
     select(id, { tab: n && n.kind === "config" && LIVE.has(cardStatus(n)) ? "run" : undefined });
   });
   lanesEl.addEventListener("keydown", (e) => {
-    const cardEl = e.target.closest(".atl-card");
+    const cardEl = e.target.closest(".atl-card, .atl-wf-head");
     if (cardEl && (e.key === "Enter" || e.key === " ") && !e.target.closest("button")) { e.preventDefault(); select(cardEl.dataset.id); }
   });
   let hoverT = 0;
@@ -660,7 +876,7 @@ function wireCanvas() {
     hoverT = window.setTimeout(() => showImpact(elId(cardEl)), 120);
   });
   lanesEl.addEventListener("click", (e) => {
-    if (!e.target.closest(".atl-card") && state.impact) { state.impact = null; applyImpact(); hud.textContent = ""; }
+    if (!e.target.closest(".atl-card, .atl-wf-head, .atl-wf-chain") && state.impact) { state.impact = null; applyImpact(); hud.textContent = ""; }
   });
   root.addEventListener("click", (e) => {
     const g = e.target.closest("[data-goto-config], [data-goto-node]");
@@ -673,6 +889,8 @@ function wireCanvas() {
   const fr = $("[data-atlas-float-running]", root);
   if (fr) fr.addEventListener("change", () => setFloat(fr.checked));
   $("[data-atlas-collapse]", root).addEventListener("click", clearAll);
+  const fa = $("[data-atlas-fold-all]", root);
+  if (fa) fa.addEventListener("click", foldAll);
   $("[data-atlas-focus-running]", root).addEventListener("click", focusRunning);
   for (const cb of $$("[data-overlay]", root)) cb.addEventListener("change", () => {
     if (cb.checked) state.overlays.add(cb.dataset.overlay); else state.overlays.delete(cb.dataset.overlay);
@@ -759,8 +977,9 @@ function wireSteward() {
   new MutationObserver(debounce(scan, 250)).observe(canvas, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
 }
 
-
 on("goto", (id) => select(id, { fly: true }));
+// Selecting something opens a collapsed panel (its size is kept).
+on("dock-open", () => { if (state.dock.min) { state.dock.min = false; applyDock(); persist(); } });
 on("action", ({ id, act: what }) => act(id, what));
 on("replay", startReplay);
 on("refresh-graph", () => { state.graph.digest = ""; refreshGraph(); });
@@ -795,11 +1014,75 @@ function boot() {
   window.setInterval(beatPresence, 15000);
   window.setInterval(refreshGraph, 30000);
   requestAnimationFrame(loop);
+  exposeSteward();
+}
+
+/* ---------------------------------------- assistant hooks (Steward) */
+
+/* Dock tabs the assistant may open (focus_navigator); "impact" = blast radius. */
+const STEWARD_TABS = ["overview", "run", "io", "algorithm", "lanes", "data", "impact"];
+const NODE_ID = /^(config|address|engine|package|account|workflow):[A-Za-z0-9_.:/-]{1,128}$/;
+/* Nodes the assistant asked to show (kept apart from proposal highlights). */
+const stewardFocus = new Set();
+
+/*
+ * window.Ovid2Atlas — read by llm_panel.js:
+ *   context()            metadata the assistant sees about this page (ids,
+ *                        open tab, live job ids); no row values, no secrets
+ *   focus(ids, tab)      the focus_navigator UI action: select / highlight
+ *                        known ids only, returns {applied, unknown, before}
+ *   restoreFocus(before) its Undo
+ */
+function exposeSteward() {
+  window.Ovid2Atlas = {
+    context() {
+      const live = (state.live.jobs || []).filter((j) => LIVE.has(j.status) || j.paused);
+      return {
+        page: "navigator",
+        workspace: String(state.graph.workspace || "default"),
+        selected: state.selected || null,
+        tab: state.selected ? currentTab() : null,
+        pinned: [...state.pinned].slice(0, 20),
+        layers: [...state.layers],
+        search: (state.search || "").slice(0, 80),
+        impact_root: state.impact ? state.impact.root : null,
+        live_jobs: live.slice(0, 20).map((j) => ({ job_id: j.job_id, config: j.config || null, status: j.paused ? "paused" : j.status })),
+        node_counts: state.graph.nodes.reduce((acc, n) => { acc[n.kind] = (acc[n.kind] || 0) + 1; return acc; }, {}),
+      };
+    },
+    focus(ids, tab) {
+      const before = { selected: state.selected, tab: state.selected ? currentTab() : null, focus: [...stewardFocus] };
+      const known = [], unknown = [];
+      for (const id of ids || []) {
+        if (typeof id === "string" && NODE_ID.test(id) && state.byId.has(id)) known.push(id); else unknown.push(String(id).slice(0, 140));
+      }
+      if (!known.length) return { applied: [], unknown, before };
+      const t = STEWARD_TABS.includes(tab) ? tab : undefined;
+      stewardFocus.clear();
+      for (const id of known) {
+        const n = state.byId.get(id);
+        if (n && !state.layers.has(n.layer)) state.layers.add(n.layer);
+        stewardFocus.add(id);
+      }
+      syncBar();
+      render();
+      select(known[0], { tab: t === "impact" ? undefined : t, fly: true });
+      if (t === "impact") showImpact(known[0]);
+      return { applied: known, unknown, before };
+    },
+    restoreFocus(before) {
+      stewardFocus.clear();
+      for (const id of (before && before.focus) || []) if (state.byId.has(id)) stewardFocus.add(id);
+      state.impact = null;
+      render();
+      if (before && before.selected && state.byId.has(before.selected)) select(before.selected, { tab: before.tab || undefined, fly: true });
+    },
+  };
 }
 
 if (root) {
   try { boot(); } catch (err) {
-    stage.insertAdjacentHTML("beforeend", '<p class="flash error">Atlas failed to start: ' + esc(err.message) + "</p>");
+    stage.insertAdjacentHTML("beforeend", '<p class="flash error">The navigator failed to start: ' + esc(err.message) + "</p>");
   }
 }
 

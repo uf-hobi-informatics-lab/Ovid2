@@ -36,6 +36,7 @@ __all__ = [
     "SENSITIVE_KEYS",
     "SENTINEL_MASK",
     "WAREHOUSE_CONNECTION_TYPES",
+    "WAREHOUSE_PICK_DEPTH",
     "AddressError",
     "connection_type",
     "delete_address",
@@ -44,6 +45,7 @@ __all__ = [
     "is_warehouse_connection",
     "list_addresses",
     "resolve_or_create_address",
+    "resolve_picked_location",
     "write_address",
 ]
 
@@ -447,6 +449,38 @@ def resolve_or_create_address(
     payload = AddressWrite(connection=connection, location=norm_loc or {})
     write_address(name, payload, actor=actor, create_only=True)
     return name
+
+
+#: How deep a pickable location sits under a warehouse account: exactly
+#: ``DATABASE/SCHEMA`` (a database alone has no tables; a table is not a
+#: location).
+WAREHOUSE_PICK_DEPTH: int = 2
+
+
+def resolve_picked_location(connection: str, path: str, *, actor: str = "web") -> str:
+    """Return an address name for a location picked in the navigator's storage picker.
+
+    A warehouse account (snowflake / postgres / mssql / databricks) only
+    accepts a ``DATABASE/SCHEMA`` pick (catalog/schema on Databricks):
+    the account root, a database alone or a table are refused. A folder
+    store accepts any folder (the account root included).
+
+    Raises:
+        AddressError: Unknown connection, a non-schema warehouse pick, or
+            a failed write.
+    """
+    conn = (connection or "").strip()
+    if not conn or connection_type(conn) is None:
+        raise AddressError(f"Storage account '{conn}' not found.")
+    folder = (path or "").strip().strip("/")
+    if is_warehouse_connection(conn):
+        depth = len([p for p in folder.split("/") if p])
+        if depth != WAREHOUSE_PICK_DEPTH:
+            raise AddressError(
+                f"Pick a schema (DATABASE/SCHEMA) on '{conn}', not "
+                + ("the account root." if depth == 0 else f"'{folder}'.")
+            )
+    return resolve_or_create_address(conn, {"path": folder} if folder else {}, actor=actor)
 
 
 def write_address(

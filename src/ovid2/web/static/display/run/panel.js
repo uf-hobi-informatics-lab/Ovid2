@@ -118,6 +118,9 @@ export function mountRunPanel(config) {
     cfg.detailNameEl ||
     (dom.detailName ? document.getElementById(dom.detailName) : null);
   if (!summaryEl || !detailEl) return null;
+  // Optional run-level counts line ("3 done · 1 running · 2 waiting …").
+  const progressEl =
+    cfg.progressEl || (dom.progress ? document.getElementById(dom.progress) : null);
 
   const rowClass = cfg.rowClass || "run-row";
   const dotClass = cfg.dotClass || "run-row-dot";
@@ -265,6 +268,12 @@ export function mountRunPanel(config) {
     } else if (kind === "table.failed") {
       rec.error = String(extra(ev, "error", "") || "");
       finishItem(rec, ev, "failed");
+    } else if (kind === "table.skipped") {
+      // No input in the batch: a note, not a failure.
+      rec.error = String(extra(ev, "reason", "") || "");
+      const ran = rec.status === "running" || rec.status === "waiting";
+      finishItem(rec, ev, "skipped");
+      if (!ran) rec.elapsedMs = null;
     } else if (kind === "error" || kind === "fix.failed") {
       const fix = String(extra(ev, "fix", "") || "");
       const msg = String(
@@ -413,7 +422,23 @@ export function mountRunPanel(config) {
     return row;
   }
 
+  function renderProgress() {
+    if (!progressEl) return;
+    const counts = {};
+    for (const name of order) {
+      const rec = items.get(name);
+      if (!rec) continue;
+      counts[rec.status] = (counts[rec.status] || 0) + 1;
+    }
+    const parts = [];
+    for (const [key, label] of PROGRESS_PARTS) {
+      if (counts[key]) parts.push(counts[key] + " " + label);
+    }
+    progressEl.textContent = parts.join(" \u00b7 ");
+  }
+
   function renderSummary() {
+    renderProgress();
     if (!order.length) return;
     const prevScroll = summaryEl.scrollTop;
     const frag = document.createDocumentFragment();
@@ -506,11 +531,19 @@ export function mountRunPanel(config) {
     }
     section.appendChild(head);
 
+    if (rec.status === "waiting" && rec.waitReason) {
+      const waitEl = document.createElement("div");
+      waitEl.className = "flash mono small run-detail-note run-detail-wait";
+      waitEl.textContent = "waiting for " + rec.waitReason;
+      section.appendChild(waitEl);
+    }
     if (rec.error) {
       const errEl = document.createElement("div");
       // A row closed at the job's end ("run ended / cancelled before this
-      // item finished") is a note, not the item's own failure.
-      const note = /before this item finished$/.test(String(rec.error));
+      // item finished") or a skipped table is a note, not a failure.
+      const note =
+        rec.status === "skipped" ||
+        /before this item finished$/.test(String(rec.error));
       errEl.className = "flash error mono small" + (note ? " run-detail-note" : "");
       errEl.textContent = rec.error;
       section.appendChild(errEl);
@@ -676,7 +709,14 @@ export function mountRunPanel(config) {
       rec.activeSinceMs = since != null ? since : rec.status === "running" ? rec.startedTsMs : null;
       const ms = Number(row.elapsed_ms);
       if (row.elapsed_ms != null && Number.isFinite(ms) && ms >= 0) rec.elapsedMs = ms;
-      if (row.error) rec.error = String(row.error);
+      if (row.error) {
+        const msg = String(row.error);
+        if (rec.status === "waiting" && msg.startsWith("waiting for ")) {
+          rec.waitReason = msg.slice("waiting for ".length);
+        } else {
+          rec.error = msg;
+        }
+      }
       if (rec.status === "running" && !userPinned) selected = rec.name;
       seeded += 1;
     }
@@ -706,6 +746,17 @@ export function mountRunPanel(config) {
 /* shared helpers                                                     */
 /* ------------------------------------------------------------------ */
 
+//: Run-level counts line: status key -> label, in display order.
+const PROGRESS_PARTS = [
+  ["completed", "done"],
+  ["running", "running"],
+  ["waiting", "waiting"],
+  ["pending", "queued"],
+  ["failed", "failed"],
+  ["skipped", "skipped"],
+  ["cancelled", "cancelled"],
+];
+
 //: Job statuses after which nothing in the run is still executing.
 const TERMINAL_RUN = new Set(["done", "failed", "cancelled"]);
 
@@ -713,6 +764,7 @@ const TERMINAL_RUN = new Set(["done", "failed", "cancelled"]);
 const TERMINAL_ITEM = new Set([
   "completed",
   "failed",
+  "skipped",
   "passed",
   "exception",
   "error",
@@ -752,6 +804,12 @@ export function applyStageState(rec, ev) {
   } else if (state === "active" && rec.status === "waiting") {
     rec.activeSinceMs = ts;
     rec.status = "running";
+    rec.waitReason = "";
+  }
+  if (state === "waiting" && rec.status === "waiting") {
+    // ``table_waiting`` says why (``mapping of obs_gen`` / ``multi-table fixes``).
+    const reason = String(extra(ev, "reason", "") || "");
+    if (reason) rec.waitReason = reason;
   }
 }
 

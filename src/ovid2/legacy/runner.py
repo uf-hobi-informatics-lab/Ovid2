@@ -62,6 +62,26 @@ class LegacyRunResult:
 
     succeeded: list[str] = field(default_factory=list)
     failed: dict[str, str] = field(default_factory=dict)
+    #: Tables with no input in the batch (``table.skipped``; not failures).
+    skipped: dict[str, str] = field(default_factory=dict)
+
+
+def _missing_input_reason(formatter: Any) -> str | None:
+    """Return why ``formatter`` had nothing to read, or ``None``.
+
+    Only a legacy formatter whose primary input glob matches no file in the
+    input folder counts (``LegacyFormatter.missing_input_reason``); every
+    other error stays a table failure.
+    """
+    probe = getattr(formatter, "missing_input_reason", None)
+    if not callable(probe):
+        return None
+    try:
+        reason = probe()
+    except Exception:  # a probe must never mask the original error
+        logger.debug("missing-input probe failed", exc_info=True)
+        return None
+    return str(reason) if reason else None
 
 
 def scratch_root(pipeline: str, batch_id: str, instance_id: str) -> str:
@@ -392,12 +412,20 @@ def _run_legacy_pipeline(
         TABLE_STAGE_WAITING,
         table_completed,
         table_failed,
+        table_skipped,
         table_stage,
         table_started,
+        table_waiting,
     )
     from ovid2.legacy.csv_roundtrip import LEGACY_TEXT_KEY, write_legacy_text
     from ovid2.legacy.fix_shim import write_tab_file
-    from ovid2.legacy.fix_stage import FixProgress, fixer_tables, run_fix_stage
+    from ovid2.legacy.fix_stage import (
+        MULTI_TABLES,
+        FixProgress,
+        fix_multi_tables,
+        fix_one_table,
+        fix_plan,
+    )
     from ovid2.transformations.fix import FixTransformer
     from ovid2.transformations.format import FormatTransformer
 
@@ -469,6 +497,7 @@ def _run_legacy_pipeline(
             _drop_new_scratch(scratch_before)
 
     def _phase1_body(table: str) -> None:
+        formatter: Any = None
         try:
             _step(table, "format")
             formatter = load_formatter(
@@ -519,6 +548,23 @@ def _run_legacy_pipeline(
             # A cancel can surface as an ordinary engine error (DuckDB:
             # "Query interrupted"); stop instead of starting the next table.
             raise_if_cancelled(exc)
+            reason = _missing_input_reason(formatter)
+            if reason is not None:
+                # The batch has no input for this table (legacy failed the
+                # same way): nothing to process, not a failure.
+                logger.warning("legacy table '%s' skipped: %s", table, reason)
+                with lock:
+                    result.skipped[table] = reason
+                bus.emit(
+                    table_skipped(
+                        instance_id=instance_id,
+                        pipeline=pipeline,
+                        batch_id=batch_id,
+                        table=table,
+                        reason=reason,
+                    )
+                )
+                return
             logger.exception("legacy table '%s' failed before fix", table)
             with lock:
                 result.failed[table] = str(exc)
@@ -533,81 +579,169 @@ def _run_legacy_pipeline(
             )
 
     started = time.monotonic()
-    run_phase1(engine, tables, _phase1_one)
-    logger.info("Legacy phase 1 (format/dedup/map) finished in %.1fs", time.monotonic() - started)
-    # Keep the requested table order downstream (fix stage, publishing).
-    produced: list[str] = [t for t in tables if t in produced_set]
     if not want_fix:
+        run_phase1(engine, tables, _phase1_one)
+        logger.info(
+            "Legacy phase 1 (format/dedup/map) finished in %.1fs", time.monotonic() - started
+        )
         return result
 
-    # ---------------------------------------------------------------- phase 2
-    # Legacy ran every ``<t>_fixer.py``; a table without one was never
-    # fixed and so never uploaded (no ``fixed_<t>.csv``).
-    with_fixer = set(fixer_tables(pipeline))
-    started = time.monotonic()
-    fix_failures = run_fix_stage(
-        spark,
-        partner=pipeline,
-        tables=[t for t in produced if t in with_fixer],
-        work_root=root,
-        folder_label=folder_label,
-        on_table=lambda table, state: _stage(table, "fix", state),
-        on_fix=_on_fix,
-    )
-    logger.info("Legacy phase 2 (fix) finished in %.1fs", time.monotonic() - started)
+    # ------------------------------------------------- fix + publish per table
+    # Each table is fixed and published as soon as every table its fixes
+    # read has left phase 1 (``fix_plan``), so it is in the output when its
+    # row turns done — before the next table starts. Tables the
+    # multi-table fixes rewrite (``loinc_mover_fix`` → lab / obs_*) wait for
+    # those fixes. Legacy ran every ``<t>_fixer.py``; a table without one
+    # was never fixed and so never uploaded (no ``fixed_<t>.csv``).
+    plan = fix_plan(pipeline)
+    with_fixer = set(plan.inputs)
+    fixer_out = os.path.join(root, "fixer_output")
+    phase1_done: set[str] = set()
+    handled: set[str] = set()
+    run_tables = set(tables)
+    deferred_waiting: list[str] = []
 
-    # ---------------------------------------------------------------- phase 3
+    def _blockers(table: str) -> list[str]:
+        """Tables still to map that ``table``'s fixes read."""
+        return sorted(
+            t
+            for t in plan.inputs.get(table, frozenset())
+            if t in run_tables and t not in phase1_done
+        )
+
+    def _fail(table: str, error: str) -> None:
+        result.failed[table] = error
+        bus.emit(
+            table_failed(
+                instance_id=instance_id,
+                pipeline=pipeline,
+                batch_id=batch_id,
+                table=table,
+                error=error,
+            )
+        )
+
+    def _publish(table: str) -> None:
+        path = os.path.join(fixer_out, f"fixed_{table}.csv")
+        if not os.path.exists(path):
+            _fail(table, f"legacy fix stage produced no fixed_{table}.csv")
+            return
+        raise_if_cancelled()
+        _stage(table, "write", TABLE_STAGE_ACTIVE)
+        try:
+            _publish_fixed(output_address, spark, publisher, table, path)
+        except Exception as exc:
+            raise_if_cancelled(exc)
+            logger.exception("writing fixed_%s failed", table)
+            _fail(table, str(exc))
+            return
+        result.succeeded.append(table)
+        bus.emit(
+            table_completed(
+                instance_id=instance_id, pipeline=pipeline, batch_id=batch_id, table=table
+            )
+        )
+
+    def _fix_and_publish(table: str) -> None:
+        handled.add(table)
+        if table not in with_fixer:
+            if plan.is_deferred(table):
+                # A multi-table fix may still write its ``fixed_<t>.csv``.
+                deferred_waiting.append(table)
+                _wait(table, "multi-table fixes")
+                return
+            # No ``<t>_fixer.py``: legacy never uploaded it.
+            _fail(table, f"legacy fix stage produced no fixed_{table}.csv")
+            return
+        error = fix_one_table(
+            spark,
+            partner=pipeline,
+            table=table,
+            work_root=root,
+            folder_label=folder_label,
+            on_table=lambda t, state: _stage(t, "fix", state),
+            on_fix=_on_fix,
+        )
+        if error is not None:
+            _fail(table, error)
+        elif plan.is_deferred(table):
+            deferred_waiting.append(table)
+            _wait(table, "multi-table fixes")
+        else:
+            _publish(table)
+
+    def _wait(table: str, reason: str) -> None:
+        bus.emit(
+            table_waiting(
+                instance_id=instance_id,
+                pipeline=pipeline,
+                batch_id=batch_id,
+                table=table,
+                reason=reason,
+            )
+        )
+
+    def _drain() -> None:
+        """Fix + publish every produced table whose fix inputs are mapped."""
+        for table in tables:
+            if table in handled or table not in produced_set:
+                continue
+            if _blockers(table):
+                continue
+            raise_if_cancelled()
+            hold()
+            _fix_and_publish(table)
+
+    def _one(table: str) -> None:
+        _phase1_one(table)
+        phase1_done.add(table)
+        if table in produced_set:
+            blockers = _blockers(table)
+            if blockers:
+                _wait(table, "mapping of " + ", ".join(blockers))
+        _drain()
+
+    run_phase1(engine, tables, _one)
+    _drain()
+    logger.info(
+        "Legacy map / fix / publish of %d table(s) took %.1fs",
+        len(tables),
+        time.monotonic() - started,
+    )
+
+    # ------------------------------------------------- multi-table fixes
+    started = time.monotonic()
+    multi_error = fix_multi_tables(
+        spark, partner=pipeline, work_root=root, folder_label=folder_label, on_fix=_on_fix
+    )
+    logger.info("Legacy multi-table fixes took %.1fs", time.monotonic() - started)
+    if multi_error is not None:
+        result.failed[MULTI_TABLES] = multi_error
+
     # Legacy uploaded *every* ``fixed_*.csv`` in ``fixer_output``
     # (``etl.get_partner_uploads_list``) — including tables a multi-table
     # fix created that had no formatter (eta ``loinc_mover_fix`` →
     # ``fixed_obs_clin.csv`` / ``fixed_obs_gen.csv``).
-    fixer_out = os.path.join(root, "fixer_output")
     created = sorted(
         name[len("fixed_") : -len(".csv")]
         for name in os.listdir(fixer_out)
         if name.startswith("fixed_") and name.endswith(".csv")
     )
-    publish = list(produced) + [t for t in created if t not in produced]
-    for table in publish:
-        path = os.path.join(fixer_out, f"fixed_{table}.csv")
-        if table in fix_failures or not os.path.exists(path):
-            error = fix_failures.get(table, f"legacy fix stage produced no fixed_{table}.csv")
-            result.failed[table] = error
-            bus.emit(
-                table_failed(
-                    instance_id=instance_id,
-                    pipeline=pipeline,
-                    batch_id=batch_id,
-                    table=table,
-                    error=error,
-                )
-            )
-            continue
+    published = set(result.succeeded) | set(result.failed)
+    for table in deferred_waiting + [
+        t for t in created if t not in published and t not in deferred_waiting
+    ]:
         raise_if_cancelled()
         hold()
-        _stage(table, "write", TABLE_STAGE_ACTIVE)
-        try:
-            _publish_fixed(output_address, spark, publisher, table, path)
-            result.succeeded.append(table)
+        if table not in deferred_waiting:
+            # Created by a multi-table fix: never started in phase 1.
             bus.emit(
-                table_completed(
+                table_started(
                     instance_id=instance_id, pipeline=pipeline, batch_id=batch_id, table=table
                 )
             )
-        except Exception as exc:
-            raise_if_cancelled(exc)
-            logger.exception("writing fixed_%s failed", table)
-            result.failed[table] = str(exc)
-            bus.emit(
-                table_failed(
-                    instance_id=instance_id,
-                    pipeline=pipeline,
-                    batch_id=batch_id,
-                    table=table,
-                    error=str(exc),
-                )
-            )
-    if "multi_tables" in fix_failures:
-        result.failed["multi_tables"] = fix_failures["multi_tables"]
+        else:
+            _stage(table, "write", TABLE_STAGE_ACTIVE)
+        _publish(table)
 
     return result

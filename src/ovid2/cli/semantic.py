@@ -116,6 +116,10 @@ def _entry_bindings(args: argparse.Namespace) -> int:
     for b in bindings:
         role = b.role or "-"
         req = "required" if b.required else "optional"
-        print(f"  {b.cdm}.{b.table}.{b.column:<24}  -> {b.vocabulary:<20}  role={role:<20}  {req}")
+        when = f"  when {b.when_column} in {list(b.when_values)}" if b.conditional else ""
+        print(
+            f"  {b.cdm}.{b.table}.{b.column:<24}  -> {b.vocabulary:<20}  "
+            f"role={role:<20}  {req}{when}"
+        )
     print(f"\n{len(bindings)} binding(s).")
     return 0

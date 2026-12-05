@@ -399,6 +399,21 @@ class LegacyFormatter(BaseFormatter):
             folder_label=os.path.basename(str(root).rstrip("/")),
         )
 
+    def missing_input_reason(self) -> str | None:
+        """Return a reason when the primary input glob matches nothing, else ``None``.
+
+        Used after the body failed, to tell "this batch has no file for the
+        table" (a skip) from a real formatter error. A ``*`` glob (bodies
+        that read several inputs themselves) never counts as missing.
+        """
+        pattern = self.INPUT_GLOB
+        if not pattern or pattern.strip("*") == "":
+            return None
+        root = self._runtime().input_dir
+        if glob.glob(os.path.join(root, pattern)):
+            return None
+        return f"no input file matches {pattern} in the batch folder"
+
     def format(self, df: DataFrame) -> DataFrame:
         """Run the ported legacy body and return its output frame."""
         del df  # the body reads its own inputs, like legacy

@@ -21,6 +21,8 @@ from ovid2.web.auth.roles import Capability, Role, has_capability
 from ovid2.web.models import (
     ActiveWorkspaceRequest,
     AddressDetail,
+    AddressPickRequest,
+    AddressPickResult,
     AddressSummary,
     AddressWrite,
     AppearancePrefs,
@@ -91,6 +93,7 @@ from ovid2.web.models import (
     PipelineDetail,
     PipelineFilePreview,
     PipelinePackageDeleteResult,
+    PipelinePatch,
     PipelinePlanResponse,
     PipelineRunRequest,
     PipelineSummary,
@@ -316,6 +319,25 @@ def api_health() -> HealthResponse:
 def api_list_addresses() -> list[AddressSummary]:
     """Return every JSON address config discoverable via the XDG search path."""
     return addresses_svc.list_addresses()
+
+
+@router.post(
+    "/addresses:resolve",
+    response_model=AddressPickResult,
+    summary="Resolve a picked storage location to an address (reused or created)",
+    dependencies=[
+        Depends(require_capability(Capability.MANAGE_CONFIG)),
+        Depends(require_json_content_type),
+    ],
+)
+def api_resolve_address(payload: AddressPickRequest) -> AddressPickResult:
+    """Reuse the address with this exact location, or create one; 400 on a bad pick."""
+    try:
+        return AddressPickResult(
+            name=addresses_svc.resolve_picked_location(payload.connection, payload.path)
+        )
+    except addresses_svc.AddressError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(
@@ -2219,6 +2241,34 @@ def api_put_pipeline_config(
     _gate_agent_overwrite(ctx, bool(payload.allow_overwrite), f"pipeline:{name}")
     try:
         return pipelines_svc.write_pipeline(name, payload, actor="web")
+    except pipelines_svc.PipelineError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.patch(
+    "/pipelines/{name}",
+    response_model=WriteResult,
+    summary="Change some fields of a pipeline (rebind input / output / engine / package, trigger)",
+    dependencies=[
+        Depends(require_capability(Capability.MANAGE_CONFIG)),
+        Depends(require_json_content_type),
+    ],
+)
+def api_patch_pipeline_config(
+    name: str,
+    payload: PipelinePatch,
+    ctx: AuthContext = Depends(require_capability(Capability.MANAGE_CONFIG)),
+) -> WriteResult:
+    """Partial update: only the fields in the body change.
+
+    Changed bindings are checked like ``POST /atlas/rebind:check`` first;
+    an incompatible one answers 400 and nothing is saved. 404 for an
+    unknown config.
+    """
+    if pipelines_svc.get_pipeline(name) is None:
+        raise HTTPException(status_code=404, detail=f"Pipeline '{name}' not found.")
+    try:
+        return pipelines_svc.patch_pipeline(name, payload.changes(), actor=_actor(ctx))
     except pipelines_svc.PipelineError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

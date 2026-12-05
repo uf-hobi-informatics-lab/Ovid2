@@ -70,8 +70,9 @@ several configs match, it asks which one to use.
 
 ## Proposals
 
-For `submit_run`, `cancel_job`, `rerun_job`, enabling or disabling
-configs, and running, duplicating, enabling or cancelling
+For `submit_run`, `run_pipeline_config`, `cancel_job`, `pause_job`,
+`rerun_job`, creating, changing (`update_pipeline_config`, a partial
+update), enabling or disabling configs, and running, changing, duplicating, enabling or cancelling
 [workflows](../03-web-panel/workflows.md), the assistant shows a card with the method, path and body.
 **Run** sends the request from **your** browser session, with your
 permissions and any approval gate. **Dismiss** discards it.
@@ -131,11 +132,45 @@ drops any pipeline or address that does not exist and tells you about it.
 To undo a UI change, press **Undo** on its chip. Typing *"undo"* only asks
 the assistant, which will point you to the button.
 
+## On the navigator
+
+The assistant can work the [pipeline navigator](../03-web-panel/navigator.md)
+with you:
+
+| You ask | It reads | It offers |
+| --- | --- | --- |
+| *"what is running?"* | `atlas_live` | `pause_job`, `cancel_job`, `cancel_workflow_run` cards |
+| *"pick an output for site_x"* | `atlas_rebind_candidates` (each target pre-checked) | an `update_pipeline_config` card that changes only that field |
+| *"move this pipeline to DuckDB"* | `atlas_rebind_candidates` role `engine` | `update_pipeline_config` |
+| *"chain the backup, the ETL and the checks"* | `atlas_graph` / `atlas_subgraph` | `draft_workflow`, or `update_workflow` to extend one |
+| *"save a new run config like X"* | `atlas_node`, `get_pipeline_config` | `create_pipeline_config` |
+| *"delete the old staging address"* | `atlas_impact` (what else breaks) | a red **Proposed delete** card |
+
+On `/navigator` the panel sends what you see: the selected and pinned
+cards, the open tab and the live job ids. These are ids only, checked on
+the way in. With `focus_navigator` the assistant selects and outlines the
+cards it is talking about and opens a tab (*io*, *run*, *impact* …). Your
+browser ignores ids that are not on the board. **Undo** restores your
+selection.
+
+### Deletes
+
+Deleting a run config, workflow, address, storage account or engine is a
+**Proposed delete** card. A delete needs two humans' say-so:
+
+1. **Delete** asks you to confirm, then the API answers *awaiting approval*.
+2. An approver approves it on the [Approvals](approvals.md) page.
+3. Press **Run again** on the card. Only then is the item deleted.
+
+Deletes remove definitions only. Data at an address is never touched.
+
 ## Never exposed
 
 Secrets, settings, install, users, approvals, LLM connections, storage
-browse, file preview, filesystem listing, and **any DELETE**. A contract
-test checks the catalogue against this list on every commit.
+browse, file preview, filesystem listing. A DELETE is listed only when its
+route is behind the human-approval gate. Secrets, LLM connections,
+workspaces and packages are never deleted by the assistant. A contract test
+checks the catalogue against this list on every commit.
 
 ## Limits
 

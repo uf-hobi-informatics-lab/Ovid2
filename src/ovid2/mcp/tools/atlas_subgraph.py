@@ -1,4 +1,4 @@
-"""``atlas_subgraph`` — the Atlas around selected nodes (row-free)."""
+"""``atlas_subgraph`` — the navigator around selected nodes (row-free)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ class AtlasSubgraphArgs(BaseModel):
 
 TOOL_NAME = "atlas_subgraph"
 TOOL_DESCRIPTION = (
-    "Read the Ovid Atlas around some nodes: each node's layer (storage, compute, "
+    "Read the pipeline navigator around some nodes: each node's layer (storage, compute, "
     "algorithm), kind and metadata plus the beams that link them (reads, writes, "
     "runs_on, implements, holds, step, flows). Static and row-free: no row values, "
     "no secrets. Read-only."

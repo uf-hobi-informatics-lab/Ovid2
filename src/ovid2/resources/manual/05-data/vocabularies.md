@@ -35,13 +35,42 @@ A **binding** says *"this CDM column holds codes from that vocabulary"*.
 For example, `LAB_RESULT_CM.LAB_LOINC` → `loinc`. Bindings for PCORnet
 live in `resources/semantic/bindings/pcornet_7_0.yaml`.
 
+Some columns hold codes from more than one code system, and a second
+column says which. `DIAGNOSIS.DX` is ICD-10-CM when `DX_TYPE` is `10` and
+ICD-9-CM when it is `09`. Such a column gets one binding row per code
+system, each with a `when` block:
+
+```yaml
+- table: diagnosis
+  column: DX
+  vocabulary: icd10cm
+  when: {column: DX_TYPE, in: ['10']}
+- table: diagnosis
+  column: DX
+  vocabulary: icd9cm
+  when: {column: DX_TYPE, in: ['09']}
+```
+
+A column takes either one row without `when`, or several `when` rows on
+the same type column whose values do not overlap. Quote the values.
+
+| Column | Type column | Vocabularies |
+| --- | --- | --- |
+| `DIAGNOSIS.DX` | `DX_TYPE` | `09` → `icd9cm`, `10` → `icd10cm`, `SM` → `snomed` |
+| `CONDITION.CONDITION` | `CONDITION_TYPE` | `09` → `icd9cm`, `10` → `icd10cm`, `SM` → `snomed` |
+| `MED_ADMIN.MEDADMIN_CODE` | `MEDADMIN_TYPE` | `RX` → `rxnorm`, `ND` → `ndc` |
+
+`PROCEDURES.PX` and `IMMUNIZATION.VX_CODE` are not bound: no CPT4, HCPCS,
+ICD-10-PCS or CVX slice is shipped.
+
 ## How vocabularies are used
 
 | Consumer | Use |
 | --- | --- |
 | `semantic_join` / `omop_concept_join` adapters | join source rows to concepts while formatting |
 | `translate_by_concept` mapper op | translate a column through a vocabulary |
-| health panel `mapping_coverage` | share of codes found in their bound vocabulary |
+| health panel `vocabulary_conformance` | share of codes that are not in the vocabulary their column is bound to |
+| health panel `mapping_coverage` | share of source values the pipeline's dictionaries translate |
 | health panel `valueset_conformance` | share of values inside the CDM valueset |
 
 Inspect them from the CLI:

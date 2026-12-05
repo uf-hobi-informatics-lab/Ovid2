@@ -311,3 +311,46 @@ class TestPathHelpers:
         directory = loader._vocabularies_dir()
         assert directory.is_dir()
         assert any(p.suffix == ".yaml" for p in directory.iterdir())
+
+
+class TestBindingWhen:
+    """``when: {column, in}`` makes a row one conditional leg."""
+
+    def test_when_is_parsed_and_normalised(self) -> None:
+        binding = loader.build_binding(
+            "pcornet_7_0",
+            {
+                "table": "diagnosis",
+                "column": "dx",
+                "vocabulary": "icd9cm",
+                "when": {"column": "dx_type", "in": ["09", 9]},
+            },
+        )
+        assert binding.when_column == "DX_TYPE"
+        assert binding.when_values == ("09", "9")
+        assert binding.conditional
+
+    def test_row_without_when_is_unconditional(self) -> None:
+        binding = loader.build_binding(
+            "pcornet_7_0", {"table": "dispensing", "column": "NDC", "vocabulary": "ndc"}
+        )
+        assert binding.when_column is None
+        assert binding.when_values == ()
+        assert not binding.conditional
+
+    @pytest.mark.parametrize(
+        ("when", "message"),
+        [
+            ("DX_TYPE", "must be a mapping"),
+            ({"in": ["10"]}, "missing 'column'"),
+            ({"column": "DX_TYPE"}, "non-empty list"),
+            ({"column": "DX_TYPE", "in": []}, "non-empty list"),
+            ({"column": "DX_TYPE", "in": [None]}, "must be scalars"),
+        ],
+    )
+    def test_malformed_when_raises(self, when: object, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            loader.build_binding(
+                "pcornet_7_0",
+                {"table": "diagnosis", "column": "DX", "vocabulary": "icd10cm", "when": when},
+            )

@@ -56,6 +56,7 @@ ALGORITHM_FEATURES: dict[str, dict[str, frozenset[str]]] = {
     },
     "health_check": {
         "1.17": frozenset({"regex"}),
+        "health.vocabulary_conformance": frozenset({"regex"}),
     },
 }
 

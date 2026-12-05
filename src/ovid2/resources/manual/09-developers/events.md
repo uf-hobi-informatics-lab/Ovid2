@@ -33,6 +33,7 @@ Schema in step.
 | `batch.failed` | `pipeline`, `batch_id`, `error` |
 | `table.started`, `table.completed` | `pipeline`, `batch_id`, `table` |
 | `table.failed` | `pipeline`, `batch_id`, `table`, `error` |
+| `table.skipped` | `pipeline`, `batch_id`, `table`, `reason` (the batch has no input for the table; not a failure) |
 | `stage.progress` | `stage` |
 | `fix.applied` | `pipeline`, `batch_id`, `table`, `fix` |
 | `fix.skipped` | — (fix ran but did not apply; `message` holds the reason) |
@@ -42,10 +43,12 @@ Schema in step.
 
 A `stage.progress` event that carries `table` and `extra.state`
 (`waiting` / `active`, built by `ovid2.core.events.table_stage`) pauses or
-resumes that table's run-page clock. Multi-phase runs use it — the
-`legacy_ovid` runner maps every table, then fixes, then publishes — so a
-table's time is the time it was actually worked on, and a table between
-phases shows as *waiting* rather than running. Within phase 1 the same
+resumes that table's run-page clock. Multi-phase runs use it. The
+`legacy_ovid` runner maps a table, then fixes and publishes it as soon as
+every table its fixes read is mapped. A table that must wait (its fixes read
+a later table, or a multi-table fix rewrites it) shows as *waiting*. Its
+`table_waiting` event adds `extra.reason`, for example `mapping of obs_gen`
+or `multi-table fixes`, which the run console shows. Within phase 1 the same
 event (state `active`) names the step a table is in: `format`, then each
 pre-fix stage (`deduplicate`, `transform`, `map`), then `execute` — the
 single lazy write that runs them all.
@@ -57,7 +60,7 @@ as the table reaches `read`, `format`, each chain stage
 `extra.step = "enter"`, `extra.current` / `extra.total` and `extra.lazy`.
 `lazy` is true before `write`, because those stages only build the plan.
 These events never pause a clock. `run_items_svc` folds them into `stage`
-items (`<table>/<stage>`) that the [Atlas](../03-web-panel/navigator.md)
+items (`<table>/<stage>`) that the [navigator](../03-web-panel/navigator.md)
 animates.
 
 An operator **pause** (`POST /api/v1/jobs/{id}/pause`) holds the run at

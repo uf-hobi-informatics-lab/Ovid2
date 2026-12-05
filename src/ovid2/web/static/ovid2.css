@@ -2196,6 +2196,11 @@ button.term-prompt-btn.run-ready:focus-visible {
 .check-row-dot.status-error          { color: var(--err); }
 .table-row-dot.status-cancelled,
 .check-row-dot.status-cancelled      { color: var(--fg-muted); opacity: 0.6; }
+/* Skipped: the batch had no input for the table — muted, not an error. */
+.table-row-dot.status-skipped        { color: var(--fg-muted); background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; opacity: 0.7; }
+.table-row.status-skipped .run-row-name { color: #9aa7b3; }
+/* Run-level counts beside the "Tables" title. */
+.table-progress { font-weight: normal; margin-left: 0.5em; color: var(--fg-muted); }
 
 /* Errors inside the always-dark run console. The console keeps its own
    dark palette in every theme, so its error boxes must not take the page
@@ -3298,6 +3303,7 @@ html.llm-panel-open .llm-panel { transform: translateX(0); visibility: visible; 
 .llm-proposal.done { border-left-color: var(--ok, var(--accent)); }
 .llm-proposal.failed { border-left-color: var(--error, var(--warn)); }
 .llm-proposal.dismissed { opacity: 0.6; }
+.llm-proposal.llm-proposal-delete { border-left-color: var(--error, var(--warn)); }
 .llm-proposal-actions { display: flex; gap: 0.4rem; margin: 0.4rem 0 0.2rem; align-items: center; flex-wrap: wrap; }
 /* Editable proposal forms (llm_proposal_form.js). */
 .llm-form { display: grid; gap: 0.3rem; margin: 0.3rem 0; }
@@ -9464,25 +9470,27 @@ html[data-theme="data-factory"] .login-header h1 {
 .wf-card-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
 .wf-card-name {
   font-weight: 650; font-size: var(--fs-md); color: var(--fg); text-decoration: none;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .wf-card-name:hover { color: var(--accent); text-decoration: underline; }
 .wf-card-sub { display: flex; gap: 0.3rem; font-size: var(--fs-xs); color: var(--fg-muted); min-width: 0; }
-.wf-card-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-card-desc { overflow-wrap: anywhere; }
 .wf-mini {
-  display: block;
+  display: flex;
   height: 104px;
   border-radius: var(--radius-md);
   border: 1px dashed color-mix(in srgb, var(--fg) 12%, transparent);
   background:
     radial-gradient(circle, color-mix(in srgb, var(--fg) 9%, transparent) 1px, transparent 1.4px) 0 0 / 14px 14px,
     color-mix(in srgb, var(--fg) 2.5%, transparent);
-  overflow: hidden;
+  overflow: auto;
   text-decoration: none;
 }
 .wf-mini:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .wf-mini-fallback { display: flex; flex-wrap: wrap; gap: 0.3rem; padding: 0.6rem; }
-.wf-mini-svg { width: 100%; height: 100%; display: block; }
+.wf-mini-fallback[hidden] { display: none; }
+/* Sized in px by workflows.js; a long workflow scrolls inside its card. */
+.wf-mini-svg { display: block; flex: none; max-width: none; margin: auto; }
 .wf-mini-edge { fill: none; stroke: color-mix(in srgb, var(--fg) 35%, transparent); stroke-width: 5; }
 .wf-mini-edge.is-after { stroke-dasharray: 14 10; stroke: color-mix(in srgb, var(--fg) 22%, transparent); }
 .wf-mini-edge.is-data { stroke: color-mix(in srgb, var(--accent) 70%, transparent); }
@@ -9568,9 +9576,9 @@ html[data-theme="data-factory"] .login-header h1 {
 .wf-palette-item:active { cursor: grabbing; }
 .wf-palette-accent { width: 4px; border-radius: 0 4px 4px 0; background: var(--pk); flex: none; }
 .wf-palette-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
-.wf-palette-name { font-weight: 600; font-size: var(--fs-sm); display: flex; align-items: center; gap: 0.2rem; overflow: hidden; text-overflow: ellipsis; }
+.wf-palette-name { font-weight: 600; font-size: var(--fs-sm); display: flex; align-items: center; gap: 0.2rem; overflow-wrap: anywhere; }
 .wf-palette-meta { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--fs-xs); color: var(--fg-muted); min-width: 0; }
-.wf-palette-meta .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-palette-meta .mono { overflow-wrap: anywhere; }
 .wf-kind-tag {
   align-self: flex-start; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
   color: var(--pk);
@@ -9586,12 +9594,17 @@ html[data-theme="data-factory"] .login-header h1 {
   min-height: 520px;
 }
 .wf-stage.is-drop { outline: 2px dashed var(--accent); outline-offset: -6px; }
-.wf-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+/* The canvas is as large as the graph: a workflow wider than the stage scrolls. */
+.wf-scroll { position: absolute; inset: 0; overflow: auto; }
+.wf-canvas { display: block; max-width: none; min-width: 100%; min-height: 100%; cursor: grab; touch-action: none; }
+/* Off-screen ruler workflow_graph.js measures label widths with. */
+.wf-measure { position: absolute; left: -9999px; top: -9999px; visibility: hidden; pointer-events: none; }
+.wf-node-io-key { fill: var(--fg-subtle); }
 .wf-canvas.is-panning { cursor: grabbing; }
 .wf-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .wf-grid-dot { fill: color-mix(in srgb, var(--fg) 14%, transparent); }
 .wf-legend {
-  position: absolute; left: 0.7rem; bottom: 0.6rem;
+  position: absolute; left: 0.7rem; bottom: 1.25rem;
   display: flex; gap: 0.9rem; padding: 0.25rem 0.6rem;
   border-radius: var(--radius-pill); font-size: var(--fs-xs); color: var(--fg-muted);
   background: color-mix(in srgb, var(--card-bg) 88%, transparent); border: 1px solid var(--border);
@@ -9607,7 +9620,7 @@ html[data-theme="data-factory"] .login-header h1 {
 .wf-legend-dot.status-failed { background: var(--err); }
 .wf-legend-dot.status-rolled_back { background: var(--warn); }
 .wf-zoom-level {
-  position: absolute; right: 0.7rem; bottom: 0.6rem; padding: 0.15rem 0.5rem; border-radius: var(--radius-pill);
+  position: absolute; right: 1.25rem; bottom: 1.25rem; padding: 0.15rem 0.5rem; border-radius: var(--radius-pill);
   color: var(--fg-muted); background: color-mix(in srgb, var(--card-bg) 88%, transparent); border: 1px solid var(--border);
 }
 .wf-empty-canvas {
@@ -9802,7 +9815,7 @@ html[data-theme="data-factory"] .login-header h1 {
 .wf-count { color: var(--fg-muted); font-weight: 400; }
 
 /* ================================================================== *
- * Ovid Atlas (/navigator) — adr-atlas.md                              *
+ * Pipeline navigator (/navigator) — adr-atlas.md                      *
  *                                                                     *
  * The workspace as a lane board in the run-console style: one line   *
  * per workflow / pipeline, sharing the canvas height exactly; a       *
@@ -9815,16 +9828,55 @@ html:has(.atlas-page) { overflow: hidden; }
 body:has(.atlas-page) .site-footer { display: none; }
 body:has(.atlas-page) .main { min-height: 0; }
 .atlas-page [hidden] { display: none !important; }
+/* Navigator design tokens (2026-11-28). All namespaced --atl-* so nothing
+   outside the page changes. The navigator is ALWAYS dark, under every app
+   theme (light themes included): the board, the top bar and the bottom
+   panel share this palette. Every text / surface pair is >= 4.5:1, pinned
+   by tests/unit/web/test_atlas_card.py. */
 .atlas-page {
-  --atl-bg: #0b0f14;
+  --atl-surface-0: #0b0f14;
+  --atl-surface-1: #111921;
+  --atl-surface-2: #16202a;
+  --atl-surface-3: #1b2733;
+  --atl-line-soft: #26384a;
+  --atl-line-strong: #34495b;
+  --atl-text: #d6e6dc;
+  --atl-text-dim: #a9c1d1;
+  --atl-text-mute: #8199aa;
+  --atl-l-alg: #4cc36b;
+  --atl-l-cmp: #fab283;
+  --atl-l-sto: #83b4e6;
+  --atl-clock: #ffb36b;
+  --atl-focus: #ffd166;
+  --atl-av: #2b3f52;
+  --atl-st-idle: #8199aa;
+  --atl-st-queued: #b9a4ff;
+  --atl-st-running: #3fd3c6;
+  --atl-st-paused: #e9c46a;
+  --atl-st-done: #7fd18b;
+  --atl-st-failed: #ff7a7a;
+  --atl-st-cancelled: #9aa7b3;
+  --atl-e-duckdb: #f5c84c;
+  --atl-e-pyspark: #f29b4b;
+  --atl-e-snowpark: #7fd6e8;
+  --atl-e-databricks: #ec90b5;
+  --atl-e-none: #9aa7b3;
+  --atl-on-eng: #0b0f14;
+  /* scale */
+  --atl-sp-1: 4px; --atl-sp-2: 8px; --atl-sp-3: 12px; --atl-sp-4: 16px; --atl-sp-5: 24px; --atl-sp-6: 32px;
+  --atl-r-xs: 4px; --atl-r-sm: 6px; --atl-r-md: 8px; --atl-r-lg: 12px; --atl-r-pill: 999px;
+  --atl-fs-xs: 11px; --atl-fs-sm: 12px; --atl-fs-md: 13px; --atl-fs-lg: 15px; --atl-fs-xl: 20px;
+  --atl-font: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  /* Older names, kept for the top bar / dock / pool cards. */
+  --atl-bg: var(--atl-surface-0);
   --atl-fg: #cfe3d5;
-  --atl-dim: #a9c1d1;
-  --atl-line: #34495b;
-  --atl-card: #16202a;
-  --atl-card-2: #1b2733;
-  --atl-alg: #3fae5a;
-  --atl-cmp: #fab283;
-  --atl-sto: #78aadc;
+  --atl-dim: var(--atl-text-dim);
+  --atl-line: var(--atl-line-strong);
+  --atl-card: var(--atl-surface-2);
+  --atl-card-2: var(--atl-surface-3);
+  --atl-alg: var(--atl-l-alg);
+  --atl-cmp: var(--atl-l-cmp);
+  --atl-sto: var(--atl-l-sto);
   display: flex; flex-direction: column; gap: 0.5rem;
   /* Exactly the viewport below the top bar minus .main's vertical padding
      (topbar + 1.25rem above, 1.5rem below): the page never scrolls; only
@@ -9833,6 +9885,49 @@ body:has(.atlas-page) .main { min-height: 0; }
   min-height: 420px;
   overflow: hidden;
 }
+/* The navigator is always dark: the page around it, and the app tokens
+   its embedded widgets (field lanes, spec editor, buttons, inputs) read,
+   are re-pointed at the dark palette under every app theme. */
+html:has(.atlas-page), body:has(.atlas-page), body:has(.atlas-page) .main { background: #0b0f14; }
+.atlas-page {
+  --bg: var(--atl-surface-0);
+  --bg-elev: var(--atl-surface-1);
+  --card-bg: var(--atl-surface-1);
+  --fg: var(--atl-text);
+  --fg-muted: var(--atl-text-dim);
+  --fg-subtle: var(--atl-text-mute);
+  --border: var(--atl-line-soft);
+  --border-strong: var(--atl-line-strong);
+  --code-bg: var(--atl-surface-0);
+  --code-fg: var(--atl-text);
+  --log-bg: var(--atl-surface-1);
+  --input-bg: var(--atl-surface-0);
+  --scrim-bg: rgba(0, 0, 0, 0.6);
+  background: var(--atl-surface-0); color: var(--atl-text);
+}
+/* The board and the panel paint the dark surface whatever the app theme. */
+.atlas-page, .atlas-page .atlas-stage, .atlas-page .atlas-dock, .atlas-page .atlas-bar { color-scheme: dark; }
+.atlas-page .atlas-stage, .atlas-page .atlas-dock, .atlas-page .atlas-bar {
+  --atl-bg: var(--atl-surface-0);
+  --atl-fg: var(--atl-text);
+  --atl-dim: var(--atl-text-dim);
+  --atl-line: var(--atl-line-strong);
+  --atl-card: var(--atl-surface-2);
+  --atl-card-2: var(--atl-surface-3);
+  --atl-alg: var(--atl-l-alg);
+  --atl-cmp: var(--atl-l-cmp);
+  --atl-sto: var(--atl-l-sto);
+  background: var(--atl-surface-0); color: var(--atl-text);
+  --sc: var(--atl-st-idle);
+}
+/* One status variable every status visual reads. */
+.atlas-page .st-idle { --sc: var(--atl-st-idle); }
+.atlas-page .st-queued { --sc: var(--atl-st-queued); }
+.atlas-page .st-running { --sc: var(--atl-st-running); }
+.atlas-page .st-paused { --sc: var(--atl-st-paused); }
+.atlas-page .st-done { --sc: var(--atl-st-done); }
+.atlas-page .st-failed { --sc: var(--atl-st-failed); }
+.atlas-page .st-cancelled { --sc: var(--atl-st-cancelled); }
 .atlas-page .terminal-pane, .atlas-page .console-fill { margin-top: 0; max-height: none; min-height: 0; height: auto; position: relative; top: auto; flex: none; }
 .atlas-bar {
   display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 0.5rem 1rem;
@@ -9895,20 +9990,24 @@ body:has(.atlas-page) .main { min-height: 0; }
 .atlas-shell[data-side="right"] .atlas-resizer::after { inset: 40% 2px; }
 .atlas-resizer:hover::after, .atlas-resizer:focus-visible::after { background: var(--matrix-green); }
 
-/* The lane board: one line per workflow / pipeline, filling the canvas. */
+/* The lane board: one line per workflow / pipeline, filling the canvas's
+   height. Nothing on it is cut: every component is as wide as its text, and
+   a board wider than the canvas scrolls sideways (inside the canvas — the
+   page never grows). */
 .atlas-stage { overflow: hidden; outline: none; display: flex; flex-direction: column; }
 .atlas-stage:focus-visible { box-shadow: inset 0 0 0 1px var(--matrix-green); }
 .atlas-lanes {
   --lane-head-w: clamp(9rem, 14%, 13rem);
   flex: 1 1 auto; min-height: 0; position: relative; z-index: 1;
   display: flex; flex-direction: column; gap: var(--lane-gap, 6px);
-  padding: var(--lane-gap, 6px); overflow: hidden; overscroll-behavior: contain;
+  padding: var(--lane-gap, 6px); overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain;
 }
 .atlas-lanes.is-scrolling { overflow-y: auto; scrollbar-gutter: stable; }
 /* Group headers: Workflows · Pipelines · Storage accounts · Not used —
    a wide gap before each group keeps workflows and pipelines apart. */
 .atl-group-head {
   flex: none; height: var(--group-head, 18px); margin: var(--group-gap, 22px) 0 0; padding: 0 0.2rem;
+  position: sticky; left: 0;
   display: flex; align-items: center; gap: 0.45rem;
   color: var(--atl-dim); font: 700 0.68rem var(--mono); text-transform: uppercase; letter-spacing: 0.1em;
   border-bottom: 1px solid var(--atl-line);
@@ -9920,10 +10019,10 @@ body:has(.atlas-page) .main { min-height: 0; }
 /* Lanes share the height by weight (a workflow weighs its DAG rows); never
    below one line per row. */
 .atl-lane {
-  flex: var(--w, 1) 1 0; min-height: calc(var(--lane-min, 32px) * var(--w, 1)); min-width: 0;
-  display: grid; grid-template-columns: var(--lane-head-w) minmax(0, 1fr); align-items: stretch;
+  flex: var(--w, 1) 1 0; min-height: calc(var(--lane-min, 32px) * var(--w, 1)); min-width: max-content;
+  display: grid; grid-template-columns: minmax(var(--lane-head-w), max-content) minmax(max-content, 1fr); align-items: stretch;
   border: 1px solid var(--atl-line); border-radius: 7px; background: rgba(255, 255, 255, 0.018);
-  overflow: hidden; contain: layout paint;
+  overflow-x: visible; overflow-y: clip;
 }
 .atl-lane.is-pipeline { grid-template-columns: minmax(0, 1fr); border: 0; background: transparent; }
 .atlas-lanes.is-scrolling .atl-lane { flex: 0 0 calc(var(--lane-min, 32px) * var(--w, 1)); }
@@ -9939,52 +10038,273 @@ body:has(.atlas-page) .main { min-height: 0; }
 .atl-lane-head .atl-card { flex: 1; min-width: 0; }
 .atl-lane-glyph { color: #9fd6ae; flex: none; }
 .atl-lane.is-live .atl-lane-glyph { color: var(--timer-orange); }
-.atl-lane-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atl-lane-name { flex: 1 0 auto; white-space: nowrap; }
 .atl-lane-count { color: var(--atl-dim); flex: none; font-weight: 400; }
-.atl-lane-body { min-width: 0; min-height: 0; display: flex; align-items: stretch; padding: 0.2rem 0.4rem; overflow: hidden; }
+.atl-lane-body { min-width: max-content; min-height: 0; display: flex; align-items: stretch; padding: 0.2rem 0.4rem; overflow-x: visible; overflow-y: clip; }
 .atl-lane.is-pipeline > .atl-lane-body { padding: 0; }
-.atl-empty-cell { align-self: center; color: var(--atl-dim); opacity: 0.7; font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.atl-empty-cell { align-self: center; color: var(--atl-dim); opacity: 0.7; font-style: italic; white-space: nowrap; }
 
-/* A pipeline component: name, then shape · material · input → output. */
-.atl-pipe { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 0.12rem; }
-.atl-pipe-parts { display: flex; align-items: center; gap: 0.35rem; min-width: 0; overflow: hidden; padding-left: 1.35rem; }
-.atl-pipe.is-wide .atl-pipe-parts:not(.is-mini) { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.7fr) minmax(0, 2fr); }
-/* Compact (one line): the parts follow the name on the same line; a
-   standalone pipeline keeps their text, a DAG cell shows logos only. */
-.atl-pipe-parts.is-mini { flex: 0 1 auto; max-width: 72%; padding-left: 0; gap: 0.25rem; }
-.atl-pipe-parts.is-mini .atl-part { padding: 0 0.3rem; }
-.atl-pipe-parts.is-mini .atl-part-text { max-width: 14rem; }
-.atl-dag .atl-pipe-parts.is-mini { max-width: 45%; gap: 0.15rem; }
-.atl-dag .atl-pipe-parts.is-mini .atl-part-text, .atl-dag .atl-pipe-parts.is-mini .atl-io-arrow { display: none; }
-.atl-dag .atl-pipe-parts.is-mini .atl-part { padding: 0 0.15rem; border: 0; background: none; }
-.atl-pipe.is-wide .atl-name { flex: 0 1 auto; max-width: 28%; }
-.atl-part {
-  display: inline-flex; align-items: center; gap: 0.25rem; min-width: 0; max-width: 100%;
-  padding: 0.02rem 0.35rem; border: 1px solid var(--atl-line); border-radius: 4px;
-  background: rgba(255, 255, 255, 0.03); color: var(--atl-fg); font: 0.7rem/1.35 var(--mono);
+/* ---------------------------------------------------------------------
+ * Pipeline line (2026-11-28). One run config:
+ *   [trigger] ── [input] ── ┃● name  KIND package · engine │ 00:42 ‖ ■ ┃ ── [output]
+ *                           ┃                             │ 3/12 tables┃
+ * The body rectangle (.atl-body) holds the name, algorithm and engine on
+ * the left and the clock, transport and table count on the right. The
+ * wires (.atl-wire) flow to the right only while both of their ends are
+ * active (.is-flow). static/atlas/cards.js::pipelineHtml, beam.js.
+ * ------------------------------------------------------------------- */
+.atl-card.atl-pipe {
+  position: relative; flex: 1 0 auto; min-width: max-content; overflow: visible; box-sizing: border-box;
+  display: flex; align-items: center; padding: 0; border: 0; border-radius: 0; background: transparent;
+  color: var(--atl-text); box-shadow: none; font: 400 12px/normal var(--atl-font); letter-spacing: normal; cursor: pointer;
 }
-.atl-part:hover { border-color: #5a7487; }
-.atl-part[draggable="true"] { cursor: grab; }
-.atl-part .atl-part-logo { flex: none; }
-.atl-part-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.atl-part.is-shape { border-left: 2px solid rgba(63, 174, 90, 0.9); }
-.atl-part.is-material { border-left: 2px solid rgba(250, 178, 131, 0.9); }
-.atl-part.is-input, .atl-part.is-output { border-left: 2px solid rgba(120, 170, 220, 0.9); flex: 1 1 0; }
-.atl-part.is-empty { font-style: italic; color: var(--atl-dim); border-style: dashed; }
-.atl-part.is-dim { opacity: 0.72; }
-.atl-part.is-selected { border-color: var(--matrix-green); box-shadow: inset 0 0 0 1px var(--matrix-green); }
-.atl-part.is-match { outline: 1px solid var(--timer-orange); }
-.atl-part.is-impact { border-color: #b18cff; }
-.atl-part.is-proposed { outline: 1px dashed #b18cff; }
-.atl-io { display: flex; align-items: center; gap: 0.2rem; min-width: 0; }
-.atl-io-arrow { flex: none; color: var(--atl-dim); font: 700 0.8rem var(--mono); }
-.atl-pipe.st-running .atl-io-arrow, .atl-pipe.st-queued .atl-io-arrow { color: var(--timer-orange); animation: run-ready-breathe 1.6s ease-in-out infinite; }
-.atl-badge.is-join { color: #9fd6ae; border-color: currentColor; }
+.atl-line { display: flex; align-items: center; flex: 1 0 auto; min-width: max-content; height: 100%; gap: 0; }
+.atl-line > .atl-body { flex: 1 0 auto; }
+.atl-line > .atl-loc, .atl-line > .atl-trig { flex: none; }
+.atl-card.atl-pipe:focus-visible, .atl-wf-head:focus-visible { outline: 2px solid var(--atl-focus); outline-offset: 2px; }
+
+/* The rectangle. */
+.atl-body {
+  position: relative; min-width: max-content; align-self: stretch; box-sizing: border-box; overflow: hidden;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 14px;
+  padding: 6px 10px 6px 12px; border: 1px solid var(--atl-line-soft); border-radius: 8px;
+  background: var(--atl-surface-2); transition: border-color 160ms ease;
+  --sc: var(--atl-st-idle);
+}
+.atl-line.d-compact .atl-body, .atl-wf-chain .atl-body { padding: 0 8px 0 10px; flex-wrap: nowrap; }
+.atl-body:hover { border-color: var(--atl-line-strong); }
+.atl-body.st-running { border-color: color-mix(in srgb, var(--atl-st-running) 55%, var(--atl-line-soft)); }
+.atl-body.st-paused { border-color: color-mix(in srgb, var(--atl-st-paused) 45%, var(--atl-line-soft)); }
+.atl-body.st-queued { border-color: color-mix(in srgb, var(--atl-st-queued) 40%, var(--atl-line-soft)); }
+.atl-body.st-failed { border-color: color-mix(in srgb, var(--atl-st-failed) 50%, var(--atl-line-soft)); background: color-mix(in srgb, var(--atl-st-failed) 5%, var(--atl-surface-2)); }
+.atl-card.atl-pipe.is-selected .atl-body, .atl-wf-head.is-selected { border-color: var(--atl-l-alg); box-shadow: inset 0 0 0 1px var(--atl-l-alg); }
+.atl-card.atl-pipe.is-pinned .atl-body, .atl-wf-head.is-pinned { box-shadow: inset 0 -2px 0 var(--atl-st-queued); }
+.atl-card.atl-pipe.is-match .atl-body, .atl-wf-head.is-match { outline: 2px solid var(--atl-clock); outline-offset: 1px; }
+.atl-card.atl-pipe.is-impact .atl-body, .atl-wf-head.is-impact { border-color: var(--atl-st-queued); }
+.atl-card.atl-pipe.is-impact-root .atl-body { box-shadow: inset 0 0 0 2px var(--atl-st-queued); }
+.atl-card.atl-pipe.is-droptarget .atl-body { border-color: var(--atl-l-alg); box-shadow: inset 0 0 0 2px var(--atl-l-alg); }
+.atl-card.atl-pipe.is-refused .atl-body { border-color: var(--atl-st-failed); box-shadow: inset 0 0 0 2px var(--atl-st-failed); }
+.atlas-page.has-search .atl-wf-head:not(.is-match), .atlas-page.has-impact .atl-wf-head:not(.is-impact) { opacity: 0.45; }
+.atl-b-l, .atl-b-r { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; }
+.atl-b-l { flex: 1 0 auto; }
+.atl-b-r { flex: 0 0 auto; align-items: flex-end; }
+.atl-b-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.atl-b-algo { gap: 6px; flex-wrap: nowrap; }
+.atl-b-count { justify-content: flex-end; }
+.atl-b-live { flex: 1 0 100%; display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 12px; }
+.atl-c-name, .atl-wf-head .atl-c-name {
+  flex: none; white-space: nowrap;
+  font-size: 13px; font-weight: 600; letter-spacing: -0.01em; color: var(--atl-text);
+}
+/* The status dot (replaced the ▶ glyph): colour + ring for live. */
+.atl-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--sc, var(--atl-st-idle)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sc, var(--atl-st-idle)) 22%, transparent); }
+.atl-dot.st-idle { background: transparent; box-shadow: inset 0 0 0 1.5px var(--atl-text-mute); }
+.atl-dot.st-running { animation: atl-ring 1.6s ease-out infinite; }
+/* Algorithm + engine inside the body. */
+.atl-shp.is-chip { height: 18px; padding: 0 10px; font-size: 11px; font-weight: 800; letter-spacing: 0.02em; cursor: inherit; }
+.atl-shp.is-chip.no-fill { background: var(--atl-surface-3); color: var(--atl-text); box-shadow: inset 0 0 0 1px var(--atl-line-strong); }
+.atl-bpart {
+  flex: none; white-space: nowrap; margin: 0; padding: 1px 4px;
+  border: 1px solid transparent; border-radius: 4px; background: transparent; font: 500 12px/normal var(--atl-font); color: var(--atl-text-dim); cursor: pointer;
+}
+button.atl-bpart:hover { border-color: var(--atl-line-strong); background: var(--atl-surface-3); color: var(--atl-text); }
+.atl-bpart.is-eng { color: var(--eng, var(--atl-l-cmp)); font-weight: 600; }
+.atl-bpart.is-eng[draggable="true"] { cursor: grab; }
+.atl-bsep { color: var(--atl-text-mute); }
+:is(.atl-bpart, .atl-loc, .atl-jn-l, .atl-trig).is-selected { border-color: var(--atl-l-alg); box-shadow: inset 0 0 0 1px var(--atl-l-alg); }
+:is(.atl-bpart, .atl-loc, .atl-jn-l).is-match { outline: 1px solid var(--atl-clock); }
+:is(.atl-bpart, .atl-loc, .atl-jn-l).is-impact { border-color: var(--atl-st-queued); }
+:is(.atl-bpart, .atl-loc, .atl-jn-l).is-proposed { outline: 1px dashed var(--atl-st-queued); }
+.atl-pill {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 18px; padding: 0 7px; box-sizing: content-box;
+  border-radius: 999px; font-size: 11px; font-weight: 600; text-transform: lowercase; white-space: nowrap;
+  color: var(--sc); background: color-mix(in srgb, var(--sc) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sc) 40%, transparent);
+}
+.atl-pdot { width: 7px; height: 7px; border-radius: 50%; background: var(--sc); animation: atl-ring 1.6s ease-out infinite; }
+@keyframes atl-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--sc) 70%, transparent); } 100% { box-shadow: 0 0 0 6px transparent; } }
+.atl-pc-badge, .atl-card.atl-pipe .atl-badge.is-join {
+  flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; box-sizing: content-box;
+  border-radius: 4px; border: 1px solid var(--atl-line-strong); font-size: 11px; color: var(--atl-text-dim); white-space: nowrap; text-transform: none; letter-spacing: 0;
+}
+.atl-pc-badge.is-drift { color: var(--atl-st-paused); border-color: color-mix(in srgb, var(--atl-st-paused) 45%, transparent); }
+.atl-pc-badge.is-never { color: var(--atl-st-failed); border-color: color-mix(in srgb, var(--atl-st-failed) 45%, transparent); }
+.atl-card.atl-pipe .atl-badge.is-join { color: var(--atl-l-alg); border-color: color-mix(in srgb, var(--atl-l-alg) 45%, transparent); }
+/* Right side: clock (live or latest run) + transport, the table count below. */
+.atl-pc-clock {
+  flex: none; min-width: 46px; text-align: right; font-size: 13px; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--atl-clock);
+}
+.atl-pc-clock.is-held, .st-paused .atl-pc-clock.is-live { color: var(--atl-st-paused); }
+.atl-pc-clock.is-final { color: var(--atl-text-dim); font-weight: 500; }
+.atl-pc-clock.is-none { color: var(--atl-text-mute); font-weight: 400; }
+.atl-tables { flex: none; color: var(--atl-text-mute); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.atl-tables b { color: var(--atl-text-dim); font-weight: 600; }
+.atl-tables.is-live b { color: var(--atl-text); }
+.atl-c-transport { flex: none; display: flex; gap: 4px; }
+.atl-c-btn {
+  flex: none; width: 24px; height: 24px; padding: 0; box-sizing: border-box; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; font: 600 13px/1 var(--atl-font);
+  border-radius: 6px; border: 1px solid var(--atl-line-strong); background: var(--atl-surface-3); color: var(--atl-text);
+}
+.atl-c-btn:hover:not(:disabled) { border-color: var(--atl-text-mute); }
+.atl-c-btn:disabled { opacity: 0.35; cursor: default; }
+.atl-c-btn:focus-visible { outline: 2px solid var(--atl-focus); outline-offset: 1px; }
+.atl-c-btn svg { width: 11px; height: 11px; }
+.atl-c-btn.is-go { color: var(--atl-l-alg); }
+.atl-c-btn.is-stop { color: var(--atl-st-failed); }
+.atl-c-pres { flex: none; display: flex; padding-left: 5px; }
+.atl-c-av {
+  width: 18px; height: 18px; box-sizing: content-box; margin-left: -5px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; font: 700 9px/1 var(--atl-font); font-style: normal;
+  background: var(--atl-av); color: var(--atl-text); border: 2px solid var(--atl-surface-2);
+}
+.atl-c-av.is-edit { box-shadow: 0 0 0 2px var(--atl-l-cmp); }
+.atl-card.atl-pipe .k, .atl-wf-chain .k, .atl-wf-head .k { color: var(--atl-text-mute); }
+
+/* The ends: trigger chip and the two locations. */
+.atl-trig, .atl-loc {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; min-width: 0; box-sizing: border-box; margin: 0;
+  padding: 0 7px; border: 1px solid var(--atl-line-soft); border-radius: 6px; background: var(--atl-surface-1);
+  color: var(--atl-text); font: 400 12px/normal var(--atl-font); white-space: nowrap; cursor: pointer; text-align: left;
+}
+.atl-trig .tn { flex: none; color: var(--atl-text-mute); font-size: 11px; }
+.atl-trig.is-off { opacity: 0.6; text-decoration: line-through; }
+.atl-ico.is-trig { color: var(--atl-l-cmp); background: color-mix(in srgb, var(--atl-l-cmp) 16%, transparent); }
+.atl-trig.t-manual .atl-ico.is-trig { color: var(--atl-text-dim); background: color-mix(in srgb, var(--atl-text-dim) 14%, transparent); }
+button.atl-loc:hover, .atl-trig:hover { border-color: var(--atl-line-strong); background: var(--atl-surface-3); }
+.atl-loc[draggable="true"] { cursor: grab; }
+.atl-loc.is-perrun { color: var(--atl-text-dim); font-style: italic; cursor: default; border-style: dashed; }
+.atl-loc.is-missing { opacity: 0.55; }
+.atl-loc.is-droptarget, .atl-jn-l.is-droptarget { border-color: var(--atl-l-alg); background: color-mix(in srgb, var(--atl-l-alg) 14%, transparent); }
+.atl-ico {
+  flex: none; width: 18px; height: 18px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--atl-l-sto); background: color-mix(in srgb, var(--atl-l-sto) 16%, transparent);
+}
+.atl-ico svg { width: 12px; height: 12px; }
+.atl-hb { flex: none; padding-left: 2px; font-size: 10px; font-weight: 600; color: var(--atl-st-done); }
+.atl-hb.is-bad { color: var(--atl-st-failed); }
+
+/* Wires: idle dashes; flowing to the right while both ends are active. */
+.atl-wire {
+  flex: 0 0 auto; width: 26px; height: 2px; align-self: center;
+  background: repeating-linear-gradient(90deg, var(--atl-line-strong) 0 5px, transparent 5px 9px);
+}
+.atl-wire.is-trig { width: 18px; }
+.atl-wire.is-flow {
+  height: 3px; border-radius: 2px;
+  background: repeating-linear-gradient(90deg, var(--atl-st-running) 0 8px, color-mix(in srgb, var(--atl-st-running) 22%, transparent) 8px 14px);
+  background-size: 28px 100%; animation: atl-wire-flow 0.9s linear infinite;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--atl-st-running) 45%, transparent);
+}
+@keyframes atl-wire-flow { from { background-position: 0 0; } to { background-position: 28px 0; } }
+.st-failed .atl-wire.to { background: repeating-linear-gradient(90deg, var(--atl-st-failed) 0 5px, transparent 5px 9px); }
+
+/* The run-kind shape (now a chip in the body). */
+.atl-sw { display: inline-flex; flex: none; min-width: 0; }
+.atl-sw.sw-double { filter: drop-shadow(2px -2px 0 color-mix(in srgb, var(--eng) 50%, transparent)); }
+.atl-shp {
+  display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 16px; margin: 0; box-sizing: border-box;
+  font: 600 12px/normal var(--atl-font); color: var(--atl-on-eng); background: var(--eng);
+  border: none; border-radius: 0; white-space: nowrap;
+}
+.atl-shp.shp-box { border-radius: 4px; }
+.atl-shp.shp-hex { clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0 50%); }
+.atl-shp.shp-stadium { border-radius: 12px; }
+.atl-shp.shp-report { clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%); border-radius: 0; }
+.atl-shp.shp-octagon { clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px), calc(100% - 5px) 100%, 5px 100%, 0 calc(100% - 5px), 0 5px); }
+.atl-shp.shp-double { border-radius: 3px; }
+.atl-shp.shp-arrow { clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%); padding-right: 14px; }
+.atl-shp.shp-chevron { clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 7px 50%); padding: 0 14px; }
+.no-cmp .atl-shp { background: var(--atl-surface-3); color: var(--atl-text); box-shadow: inset 0 0 0 1px var(--atl-line-strong); }
+
+/* Stage chain (roomy). */
+.atl-c-cur { flex: none; white-space: nowrap; color: var(--atl-text); font-weight: 600; }
+.atl-c-cur .k { font-weight: 400; }
+.atl-c-state-note { flex: none; color: var(--sc); font-style: italic; white-space: nowrap; }
+.atl-c-failn { flex: none; color: var(--atl-st-failed); font-weight: 600; white-space: nowrap; }
+.atl-c-chain { display: flex; align-items: center; gap: 6px; margin: 0 0 0 auto; padding: 0; flex: none; }
+.atl-c-step { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; border-radius: 0; background: none; font-size: 11px; color: var(--atl-text-dim); }
+.atl-c-sdot { width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--atl-text-mute); }
+.atl-c-step.lazy .atl-c-sdot { border-style: dashed; }
+.atl-c-step.s-done .atl-c-sdot { border-color: var(--atl-st-done); }
+.atl-c-step.s-done:not(.lazy) .atl-c-sdot { background: var(--atl-st-done); }
+.atl-c-step.s-done.lazy .atl-c-sdot { background: color-mix(in srgb, var(--atl-st-done) 25%, transparent); }
+.atl-c-step.s-run .atl-c-sdot { border: none; background: var(--atl-st-running); --sc: var(--atl-st-running); animation: atl-ring 1.6s ease-out infinite; }
+.atl-c-step.s-paused .atl-c-sdot { border: none; background: var(--atl-st-paused); }
+.atl-c-step.s-failed .atl-c-sdot { border: none; background: var(--atl-st-failed); }
+.atl-c-step:is(.s-run, .s-paused, .s-failed) { color: var(--atl-text); font-weight: 600; }
+.atl-c-st-t { font-variant-numeric: tabular-nums; color: var(--atl-clock); }
+.atl-c-sep { color: var(--atl-line-strong); font-size: 11px; }
+.atl-c-track { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: color-mix(in srgb, var(--sc) 14%, transparent); }
+.atl-c-prog { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--sc); }
+
+/* Fold buttons (groups, lines, panel sections). */
+.atl-fold {
+  flex: none; width: 20px; height: 20px; padding: 0; margin: 0 2px 0 0; border: 0; border-radius: 4px; background: transparent;
+  color: var(--atl-text-mute); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.atl-fold svg { width: 12px; height: 12px; transition: transform 140ms ease; }
+.atl-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.atl-fold:hover { color: var(--atl-text); background: var(--atl-surface-3); }
+.atl-fold:focus-visible { outline: 2px solid var(--atl-focus); outline-offset: 1px; }
+.atl-lane.is-pipeline { display: flex; align-items: stretch; gap: 4px; }
+.atl-lane.is-pipeline > .atl-fold { align-self: center; }
+.atl-lane.is-pipeline > .atl-lane-body { flex: 1; }
+.atl-lane.is-folded { flex: 0 0 var(--lane-min, 32px) !important; min-height: var(--lane-min, 32px); }
+.atl-line.is-collapsed .atl-body { padding: 0 8px 0 10px; }
+.atl-wf-folded { align-self: center; color: var(--atl-text-mute); font-size: 11px; white-space: nowrap; }
+.atl-group-head.is-folded { opacity: 0.8; }
+
+/* Workflow lane: head panel | chain (trigger → steps). */
+.atl-lane.atl-wf {
+  /* --wf-head-w: the widest workflow head (set by atlas.js), so every chain starts on one line. */
+  display: grid; grid-template-columns: var(--wf-head-w, max-content) minmax(max-content, 1fr); align-items: stretch; gap: 10px;
+  width: var(--wf-board-w, auto); /* the widest workflow, so every head stays in view while scrolling */
+  border: 0; background: transparent; box-shadow: none; border-radius: 0;
+}
+.atl-lane.atl-wf.is-live { background: transparent; box-shadow: none; }
+/* A rule between two consecutive workflows (layout.js::WF_SEP), in the group header's tint. */
+.atl-wf-sep { flex: none; height: 1px; margin: 0 0.2rem; background: rgba(159, 214, 174, 0.38); position: sticky; left: 0; }
+.atl-lane.atl-wf > .atl-lane-body { padding: 0; }
+.atl-wf-head {
+  display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 232px; box-sizing: border-box;
+  position: sticky; left: 0; z-index: 3; /* stays in view while the board scrolls sideways */
+  padding: 0 10px 0 6px; background: var(--atl-surface-2); border: 1px solid var(--atl-line-soft); border-radius: 8px;
+  color: var(--atl-text); font: 400 12px/normal var(--atl-font); letter-spacing: normal; cursor: pointer;
+}
+/* Hides what scrolls past in the board's left padding. */
+.atl-wf-head::before { content: ""; position: absolute; top: -1px; bottom: -1px; right: 100%; width: 16px; background: var(--atl-surface-0); }
+.atl-wf-head .atl-c-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.atl-wf-head .atl-c-grow { flex: 1; }
+.atl-wf-head:hover { border-color: var(--atl-line-strong); }
+.atl-wf-meta { padding-left: 26px; font-size: 11px; color: var(--atl-text-mute); white-space: nowrap; }
+.atl-wf-chain {
+  flex: 1 0 auto; min-width: max-content; display: flex; align-items: center; box-sizing: border-box; gap: 0;
+  padding: 4px 8px; background: var(--atl-surface-1); border: 1px solid var(--atl-line-soft); border-radius: 8px;
+  color: var(--atl-text); font: 400 12px/normal var(--atl-font); letter-spacing: normal;
+}
+.atl-wf-chain > * { flex-shrink: 0; }
+.atl-wf-chain > .atl-body { flex: 0 0 auto; align-self: center; height: 34px; min-width: 14rem; }
+.atl-jn-l .k { font-weight: 400; }
+.atl-after { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 11px; color: var(--atl-text-mute); white-space: nowrap; }
+.atl-after::before, .atl-after::after { content: ""; width: 14px; border-top: 2px dotted var(--atl-text-mute); }
+.atl-wf-dagwrap { flex: 1 0 auto; min-width: max-content; display: flex; align-items: center; gap: 0; }
+.atl-wf-dagwrap > .atl-trig { align-self: center; }
+.atl-wf.d-compact .atl-wf-chain { padding: 0 6px; }
+
+@media (max-width: 1200px) {
+  .atl-lane.atl-wf { gap: 8px; }
+  .atl-wf-head { min-width: 180px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .atl-wire, .atl-pdot, .atl-dot, .atl-c-step.s-run .atl-c-sdot, .atl-hrow.is-live .atl-dot { animation: none !important; }
+}
 
 /* A workflow lane: its pipeline components on the DAG grid + SVG links. */
 .atl-dag {
-  position: relative; flex: 1; min-width: 0; min-height: 0; display: grid;
-  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr));
+  position: relative; flex: 0 0 auto; align-self: stretch; min-width: max-content; min-height: 0; display: grid;
+  grid-template-columns: repeat(var(--cols, 1), max-content); grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr));
   column-gap: 2.4rem; row-gap: 6px;
 }
 .atl-dag > .atl-pipe { position: relative; z-index: 1; }
@@ -9999,9 +10319,11 @@ body:has(.atlas-page) .main { min-height: 0; }
 .atl-link.st-running.is-head, .atl-link.st-queued.is-head { fill: var(--timer-orange); }
 .atl-link-label { font: 700 10px var(--mono); fill: var(--atl-dim); }
 .atl-link-label.on-failure { fill: var(--err); }
-.atl-pool { display: flex; flex-wrap: nowrap; gap: 0.3rem; min-width: 0; width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; align-items: center; }
-.atl-pool .atl-card { flex: 0 0 11rem; }
+.atl-pool { display: flex; flex-wrap: nowrap; gap: 0.3rem; min-width: max-content; align-items: center; }
+.atl-pool .atl-card { flex: 0 0 auto; min-width: 11rem; }
 .atl-card.is-proposed { outline: 2px dashed #b18cff; outline-offset: 1px; }
+/* Nodes the assistant is pointing at (focus_navigator UI action). */
+:is(.atl-card, .atl-wf-head, .atl-bpart, .atl-loc, .atl-jn-l).is-steward-focus { outline: 2px solid #b18cff; outline-offset: 2px; box-shadow: 0 0 0 4px rgba(177, 140, 255, 0.25); }
 .atl-card.is-flash { animation: atl-flash 0.9s ease-out; }
 @keyframes atl-flash { 0% { box-shadow: 0 0 0 3px var(--matrix-green); } 100% { box-shadow: 0 0 0 0 transparent; } }
 
@@ -10023,9 +10345,6 @@ body:has(.atlas-page) .main { min-height: 0; }
 .atl-card.is-selected { border-color: var(--matrix-green); box-shadow: inset 0 0 0 1px var(--matrix-green); }
 .atl-card.is-pinned { box-shadow: inset 0 -2px 0 #b18cff; }
 .atl-card.is-dim { opacity: 0.72; }
-.atl-card.st-running { background: linear-gradient(180deg, rgba(250, 178, 131, 0.16), var(--atl-card)); box-shadow: inset 2px 0 0 var(--timer-orange), 0 0 0 1px rgba(250, 178, 131, 0.35); }
-.atl-card.st-paused { box-shadow: inset 2px 0 0 #d9cdb8; }
-.atl-card.st-failed { box-shadow: inset 2px 0 0 var(--err); }
 .atl-card.is-match { outline: 2px solid var(--timer-orange); outline-offset: 2px; }
 .atlas-page.has-search .atl-card:not(.is-match) { opacity: 0.45; }
 .atlas-page.has-impact .atl-card:not(.is-impact) { opacity: 0.35; }
@@ -10042,11 +10361,11 @@ body:has(.atlas-page) .main { min-height: 0; }
 .atl-glyph.is-package, .atl-glyph.is-workflow { color: #9fd6ae; }
 .atl-glyph.is-engine { color: var(--timer-orange); }
 .atl-glyph.is-account, .atl-glyph.is-address { color: var(--atl-sto); }
-.atl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #e6f2ea; }
-.atl-card-sum { display: flex; align-items: center; gap: 0.35rem; flex-wrap: nowrap; overflow: hidden; padding-left: 1.35rem; margin-top: 0.05rem; }
+.atl-name { flex: 1 0 auto; white-space: nowrap; font-weight: 600; color: #e6f2ea; }
+.atl-card-sum { display: flex; align-items: center; gap: 0.35rem; flex-wrap: nowrap; padding-left: 1.35rem; margin-top: 0.05rem; }
 .atl-card > .atl-progress, .atl-card > .atl-chain { padding-left: 1.35rem; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
-.atl-progress .is-run { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.atl-sub { color: var(--atl-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.atl-progress .is-run { white-space: nowrap; }
+.atl-sub { color: var(--atl-dim); white-space: nowrap; }
 .atl-status { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 0 0.3rem; border-radius: 3px; border: 1px solid currentColor; }
 .atl-status.status-running, .atl-status.status-queued { color: var(--timer-orange); }
 .atl-status.status-paused, .atl-status.status-waiting { color: #d9cdb8; }
@@ -10176,9 +10495,72 @@ body:has(.atlas-page) .main { min-height: 0; }
 .atlas-shell[data-side="right"] .atl-run-split, .atlas-shell[data-side="right"] .atl-lanes-split { grid-template-columns: 1fr; }
 .atlas-toggle { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--atl-fg); font-size: 0.74rem; cursor: pointer; white-space: nowrap; }
 .atlas-toggle input { accent-color: var(--timer-orange); margin: 0; }
+
+/* Bottom panel (2026-11-28): collapsible sections, run history, pickers. */
+.atlas-dock, .atlas-dock-body { background: var(--atl-surface-0); color: var(--atl-text); }
+.atl-psec { border: 1px solid var(--atl-line-soft); border-radius: 8px; background: var(--atl-surface-1); margin: 0 0 8px; min-width: 0; display: flex; flex-direction: column; }
+.atl-psec-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 4px; border-bottom: 1px solid var(--atl-line-soft); }
+.atl-psec.is-folded .atl-psec-head { border-bottom: 0; }
+.atl-psec-title { color: var(--atl-text-dim); text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.68rem; font-weight: 700; }
+.atl-psec-body { padding: 6px 8px; min-height: 0; overflow: auto; }
+.atl-psec.is-folded .atl-psec-body { display: none; }
+.atl-runpane { display: grid; grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); gap: 10px; height: 100%; min-height: 0; }
+.atl-runside { min-height: 0; display: flex; flex-direction: column; }
+.atl-runside > .atl-psec { flex: 1; min-height: 0; }
+.atl-runside > .atl-psec.is-folded { flex: none; }
+.atl-runmain { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.atl-run-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.atl-run-when { color: var(--atl-text); font-weight: 600; }
+.atl-run-err { color: var(--atl-st-failed); max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atl-hnav { display: inline-flex; gap: 3px; }
+.atl-run-split { display: grid; grid-template-columns: minmax(14rem, 1fr) 1.4fr; gap: 8px; align-items: start; }
+.atl-run-split .atl-rows { max-height: none; }
+.atl-hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.atl-hrow {
+  display: grid; grid-template-columns: 12px 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center;
+  padding: 4px 6px; border-radius: 6px; border: 1px solid transparent; cursor: pointer; --sc: var(--atl-st-idle);
+}
+.atl-hrow .atl-dot { grid-row: 1 / span 2; }
+.atl-hrow:hover { background: var(--atl-surface-3); }
+.atl-hrow.is-on { border-color: var(--atl-l-alg); background: color-mix(in srgb, var(--atl-l-alg) 10%, transparent); }
+.atl-hrow:focus-visible { outline: 2px solid var(--atl-focus); outline-offset: 1px; }
+.atl-hwhen { color: var(--atl-text); font-size: 12px; }
+.atl-hmeta { color: var(--atl-text-mute); }
+.atl-hlatest { font-size: 10px; padding: 0 4px; border-radius: 3px; border: 1px solid var(--atl-line-strong); color: var(--atl-text-dim); }
+.atl-hrow.is-live { position: relative; overflow: hidden; }
+.atl-hrow.is-live::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  background: repeating-linear-gradient(90deg, var(--atl-st-running) 0 8px, transparent 8px 14px);
+  background-size: 28px 100%; animation: atl-wire-flow 0.9s linear infinite;
+}
+.atl-row.is-on { box-shadow: inset 2px 0 0 var(--atl-l-alg); }
+.atl-io-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.7fr) minmax(0, 1fr); gap: 8px; align-items: start; }
+.atl-io-cur { margin: 0 0 6px; color: var(--atl-text-dim); }
+.atl-io-cur b { color: var(--atl-text); font-weight: 600; }
+.atl-tree, .atl-tkids { list-style: none; margin: 0; padding: 0; }
+.atl-tkids { padding-left: 16px; }
+.atl-tree { max-height: 16rem; overflow: auto; }
+.atl-trow { display: flex; align-items: center; gap: 4px; padding: 1px 2px; border-radius: 4px; }
+.atl-trow:hover { background: var(--atl-surface-3); }
+.atl-tchev { width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--atl-text-mute); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transform: rotate(-90deg); transition: transform 120ms ease; }
+.atl-tnode[aria-expanded="true"] > .atl-trow .atl-tchev { transform: none; }
+.atl-tchev.is-leaf { cursor: default; }
+.atl-tlogo { display: inline-flex; color: var(--atl-l-sto); }
+.atl-tname { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 0 2px; color: var(--atl-text); font: 12px var(--atl-font); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atl-tpick { flex: none; border: 1px solid var(--atl-line-strong); border-radius: 4px; background: var(--atl-surface-3); color: var(--atl-l-alg); font: 600 11px var(--atl-font); padding: 0 6px; cursor: pointer; }
+.atl-tnode.is-picked > .atl-trow { background: color-mix(in srgb, var(--atl-l-alg) 14%, transparent); box-shadow: inset 2px 0 0 var(--atl-l-alg); }
+.atl-tnode.is-picked > .atl-trow .atl-tpick { background: var(--atl-l-alg); color: var(--atl-on-eng); }
+.atl-tmsg { color: var(--atl-text-mute); padding: 2px 4px; }
+.atl-tmsg.is-err { color: var(--atl-st-failed); }
+.atl-algo .atl-lanes-shell { min-height: 14rem; }
+@media (max-width: 1100px) {
+  .atl-io-grid, .atl-run-split { grid-template-columns: 1fr; }
+  .atl-runpane { grid-template-columns: minmax(11rem, 14rem) minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .atl-hrow.is-live::after { animation: none; } }
 @media (prefers-reduced-motion: reduce) {
   .atl-card { transition: none; }
-  .atl-step.status-running .atl-step-dot, .atl-avatar.is-edit, .atl-arrow.st-running, .atl-arrow.st-queued, .atl-card.is-flash { animation: none; }
+  .atl-step.status-running .atl-step-dot, .atl-avatar.is-edit, .atl-card.is-flash, .atl-card.is-refused { animation: none; }
 }
 @media (max-width: 899px) {
   .atlas-lanes { --lane-head-w: 7rem; }

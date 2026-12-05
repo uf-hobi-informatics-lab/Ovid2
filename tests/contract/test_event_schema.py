@@ -92,6 +92,26 @@ def _pairs() -> list[tuple[str, ev.Event]]:
             ),
         ),
         (
+            "table_waiting",
+            ev.table_waiting(
+                instance_id=_INSTANCE_ID,
+                pipeline="site",
+                batch_id="20260101",
+                table="provider",
+                reason="mapping of obs_gen",
+            ),
+        ),
+        (
+            "table_skipped",
+            ev.table_skipped(
+                instance_id=_INSTANCE_ID,
+                pipeline="site",
+                batch_id="20260101",
+                table="pcornet_trial",
+                reason="no input file matches *PREVENTABLE*",
+            ),
+        ),
+        (
             "fix_failed",
             ev.fix_failed(
                 instance_id=_INSTANCE_ID,

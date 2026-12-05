@@ -95,7 +95,7 @@ Which links you see depends on your [role](../08-operations/auth.md).
 | | Pipelines | saved pipeline configs: run, edit, schedule | [Pipelines](pipelines.md) |
 | | Workflows | chain pipelines on a canvas; triggers, runs, rollback | [Workflows](workflows.md) |
 | | Packages | installed pipeline packages, the pipeline builder, **Delete package** | [Pipeline packages](pipelines.md#pipeline-packages) |
-| | Navigator | the Atlas: one line per workflow and pipeline, fitted to the page; run, pause, edit, lineage, UDFs | [Atlas](navigator.md) |
+| | Navigator | one line per workflow and pipeline, fitted to the page; run history, run, pause, stop, input / output / engine, transforms, lineage, UDFs | [Navigator](navigator.md) |
 | | Transforms | the reusable transform library (UDFs) | [Transform library](pipelines.md#transform-library) |
 | | Jobs | history, live run pages, reports | [Jobs & runs](jobs.md) |
 | Explore | Data Space | browse, inspect and export any table | [Data Space](dataspace.md) |
@@ -140,7 +140,7 @@ role or secret file), it is a drop-down list rather than a text box.
   <a class="card" href="submit.md"><strong>Submit</strong><span>Build and launch a job visually.</span></a>
   <a class="card" href="pipelines.md"><strong>Pipelines</strong><span>Saved configs and pipeline packages.</span></a>
   <a class="card" href="workflows.md"><strong>Workflows</strong><span>Chain pipelines on a canvas.</span></a>
-  <a class="card" href="navigator.md"><strong>Navigator</strong><span>The Atlas: the whole workspace as one live board.</span></a>
+  <a class="card" href="navigator.md"><strong>Navigator</strong><span>The whole workspace as one live board.</span></a>
   <a class="card" href="jobs.md"><strong>Jobs & runs</strong><span>History, live canvas, reports.</span></a>
   <a class="card" href="dataspace.md"><strong>Data Space</strong><span>Browse, inspect and export tables.</span></a>
   <a class="card" href="storage-and-warehouses.md"><strong>Storage & warehouses</strong><span>Connections, addresses, engines.</span></a>

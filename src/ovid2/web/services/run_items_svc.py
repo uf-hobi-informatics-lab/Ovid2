@@ -69,7 +69,9 @@ ITEM_CHECK = "check"
 #: them (it filters on its own item kind).
 ITEM_STAGE = "stage"
 
-_TERMINAL = frozenset({"completed", "failed", "passed", "exception", "error", "cancelled"})
+_TERMINAL = frozenset(
+    {"completed", "failed", "skipped", "passed", "exception", "error", "cancelled"}
+)
 #: Item statuses that are still open (their clock would keep ticking).
 _OPEN = frozenset({"running", "waiting"})
 #: Job statuses after which nothing in the run is executing.
@@ -84,8 +86,8 @@ class RunItemTime:
         item_kind: ``table`` or ``check``.
         item: Table name / check id.
         display_name: Human name (checks); ``None`` for tables.
-        status: ``running`` | ``waiting`` | ``completed`` | ``failed``
-            (tables) or ``running`` | ``passed`` | ``exception`` | ``error``
+        status: ``running`` | ``waiting`` | ``completed`` | ``failed`` |
+            ``skipped`` (tables) or ``running`` | ``passed`` | ``exception`` | ``error``
             (checks). ``waiting`` = started, paused between phases.
         started_at: ISO-8601 UTC start (the ``*.started`` event ``ts``).
         ended_at: ISO-8601 UTC end (the terminal event ``ts``).
@@ -93,7 +95,8 @@ class RunItemTime:
             present, else the summed active segments (``ended_at -
             started_at`` for a single-phase item). For a running / waiting
             item: the active time accumulated *before* ``active_since``.
-        error: Failure message, when any.
+        error: Failure message, when any; the skip reason of a
+            ``skipped`` table; ``waiting for …`` while a table waits.
         seq: First-appearance order in the log.
         active_since: Start of the current active segment (running items);
             ``None`` while waiting or once terminal.
@@ -227,6 +230,14 @@ def fold_events(
                 rec.error = str(ev.get("error") or "") or None
                 _finish(rec, ev, "failed")
                 _close_stage(items, key, ev, "failed")
+            elif kind == "table.skipped":
+                # No input in the batch: nothing ran, so no duration.
+                rec.error = str(ev.get("reason") or "") or None
+                was_running = rec.status in _OPEN
+                _finish(rec, ev, "skipped")
+                if not was_running:
+                    rec.elapsed_ms = None
+                _close_stage(items, key, ev, "skipped")
         elif kind == "stage.progress":
             _apply_stage(items, ev)
             _apply_stage_step(items, ev, _rec)
@@ -286,10 +297,11 @@ def close_open_items(
             _pause(rec, end)
         elif rec.elapsed_ms is None and rec.status == "running":
             rec.elapsed_ms = _segment_ms(rec.started_at, end)
+        was_waiting_note = rec.status == "waiting" and (rec.error or "").startswith("waiting for ")
         rec.status = closed_status
         rec.ended_at = end
         rec.active_since = None
-        if not rec.error:
+        if not rec.error or was_waiting_note:
             rec.error = (
                 "run cancelled before this item finished"
                 if closed_status == "cancelled"
@@ -309,12 +321,17 @@ def _apply_stage(items: dict[tuple[str, str], RunItemTime], ev: dict[str, Any]) 
     if rec is None or rec.status in _TERMINAL:
         return  # never started (or already over): nothing to time
     ts = ev.get("ts")
+    reason = extra.get("reason") if isinstance(extra, dict) else None
     if state == "waiting":
         if rec.status == "running":
             _pause(rec, ts)
             rec.status = "waiting"
+        if rec.status == "waiting":
+            # Why it waits (``table_waiting``), shown on the run console.
+            rec.error = f"waiting for {reason}" if isinstance(reason, str) and reason else None
     elif rec.status == "waiting":
         rec.status = "running"
+        rec.error = None
         rec.active_since = ts if isinstance(ts, str) else None
 
 

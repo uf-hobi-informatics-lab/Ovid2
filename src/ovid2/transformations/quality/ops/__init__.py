@@ -27,6 +27,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ovid2.config.capabilities import Capability
@@ -34,6 +35,7 @@ from ovid2.transformations.quality.results import MetricRow
 
 if TYPE_CHECKING:
     from ovid2.cdm.handle import CdmHandle
+    from ovid2.semantic.handle import VocabularyHandle
     from ovid2.transformations.quality.registry import CheckSpec
 
 # Registry of operator name -> callable. Populated by ``@operator``.
@@ -71,6 +73,9 @@ class OpContext:
         reference_reader: ``(path, delimiter) -> DataFrame`` used to load
             packaged reference CSVs through the engine's stager (supplied by
             the runner's caller).
+        vocabulary_frames: Registered vocabulary name -> engine DataFrame,
+            for a caller that already holds a vocabulary's rows. Consulted
+            before the vocabulary's ``source_path`` file. Empty by default.
     """
 
     session: Any
@@ -83,6 +88,7 @@ class OpContext:
     functions: Any = None
     frames: dict[str, Any] = field(default_factory=dict)
     reference_reader: Callable[[str, str], Any] | None = None
+    vocabulary_frames: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.functions is None:
@@ -1678,6 +1684,193 @@ def _rxnorm_tier_reference(ctx: OpContext) -> Any:
     return ref.select(
         fn.trim(fn.col("RXNORM_CUI").cast("string")).alias("RXNORM_CUI"),
         fn.col("RXNORM_CUI_TIER"),
+    )
+
+
+@operator(
+    "vocabulary_conformance",
+    requires={
+        Capability.REGEX,
+        Capability.FN_COL,
+        Capability.FN_LIT,
+        Capability.FN_MAX,
+        Capability.FN_REGEXP_REPLACE,
+        Capability.FN_TRIM,
+        Capability.FN_UPPER,
+        Capability.FN_WHEN,
+    },
+)
+def _vocabulary_conformance(ctx: OpContext, spec: CheckSpec) -> list[MetricRow]:
+    """Codes that are not in the vocabulary their column is bound to.
+
+    Reads the CDM's semantic column bindings
+    (:func:`ovid2.semantic.bindings_for`) for every table in
+    ``source_tables`` and, for each binding leg whose vocabulary is a code
+    list on file (``source_path`` leg — LOINC, SNOMED, ICD, RxNorm, NDC),
+    left-joins the column's codes to the vocabulary. A multi-legged column
+    (``DX`` by ``DX_TYPE``) is checked one leg at a time, each on the rows
+    its discriminator selects. Inline valuesets are left to
+    ``valueset_membership``.
+
+    Metrics, one set per binding leg (``details`` names the column,
+    vocabulary and leg):
+
+    - ``CODED_ROWS`` — rows the leg applies to with a populated code
+      (not null / blank / flavour-of-null).
+    - ``INVALID_CODE_ROWS`` / ``INVALID_CODE_PCT`` — coded rows whose code
+      is not in the vocabulary; the percentage is of ``CODED_ROWS``.
+    - ``DEPRECATED_CODE_ROWS`` — coded rows whose code is in the vocabulary
+      only as a deprecated concept (``invalid_reason`` set on every match).
+    - ``VOCABULARY_UNAVAILABLE`` — emitted instead of the above when the
+      vocabulary's file is not present; the leg is skipped, never failed.
+
+    Params:
+        ``case_insensitive`` — compare codes upper-cased (default ``True``).
+        ``ignore_punctuation`` — compare codes with every non-alphanumeric
+            character removed, so ``E119`` matches ``E11.9`` (default
+            ``True``).
+    """
+    from ovid2 import semantic
+
+    fn = ctx.functions
+    threshold = float(spec.thresholds.get("invalid_code_pct_gt", 0.0))
+    ci = bool(spec.params.get("case_insensitive", True))
+    strip = bool(spec.params.get("ignore_punctuation", True))
+    fon = sorted({str(v).upper() for v in ctx.cdm.flavour_of_null if v is not None})
+    references: dict[str, Any] = {}
+    rows: list[MetricRow] = []
+    for table in spec.source_tables:
+        if not ctx.has(table):
+            continue
+        legs = semantic.bindings_for(ctx.cdm.name, table.lower())
+        if not legs:
+            continue
+        df = ctx.table(table)
+        cols = set(_columns(df))
+        for leg in legs:
+            vocab = semantic.get_vocabulary(leg.vocabulary)
+            if vocab.source_leg() != "source_path" or leg.column.upper() not in cols:
+                continue
+            if leg.when_column is not None and leg.when_column.upper() not in cols:
+                continue
+            details: dict[str, Any] = {"column": leg.column, "vocabulary": leg.vocabulary}
+            if leg.when_column is not None:
+                details["when"] = {"column": leg.when_column, "in": list(leg.when_values)}
+            if leg.vocabulary not in references:
+                references[leg.vocabulary] = _vocabulary_reference(ctx, vocab, ci=ci, strip=strip)
+            ref = references[leg.vocabulary]
+            if ref is None:
+                rows.append(
+                    _mk(
+                        spec,
+                        source_table=table,
+                        metric="VOCABULARY_UNAVAILABLE",
+                        value_str=leg.vocabulary,
+                        details=details,
+                    )
+                )
+                continue
+            raw = fn.trim(fn.col(leg.column).cast("string"))
+            populated = raw.isNotNull() & (raw != fn.lit(""))
+            if fon:
+                populated = populated & (~fn.upper(raw).isin(fon))
+            if leg.when_column is not None:
+                selector = fn.trim(fn.col(leg.when_column).cast("string"))
+                populated = populated & _isin(fn, selector, leg.when_values)
+            coded = df.filter(populated).select(
+                _code_key(fn, fn.col(leg.column), ci=ci, strip=strip).alias("CODE_KEY__")
+            )
+            joined = coded.join(ref, coded["CODE_KEY__"] == ref["VOCAB_CODE__"], how="left")
+            total = ctx.rows(coded)
+            invalid = ctx.rows(joined.filter(fn.col("VOCAB_CODE__").isNull()))
+            deprecated = ctx.rows(joined.filter(fn.col("VOCAB_VALID__") == fn.lit(0)))
+            pct = (100.0 * invalid / total) if total else 0.0
+            rows.append(
+                _mk(
+                    spec,
+                    source_table=table,
+                    metric="CODED_ROWS",
+                    value_num=float(total),
+                    details=details,
+                )
+            )
+            rows.append(
+                _mk(
+                    spec,
+                    source_table=table,
+                    metric="INVALID_CODE_ROWS",
+                    value_num=float(invalid),
+                    details=details,
+                )
+            )
+            rows.append(
+                _mk(
+                    spec,
+                    source_table=table,
+                    metric="INVALID_CODE_PCT",
+                    value_num=round(pct, 4),
+                    threshold_num=threshold,
+                    exception_flag=pct > threshold,
+                    details=details,
+                )
+            )
+            rows.append(
+                _mk(
+                    spec,
+                    source_table=table,
+                    metric="DEPRECATED_CODE_ROWS",
+                    value_num=float(deprecated),
+                    details=details,
+                )
+            )
+    return rows
+
+
+def _code_key(fn: Any, column: Any, *, ci: bool, strip: bool) -> Any:
+    """Return the comparison key for a code column (trimmed, normalised)."""
+    key = fn.trim(column.cast("string"))
+    if strip:
+        key = fn.regexp_replace(key, "[^A-Za-z0-9]", "")
+    return fn.upper(key) if ci else key
+
+
+def _vocabulary_reference(
+    ctx: OpContext, vocab: VocabularyHandle, *, ci: bool, strip: bool
+) -> Any | None:
+    """Return a vocabulary as a lazy ``(VOCAB_CODE__, VOCAB_VALID__)`` frame.
+
+    One row per normalised code. ``VOCAB_VALID__`` is ``1`` when at least one
+    concept with that code is current (``invalid_reason`` empty, or the file
+    has no such column) and ``0`` when every match is deprecated.
+
+    Returns:
+        ``None`` when the vocabulary's rows are not available — no frame was
+        handed in through :attr:`OpContext.vocabulary_frames`, and its
+        ``source_path`` file is absent or lacks the code column.
+    """
+    fn = ctx.functions
+    frame = ctx.vocabulary_frames.get(vocab.name)
+    if frame is None:
+        path = vocab.resolved_source_path()
+        if path is None or not Path(path).is_file():
+            return None
+        frame = ctx.read_reference(str(path), vocab.delimiter)
+    actual = {str(c).upper(): str(c) for c in getattr(frame, "columns", [])}
+    code_column = actual.get(vocab.code_column.upper())
+    if code_column is None:
+        return None
+    reason_column = actual.get("INVALID_REASON")
+    if reason_column is None:
+        current = fn.lit(1)
+    else:
+        reason = fn.trim(fn.col(reason_column).cast("string"))
+        current = fn.when(reason.isNull() | (reason == fn.lit("")), fn.lit(1)).otherwise(fn.lit(0))
+    keyed = frame.select(
+        _code_key(fn, fn.col(code_column), ci=ci, strip=strip).alias("VOCAB_CODE__"),
+        current.alias("VOCAB_CURRENT__"),
+    )
+    return keyed.groupBy("VOCAB_CODE__").agg(
+        fn.max(fn.col("VOCAB_CURRENT__")).alias("VOCAB_VALID__")
     )
 
 

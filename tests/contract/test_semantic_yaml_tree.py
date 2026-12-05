@@ -211,3 +211,72 @@ def test_every_binding_targets_a_real_column() -> None:
     assert not offenders, "Binding YAMLs point at nonexistent CDM columns:\n  " + "\n  ".join(
         offenders
     )
+
+
+@pytest.mark.contract
+def test_every_binding_leg_is_well_formed() -> None:
+    """Conditional (``when``) binding rows must be loadable and unambiguous.
+
+    For every binding YAML:
+
+    - the discriminator column exists on the table;
+    - each discriminator value is a member of that column's CDM valueset,
+      when the CDM declares one (a typo such as ``'9'`` for ``'09'`` would
+      silently select no rows);
+    - a column has either one unconditional row, or conditional rows that
+      share one discriminator column and whose values do not overlap — the
+      loader would warn and skip the conflicting row at import time.
+    """
+    directory = _bindings_dir()
+    if not directory.is_dir():
+        pytest.skip("no bindings directory")
+    offenders: list[str] = []
+    for path in sorted(directory.glob("*.yaml")):
+        payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+        cdm = str(payload.get("cdm") or "")
+        try:
+            handle = get_cdm(cdm)
+        except ValueError:
+            continue  # already flagged
+        seen: dict[tuple[str, str], list[tuple[str | None, tuple[str, ...]]]] = {}
+        for row in payload.get("bindings") or []:
+            if not isinstance(row, dict):
+                continue
+            try:
+                binding = build_binding(cdm, row)
+            except (ValueError, KeyError) as exc:
+                offenders.append(f"{path.name}: {exc}")
+                continue
+            where = f"{path.name}: {binding.table}.{binding.column}"
+            legs = seen.setdefault((binding.table, binding.column), [])
+            for other_column, other_values in legs:
+                if other_column is None or binding.when_column is None:
+                    offenders.append(f"{where} mixes an unconditional row with `when` rows")
+                elif other_column != binding.when_column:
+                    offenders.append(
+                        f"{where} uses two discriminators: {other_column}, {binding.when_column}"
+                    )
+                elif set(other_values) & set(binding.when_values):
+                    shared = sorted(set(other_values) & set(binding.when_values))
+                    offenders.append(f"{where} lists {binding.when_column} value(s) {shared} twice")
+            legs.append((binding.when_column, binding.when_values))
+            if binding.when_column is None:
+                continue
+            try:
+                columns = {c.upper() for c in handle.load_table_columns(binding.table)}
+            except (KeyError, ValueError, FileNotFoundError):
+                continue  # already flagged by test_every_binding_targets_a_real_column
+            if binding.when_column not in columns:
+                offenders.append(f"{where}: `when.column` {binding.when_column} is not a column")
+                continue
+            table_valuesets = {
+                str(k).upper(): v for k, v in handle.valuesets.get(binding.table, {}).items()
+            }
+            allowed = table_valuesets.get(binding.when_column)
+            if allowed:
+                unknown = sorted(set(binding.when_values) - {str(v) for v in allowed})
+                if unknown:
+                    offenders.append(
+                        f"{where}: {binding.when_column} value(s) {unknown} are not in its valueset"
+                    )
+    assert not offenders, "Binding legs are malformed:\n  " + "\n  ".join(offenders)

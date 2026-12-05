@@ -26,6 +26,7 @@ const STATUS_LABEL = {
   waiting: "waiting (between stages)",
   completed: "done",
   failed: "failed",
+  skipped: "skipped (no input)",
   cancelled: "cancelled",
 };
 
@@ -55,7 +56,7 @@ export function mountTablePanel(opts) {
     detailNameEl,
     paneEl: pane,
     tz: o.tz,
-    dom: { followToggle: "table-follow-toggle" },
+    dom: { followToggle: "table-follow-toggle", progress: "table-progress" },
     rowClass: "table-row",
     dotClass: "table-row-dot",
     timed: true,

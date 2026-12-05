@@ -489,6 +489,8 @@ def _run_container_mode(args: argparse.Namespace) -> int:
             failures = len(legacy_result.failed)
             for table, error in legacy_result.failed.items():
                 print(f"[ovid2] ERROR table {table}: {error}", file=sys.stderr)
+            for table, reason in legacy_result.skipped.items():
+                print(f"[ovid2] SKIPPED table {table}: {reason}", file=sys.stderr)
             tables = legacy_result.succeeded + list(legacy_result.failed)
         if not is_legacy_ovid(pipeline):
             from ovid2.core.table_runner import run_tables

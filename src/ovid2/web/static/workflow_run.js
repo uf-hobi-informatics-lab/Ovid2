@@ -6,7 +6,9 @@
  * the run is active. The side list shows each step's job link, error and
  * rollback action; Cancel / Retry rollback / Run again call the JSON API.
  */
-import { PanZoom, bounds, drawGraph, esc, layout, mountCanvas } from "/static/workflow_graph.js";
+import {
+  PanZoom, bounds, drawGraph, esc, layout, measure, mountCanvas, whenFontsReady,
+} from "/static/workflow_graph.js";
 import { summarise } from "/static/workflow_conditions.js";
 
 const root = document.getElementById("wf-run");
@@ -32,7 +34,6 @@ const $ = (sel) => root.querySelector(sel);
 const svg = $("[data-wf-canvas]");
 const { layer, graph } = mountCanvas(svg);
 const pz = new PanZoom(svg, layer);
-let fitted = false;
 
 function model() {
   const d = run.definition || { steps: [], edges: [], trigger: { type: run.trigger } };
@@ -43,15 +44,10 @@ function stepRun(id) {
   return (run.steps || []).find((s) => s.step_id === id) || {};
 }
 
-function draw() {
-  const m = model();
-  const pos = layout(m.steps, m.edges);
-  const status = Object.fromEntries((run.steps || []).map((s) => [s.step_id, s.status]));
-  const decisions = Object.fromEntries((run.edges || []).map((d) => [`${d.from}\u2192${d.to}`, d]));
-  drawGraph(graph, m, pos, {
+/* What the graph shows for each step / link (also what sizes them). */
+function graphCtx() {
+  return {
     pipelines: PIPES,
-    status,
-    decisions,
     edgeLabel,
     resolveIO: (s) => {
       const r = stepRun(s.id);
@@ -62,11 +58,25 @@ function draw() {
         inputFrom: null,
       };
     },
-  });
-  if (!fitted) {
-    window.requestAnimationFrame(() => pz.fit(bounds(m.steps, m.edges, pos)));
-    fitted = true;
-  }
+  };
+}
+
+/* The run's graph, its sizes (every step as wide as its text) and its box. */
+function plan() {
+  const m = model();
+  const ctx = graphCtx();
+  const sizes = measure(m, ctx);
+  const pos = layout(m.steps, m.edges, sizes);
+  return { m, ctx, sizes, pos, box: bounds(m.steps, m.edges, pos, sizes) };
+}
+
+function draw() {
+  const { m, ctx, sizes, pos, box } = plan();
+  const status = Object.fromEntries((run.steps || []).map((s) => [s.step_id, s.status]));
+  const decisions = Object.fromEntries((run.edges || []).map((d) => [`${d.from}\u2192${d.to}`, d]));
+  drawGraph(graph, m, pos, Object.assign(ctx, { status, decisions, sizes }));
+  // The canvas is as large as the graph; the stage scrolls when it is larger.
+  pz.setContent(box);
 }
 
 const ACTION_LABEL = {
@@ -145,8 +155,7 @@ root.addEventListener("click", async (ev) => {
   if (!b) return;
   try {
     if (b.dataset.wfAct === "fit") {
-      const m = model();
-      pz.fit(bounds(m.steps, m.edges, layout(m.steps, m.edges)));
+      pz.fit(plan().box);
       return;
     }
     const act = b.dataset.runAct;
@@ -171,5 +180,7 @@ root.addEventListener("click", async (ev) => {
 });
 
 draw();
+// Web fonts that arrive late change every text width: measure and draw again.
+whenFontsReady(() => { draw(); pz.centre(); });
 renderSide();
 if (ACTIVE.has(run.status)) window.setTimeout(poll, 1500);

@@ -7,9 +7,10 @@ public API:
 - :func:`register` / :func:`get` / :func:`registered` — kind-agnostic
   registry operations.
 - :func:`get_vocabulary` — type-narrowing shortcut for the phase-S1 kind.
-- :func:`bind_column` / :func:`binding_for` / :func:`bindings_for` —
-  column-level bindings that attach a vocabulary to a specific
-  ``(cdm, table, column)`` tuple.
+- :func:`bind_column` / :func:`binding_for` / :func:`bindings_for` /
+  :func:`bindings_for_column` — column-level bindings that attach a
+  vocabulary to a specific ``(cdm, table, column)`` tuple, optionally
+  conditional on a discriminator column (multi-legged bindings).
 
 The registry is kind-keyed so future semantic kinds (metrics, catalog
 entries) reuse the same lifecycle, CLI surface, and test scaffolding.
@@ -38,6 +39,7 @@ from ovid2.semantic.registry import (
     bind_column,
     binding_for,
     bindings_for,
+    bindings_for_column,
     get,
     get_vocabulary,
     register,
@@ -58,6 +60,7 @@ __all__ = [
     "bind_column",
     "binding_for",
     "bindings_for",
+    "bindings_for_column",
     "get",
     "get_vocabulary",
     "register",

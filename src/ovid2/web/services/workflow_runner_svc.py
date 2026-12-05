@@ -1123,6 +1123,7 @@ def _start_step(
         _fail_step(run_id, step.id, f"could not submit the job: {exc}")
         return
     jobs_svc.tag_workflow_job(response.job_id, run_id=run_id, step_id=step.id)
+    jobs_svc.tag_config(response.job_id, detail.name)
     _update_step(
         run_id,
         step.id,

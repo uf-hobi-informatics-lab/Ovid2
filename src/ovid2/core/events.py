@@ -81,6 +81,7 @@ EVENT_KINDS: frozenset[str] = frozenset(
         "table.started",
         "table.completed",
         "table.failed",
+        "table.skipped",
         "check.started",
         "check.completed",
         "check.failed",
@@ -206,6 +207,58 @@ def table_stage(
 
 #: ``stage`` of a run-level pause / resume :func:`run_paused` event.
 RUN_STAGE_PAUSED: str = "paused"
+
+
+def table_waiting(
+    *,
+    instance_id: str,
+    pipeline: str,
+    batch_id: str,
+    table: str,
+    reason: str,
+) -> Event:
+    """Say *why* a started, paused table is not being worked on yet.
+
+    The ``legacy_ovid`` runner publishes each table as soon as it is fixed,
+    but a table whose fixes read other tables' mapped files (``provider``
+    → encounter / diagnosis / …) or that a multi-table fix rewrites waits
+    for them. This is a :func:`table_stage` ``waiting`` event (a no-op for
+    the clocks — the table is already paused) carrying ``extra.reason``
+    for the run console.
+
+    Args:
+        instance_id: Owning instance id.
+        pipeline: Pipeline name.
+        batch_id: Batch label.
+        table: CDM table name.
+        reason: Human-readable wait reason (``"mapping of obs_gen"``).
+    """
+    return Event(
+        kind="stage.progress",
+        payload={
+            "pipeline": pipeline,
+            "batch_id": batch_id,
+            "table": table,
+            "stage": "fix",
+            "extra": {"state": TABLE_STAGE_WAITING, "reason": reason},
+        },
+        instance_id=instance_id,
+    )
+
+
+def table_skipped(
+    *, instance_id: str, pipeline: str, batch_id: str, table: str, reason: str
+) -> Event:
+    """A table had nothing to process (its input file is absent from the batch).
+
+    Not a failure: the run's success is unaffected and nothing is written.
+    """
+    return Event(
+        kind="table.skipped",
+        payload={"pipeline": pipeline, "batch_id": batch_id, "table": table, "reason": reason},
+        instance_id=instance_id,
+    )
+
 
 #: Pipeline stages a table moves through on the one execution path
 #: (``core/pipeline.py``). ``read`` / ``format`` / ``transform``-chain stages
@@ -580,7 +633,9 @@ __all__ = [
     "stage_entered",
     "table_completed",
     "table_failed",
+    "table_skipped",
     "table_stage",
     "table_started",
+    "table_waiting",
     "warning_event",
 ]

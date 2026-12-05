@@ -12,7 +12,8 @@
  * — never from kind-name literals.
  */
 import {
-  NODE_H, NODE_W, PanZoom, autoLayout, bounds, curve, drawGraph, esc, layout, mountCanvas, svgEl,
+  NODE_H, NODE_W, PanZoom, autoLayout, bounds, curve, drawGraph, esc, layout, measure, mountCanvas, svgEl,
+  whenFontsReady,
 } from "/static/workflow_graph.js";
 import { ConditionBuilder, summarise } from "/static/workflow_conditions.js";
 
@@ -163,7 +164,7 @@ function payload() {
   if (trig.type === "watch" && state.trigger.watch_min_wait_minutes !== "" && state.trigger.watch_min_wait_minutes != null) {
     trig.watch_min_wait_minutes = Number(state.trigger.watch_min_wait_minutes);
   }
-  const pos = layout(state.steps, state.edges);
+  const pos = positions();
   return {
     description: state.description || "",
     enabled: !!state.enabled,
@@ -206,15 +207,27 @@ const { layer, graph, overlay } = mountCanvas(svg);
 const zoomLabel = $("[data-wf-zoom]");
 const pz = new PanZoom(svg, layer, (k) => { zoomLabel.textContent = `${Math.round(k * 100)}%`; });
 
+/* What the graph shows for each step / link (also what sizes them). */
+function graphCtx() {
+  return { pipelines: PIPES, resolveIO, edgeLabel: (e) => edgeChip(e) };
+}
+
+/* Width every component needs for its whole text. */
+function sizesOf(model = state) {
+  return measure(model, graphCtx());
+}
+
+/* Step positions ({x, y, w}); every step is as wide as its text. */
+function positions() {
+  return layout(state.steps, state.edges, sizesOf());
+}
+
 function render() {
-  const pos = layout(state.steps, state.edges);
-  drawGraph(graph, state, pos, {
-    pipelines: PIPES,
-    selected,
-    errors,
-    resolveIO,
-    edgeLabel: (e) => edgeChip(e),
-  });
+  const sizes = sizesOf();
+  const pos = layout(state.steps, state.edges, sizes);
+  drawGraph(graph, state, pos, Object.assign(graphCtx(), { selected, errors, sizes }));
+  // The canvas is as large as the graph; the stage scrolls when it is larger.
+  pz.setContent(bounds(state.steps, state.edges, pos, sizes), { growOnly: !!(drag && drag.mode === "move") });
   $("[data-wf-empty]").hidden = state.steps.length > 0;
   $("[data-wf-dirty]").textContent = dirty() ? "Unsaved changes" : (isNew() ? "" : "Saved");
   $("[data-wf-dirty]").classList.toggle("is-dirty", dirty());
@@ -248,9 +261,9 @@ svg.addEventListener("pointerdown", (ev) => {
     return;
   }
   const pt = pz.toGraph(ev.clientX, ev.clientY);
-  const pos = layout(state.steps, state.edges);
+  const pos = positions();
   if (ev.target.getAttribute("data-port") === "out" && CAN_WRITE) {
-    drag = { mode: "link", from: sid, start: { x: pos[sid].x + NODE_W, y: pos[sid].y + NODE_H / 2 } };
+    drag = { mode: "link", from: sid, start: { x: pos[sid].x + pos[sid].w, y: pos[sid].y + NODE_H / 2 } };
   } else {
     drag = { mode: "move", id: sid, dx: pt.x - pos[sid].x, dy: pt.y - pos[sid].y, moved: false, before: clone(state) };
     selected = { kind: "step", id: sid };
@@ -266,8 +279,7 @@ svg.addEventListener("pointermove", (ev) => {
     if (!CAN_WRITE) return;
     const step = state.steps.find((s) => s.id === drag.id);
     if (!step) return;
-    const pos = layout(state.steps, state.edges);
-    if (!step.position) step.position = pos[step.id];
+    const pos = positions();
     step.position = { x: Math.round((pt.x - drag.dx) / 8) * 8, y: Math.round((pt.y - drag.dy) / 8) * 8 };
     drag.moved = true;
     render();
@@ -343,11 +355,11 @@ function addStep(pipeline, position) {
   const id = nextStepId(pipeline);
   let pos = position;
   if (!pos) {
-    const cur = layout(state.steps, state.edges);
+    const cur = positions();
     const sel = selected && selected.kind === "step" ? cur[selected.id] : null;
     const xs = Object.values(cur);
-    pos = sel ? { x: sel.x + NODE_W + 96, y: sel.y }
-      : xs.length ? { x: Math.max(...xs.map((p) => p.x)) + NODE_W + 96, y: xs[0].y } : null;
+    pos = sel ? { x: sel.x + sel.w + 96, y: sel.y }
+      : xs.length ? { x: Math.max(...xs.map((p) => p.x + p.w)) + 96, y: xs[0].y } : null;
   }
   const after = selected && selected.kind === "step" && !position ? selected.id : null;
   commit((s) => {
@@ -682,7 +694,7 @@ function duplicateSelection() {
   const src = state.steps.find((s) => s.id === selected.id);
   if (!src) return;
   const id = nextStepId(src.pipeline);
-  const pos = layout(state.steps, state.edges)[src.id];
+  const pos = positions()[src.id];
   commit((s) => {
     const copy = clone(src);
     copy.id = id;
@@ -758,14 +770,15 @@ async function duplicateWorkflow() {
 
 function tidy() {
   commit((s) => {
-    const auto = autoLayout(s.steps, s.edges);
-    s.steps.forEach((st) => { st.position = auto[st.id]; });
+    const auto = autoLayout(s.steps, s.edges, sizesOf(s));
+    s.steps.forEach((st) => { st.position = { x: auto[st.id].x, y: auto[st.id].y }; });
   });
   fit();
 }
 
 function fit() {
-  pz.fit(bounds(state.steps, state.edges, layout(state.steps, state.edges)));
+  const sizes = sizesOf();
+  pz.fit(bounds(state.steps, state.edges, layout(state.steps, state.edges, sizes), sizes));
 }
 
 root.addEventListener("click", (ev) => {
@@ -873,8 +886,8 @@ function applyPrefill(doc) {
     s.enabled = false;
     s.steps = steps;
     s.edges = edges;
-    const auto = autoLayout(s.steps, s.edges);
-    s.steps.forEach((st) => { st.position = auto[st.id]; });
+    const auto = autoLayout(s.steps, s.edges, sizesOf(s));
+    s.steps.forEach((st) => { st.position = { x: auto[st.id].x, y: auto[st.id].y }; });
     const first = PIPES[steps[0].pipeline];
     s.trigger = { type: (first && first.trigger_type) || "manual" };
     if (s.trigger.type === "cron") s.trigger.cron = "0 2 * * *";
@@ -900,9 +913,9 @@ renderPalette();
 render();
 const prefill = takePrefill();
 if (prefill && applyPrefill(prefill)) {
-  window.requestAnimationFrame(fit);
+  window.requestAnimationFrame(() => pz.centre());
   validate(false);
-} else {
-  window.requestAnimationFrame(fit);
 }
+// Web fonts that arrive late change every text width: measure and draw again.
+whenFontsReady(() => { render(); pz.centre(); });
 if (root.dataset.draft === "true") validate(true);

@@ -817,3 +817,88 @@ def test_future_date_pct_threshold(spark, cdm) -> None:
     pct = _metric(rows, "FUTURE_DATE_PCT")
     assert pct and pytest.approx(pct[0].value_num, abs=0.01) == 10.0
     assert pct[0].exception_flag
+
+
+def _vocabulary_rows(rows, **wanted):
+    """Metric rows whose ``details`` match every ``wanted`` key."""
+    return {
+        r.metric: r
+        for r in rows
+        if r.details and all(r.details.get(k) == v for k, v in wanted.items())
+    }
+
+
+def test_vocabulary_conformance_checks_each_dx_type_leg(spark, cdm) -> None:
+    """DX is checked against ICD-10-CM or ICD-9-CM by DX_TYPE, never both."""
+    _register(
+        spark,
+        "DIAGNOSIS",
+        [
+            ("D1", "E11.9", "10"),
+            ("D2", "E119", "10"),  # punctuation ignored -> valid
+            ("D3", "ZZZ.9", "10"),  # not ICD-10-CM
+            ("D4", "250.00", "09"),
+            ("D5", "E11.9", "09"),  # valid ICD-10-CM code under the ICD-9 leg -> invalid
+            ("D6", "NI", "10"),  # flavour of null -> not counted
+        ],
+        ["DIAGNOSISID", "DX", "DX_TYPE"],
+    )
+    ctx = _ctx(spark, cdm, {"DIAGNOSIS"})
+    ctx.vocabulary_frames = {
+        "icd10cm": spark.createDataFrame(
+            [("E11.9", None), ("E10.9", "D")], "concept_code string, invalid_reason string"
+        ),
+        "icd9cm": spark.createDataFrame(
+            [("250.00", None)], "concept_code string, invalid_reason string"
+        ),
+    }
+    spec = get_spec("health.vocabulary_conformance")
+    rows = get_operator("vocabulary_conformance")(ctx, spec)
+
+    icd10 = _vocabulary_rows(rows, vocabulary="icd10cm")
+    assert icd10["CODED_ROWS"].value_num == 3.0
+    assert icd10["INVALID_CODE_ROWS"].value_num == 1.0
+    assert icd10["INVALID_CODE_PCT"].exception_flag
+    assert icd10["INVALID_CODE_PCT"].details["when"] == {"column": "DX_TYPE", "in": ["10"]}
+
+    icd9 = _vocabulary_rows(rows, vocabulary="icd9cm")
+    assert icd9["CODED_ROWS"].value_num == 2.0
+    assert icd9["INVALID_CODE_ROWS"].value_num == 1.0
+
+    # No SNOMED rows were handed in and no slice file exists in the test
+    # environment: the leg is reported as unavailable, not failed.
+    snomed = _vocabulary_rows(rows, vocabulary="snomed")
+    assert set(snomed) == {"VOCABULARY_UNAVAILABLE"}
+    assert snomed["VOCABULARY_UNAVAILABLE"].value_str == "snomed"
+    assert not snomed["VOCABULARY_UNAVAILABLE"].exception_flag
+
+
+def test_vocabulary_conformance_reads_the_slice_file(spark, cdm, tmp_path, monkeypatch) -> None:
+    """Without a handed-in frame the vocabulary's ``source_path`` file is read."""
+    import dataclasses
+
+    import ovid2.semantic as semantic
+
+    slice_file = tmp_path / "loinc.csv"
+    slice_file.write_text(
+        "concept_id\tconcept_code\tinvalid_reason\n1\t2951-2\t\n2\t1234-5\tD\n",
+        encoding="utf-8",
+    )
+    real = semantic.get_vocabulary("loinc")
+    patched = dataclasses.replace(real, source_path=slice_file)
+    monkeypatch.setattr(
+        semantic, "get_vocabulary", lambda name: patched if name == "loinc" else real
+    )
+    _register(
+        spark,
+        "LAB_RESULT_CM",
+        [("L1", "2951-2"), ("L2", "1234-5"), ("L3", "0000-0"), ("L4", None)],
+        ["LAB_RESULT_CM_ID", "LAB_LOINC"],
+    )
+    spec = get_spec("health.vocabulary_conformance")
+    rows = get_operator("vocabulary_conformance")(_ctx(spark, cdm, {"LAB_RESULT_CM"}), spec)
+    loinc = _vocabulary_rows(rows, vocabulary="loinc", column="LAB_LOINC")
+    assert loinc["CODED_ROWS"].value_num == 3.0
+    assert loinc["INVALID_CODE_ROWS"].value_num == 1.0
+    assert loinc["DEPRECATED_CODE_ROWS"].value_num == 1.0
+    assert pytest.approx(loinc["INVALID_CODE_PCT"].value_num, abs=0.01) == 33.3333

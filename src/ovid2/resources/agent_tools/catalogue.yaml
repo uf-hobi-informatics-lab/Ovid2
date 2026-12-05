@@ -8,9 +8,13 @@
 #   method: GET   -> executed by the LLM executor with a short-lived,
 #                    GET-only token carrying the chatting user's role
 #                    (capped at pipeline_operator).
-#   method: POST/PUT -> NEVER executed by the executor. Surfaced to the
+#   method: POST/PUT/PATCH -> NEVER executed by the executor. Surfaced to the
 #                    human as a proposal card; the browser runs it with the
-#                    user's own session. Destructive ops are not listed.
+#                    user's own session.
+#   method: DELETE -> a proposal card too, and ONLY on routes behind the
+#                    human-approval gate (_gate): the first Run answers
+#                    "awaiting approval". No body; description starts with
+#                    "PROPOSE DELETE" (contract-enforced).
 #   opens_draft: true -> (draft-job creation ONLY) the browser runs the call
 #                    without a proposal click and opens the draft's run page.
 #                    A draft never executes; the human gate is the ▶ there.
@@ -24,7 +28,8 @@
 # users, approvals, LLM connections, storage browse, pipeline file
 # preview, filesystem listing, Data Space table *rows* (sample / export /
 # artifact download — only the metadata-only ods_describe_table is
-# listed), any DELETE.
+# listed), and any DELETE not behind the approval gate (secrets, LLMs,
+# workspaces, packages are never listed).
 v: 1
 tools:
   # ---------------------------------------------------------------- status
@@ -381,13 +386,13 @@ tools:
 
   - name: atlas_subgraph
     description: >-
-      The Ovid Atlas around the nodes the user selected (static metadata and
+      The pipeline navigator around the nodes the user selected (static metadata and
       links only, never row values or secrets). Node ids look like
       config:<name>, package:<name>, engine:<name>, address:<name>,
       account:<name>, workflow:<name>. Returns each node's layer (storage /
       compute / algorithm), kind, metadata and the beams linking them
       (reads, writes, runs_on, implements, holds, step, flows). Use it when
-      the user asks about an Atlas selection; propose changes with the
+      the user asks about a navigator selection; propose changes with the
       existing PROPOSE tools.
     method: GET
     path: /api/v1/atlas/subgraph
@@ -409,6 +414,82 @@ tools:
     method: GET
     path: /api/v1/atlas/live
     capability: view_runs
+
+  - name: atlas_graph
+    description: >-
+      The whole pipeline navigator of the workspace (static metadata only): every
+      storage account, address, engine, package, run config and workflow as
+      nodes, and the beams between them (reads, writes, runs_on, implements,
+      holds, step, flows). Large - prefer atlas_subgraph when you know the ids.
+      Use it to answer "what feeds X", "which configs write to Y" or to build
+      an input -> ETL -> output chain.
+    method: GET
+    path: /api/v1/atlas
+    capability: view_pipeline_data
+    max_result_chars: 30000
+
+  - name: atlas_node
+    description: >-
+      Details of one navigator node: for config:<name> the saved config and its
+      8 most recent jobs; for address:/account:/engine:/workflow:<name> its
+      (secret-free) definition; for package:<name> its per-table lineage.
+    method: GET
+    path: /api/v1/atlas/nodes/{node_id}
+    capability: view_pipeline_data
+    params:
+      type: object
+      required: [node_id]
+      properties:
+        node_id: {type: string, description: "e.g. config:DC_CHECKS or address:CHAR_DEMO"}
+
+  - name: atlas_config_runs
+    description: >-
+      Run history of one saved pipeline config, newest first: status, start /
+      end, engine, tables and done / failed table counts per run.
+    method: GET
+    path: /api/v1/atlas/runs/{config}
+    capability: view_runs
+    params:
+      type: object
+      required: [config]
+      properties:
+        config: {type: string}
+        limit: {type: integer, minimum: 1, maximum: 200, default: 20}
+
+  - name: atlas_impact
+    description: >-
+      Blast radius of a navigator node: everything downstream of it (configs
+      reading an address, addresses a config writes, workflow steps after it).
+      Call before proposing a delete or a rebind so you can tell the user what
+      else is affected.
+    method: GET
+    path: /api/v1/atlas/impact
+    capability: view_pipeline_data
+    params:
+      type: object
+      required: [node]
+      properties:
+        node: {type: string, description: "Node id, or field:<package>/<table>/<FIELD>."}
+
+  - name: atlas_rebind_candidates
+    description: >-
+      Help the user choose an input, output, engine or package for a saved
+      pipeline config: lists every address (role input / output), engine or
+      package of the workspace with ok / reason from the same compatibility
+      check the navigator runs (read-only outputs, engine <-> storage, capability
+      plan). Compatible ones come first; current marks today's binding.
+      Recommend only ok candidates, then propose update_pipeline_config.
+    method: GET
+    path: /api/v1/atlas/rebind:candidates
+    capability: view_pipeline_data
+    max_result_chars: 16000
+    params:
+      type: object
+      required: [config, role]
+      properties:
+        config: {type: string, description: "Saved pipeline config name."}
+        role: {type: string, enum: [input, output, engine, package]}
+        limit: {type: integer, minimum: 1, maximum: 200, default: 50}
 
   - name: check_pipeline_bindings
     description: >-
@@ -826,6 +907,170 @@ tools:
       properties:
         name: {type: string}
 
+  - name: run_pipeline_config
+    description: >-
+      PROPOSE running a saved pipeline config now (prefer draft_pipeline_config
+      when the user wants to review first). Optional one-run overrides:
+      input_address / output_address (address NAMES), tables. If the output
+      already holds tables the API answers 409 overwrite_required - propose
+      again with confirm_overwrite true only if the user wants to replace them.
+    method: POST
+    path: /api/v1/pipelines/{name}/run
+    capability: submit_jobs
+    params:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+        input_address: {type: string}
+        output_address: {type: string}
+        tables: {type: array, items: {type: string}}
+        confirm_overwrite: {type: boolean}
+
+  - name: create_pipeline_config
+    description: >-
+      PROPOSE saving a new pipeline config (a named, re-runnable ETL / copy /
+      move / health job). Copy the shape of a similar config from
+      get_pipeline_config; input_address / output_address are address NAMES
+      (atlas_rebind_candidates on a similar config shows compatible ones);
+      engine is a list_engines name. trigger: {type: manual} unless the user
+      asked for cron / interval / watch. Leave allow_overwrite out.
+    method: POST
+    path: /api/v1/pipelines/{name}
+    capability: manage_config
+    params:
+      type: object
+      required: [name, pipeline, input_address, output_address]
+      properties:
+        name: {type: string, description: "Letters, digits, '-', '_', '.'."}
+        kind: {type: string, enum: [etl, analysis, dq_checks, health, copy, move], default: etl}
+        cdm: {type: string}
+        input_cdm: {type: string}
+        pipeline: {type: string, description: "Pipeline package (list_pipeline_packages)."}
+        input_address: {type: string}
+        output_address: {type: string}
+        tables: {type: array, items: {type: string}}
+        transformations: {type: array, items: {type: string}}
+        packages: {type: array, items: {type: string}}
+        engine: {type: string}
+        description: {type: string, maxLength: 500}
+        workers: {type: integer, minimum: 1, maximum: 200}
+        enabled: {type: boolean}
+        trigger:
+          type: object
+          required: [type]
+          properties:
+            type: {type: string, enum: [manual, cron, interval, watch]}
+            cron: {type: string}
+            interval_minutes: {type: integer, minimum: 1}
+            watch_min_wait_minutes: {type: integer, minimum: 0}
+
+  - name: update_pipeline_config
+    description: >-
+      PROPOSE changing only some fields of a saved pipeline config - re-bind its
+      input_address / output_address (address NAMES), engine, pipeline
+      (package), tables, description, enabled or trigger. Other fields stay as
+      they are. The server re-checks the new binding (same check as
+      atlas_rebind_candidates) and refuses an incompatible one. Pick targets
+      with atlas_rebind_candidates first.
+    method: PATCH
+    path: /api/v1/pipelines/{name}
+    capability: manage_config
+    params:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+        input_address: {type: string}
+        output_address: {type: string}
+        engine: {type: string}
+        pipeline: {type: string}
+        tables: {type: array, items: {type: string}}
+        description: {type: string, maxLength: 500}
+        enabled: {type: boolean}
+        trigger:
+          type: object
+          required: [type]
+          properties:
+            type: {type: string, enum: [manual, cron, interval, watch]}
+            cron: {type: string}
+            interval_minutes: {type: integer, minimum: 1}
+            watch_min_wait_minutes: {type: integer, minimum: 0}
+
+  # --------------------------------------------------------------- deletes
+  # Proposals like every write, AND behind the human-approval gate: the
+  # first Run answers "awaiting approval"; an approver approves it on the
+  # Approvals page and the user presses Run again. Only routes that call
+  # _gate(...) may be listed (contract-enforced). Call atlas_impact first.
+
+  - name: delete_pipeline_config
+    description: >-
+      PROPOSE DELETE of a saved pipeline config (not its data, not its package).
+      Needs human approval. Call atlas_impact on config:<name> first and tell
+      the user which workflows use it.
+    method: DELETE
+    path: /api/v1/pipelines/{name}
+    capability: manage_config
+    params:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+
+  - name: delete_workflow
+    description: >-
+      PROPOSE DELETE of a workflow definition (its configs and data stay).
+      Needs human approval.
+    method: DELETE
+    path: /api/v1/workflows/{name}
+    capability: manage_config
+    params:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+
+  - name: delete_address
+    description: >-
+      PROPOSE DELETE of a saved address (the name only - the data at the
+      location is untouched). Needs human approval. Check atlas_impact on
+      address:<name> first: configs reading or writing it will break.
+    method: DELETE
+    path: /api/v1/addresses/{name}
+    capability: manage_config
+    params:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+
+  - name: delete_connection
+    description: >-
+      PROPOSE DELETE of a storage account (connection) - its stored data is
+      untouched, but every address on it stops resolving. Needs human approval.
+      Check atlas_impact on account:<name> first.
+    method: DELETE
+    path: /api/v1/connections/{name}
+    capability: manage_config
+    params:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+
+  - name: delete_engine
+    description: >-
+      PROPOSE DELETE of a compute engine config. Needs human approval. Check
+      atlas_impact on engine:<name> first: configs that run on it will fail.
+    method: DELETE
+    path: /api/v1/engines/{name}
+    capability: manage_config
+    params:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+
   # -------------------------------------------------------------- workflows
   # A workflow chains saved pipeline configs into a DAG. The assistant
   # reads them, and DRAFTS new ones (saved disabled and opened on the
@@ -1034,6 +1279,34 @@ tools:
       required: [run_id]
       properties:
         run_id: {type: string}
+
+  - name: update_workflow
+    description: >-
+      PROPOSE replacing a saved workflow's definition (steps, links, trigger,
+      enabled, description) - e.g. to add a step to an ETL chain or re-wire
+      which step feeds which. Send the COMPLETE definition (read it with
+      get_workflow first and change only what the user asked); same step /
+      link shape as draft_workflow. An agent-set allow_overwrite or a probe
+      "where" filter needs human approval.
+    method: PUT
+    path: /api/v1/workflows/{name}
+    capability: manage_config
+    params:
+      type: object
+      required: [name, steps]
+      properties:
+        name: {type: string}
+        description: {type: string, maxLength: 500}
+        enabled: {type: boolean}
+        trigger:
+          type: object
+          properties:
+            type: {type: string, enum: [manual, cron, interval, watch]}
+            cron: {type: string}
+            interval_minutes: {type: integer, minimum: 1}
+            watch_min_wait_minutes: {type: integer, minimum: 0}
+        steps: {type: array, minItems: 1, maxItems: 50, items: {type: object, required: [id, pipeline]}}
+        edges: {type: array, items: {type: object, required: [from, to]}}
 
   # ------------------------------------------------------- Report Studio
   # The assistant is the primary planner of reports: it reads sources
@@ -1350,6 +1623,37 @@ tools:
           maxItems: 10
           description: "Short notes on what the user still has to fill in (shown on the canvas)."
           items: {type: string, maxLength: 160, pattern: "^[^<>]*$"}
+
+  # Pipeline navigator: select / highlight nodes and open a dock tab on the
+  # /navigator page open in the user's browser. The browser checks every id
+  # against the graph it already loaded and drops unknown ones; no fetch, no
+  # write, Undo restores the previous selection. Amendment to
+  # adr-llm-dual-system.md ("UI actions") / adr-atlas.md.
+  - name: focus_navigator
+    description: >-
+      UI: on the pipeline navigator page (navigator selection is in the system
+      prompt), select and highlight nodes and open a dock tab so the user sees
+      what you are talking about - e.g. the input you recommend, the running
+      job you propose to stop, or the item a delete card would remove. ids are
+      navigator node ids (config:<name>, address:<name>, engine:<name>,
+      package:<name>, account:<name>, workflow:<name>). tab: overview, run (live
+      job), io (input · output · engine), algorithm, lanes (field lineage), data,
+      impact (blast radius).
+      Only works while the user is on /navigator.
+    ui_action: true
+    capability: use_llm
+    params:
+      type: object
+      additionalProperties: false
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: {type: string, pattern: "^(config|address|engine|package|account|workflow):[A-Za-z0-9_.:/-]{1,128}$"}
+        tab: {type: string, enum: [overview, run, io, algorithm, lanes, data, impact]}
+        note: {type: string, maxLength: 200, pattern: "^[^<>]*$", description: "One-line note shown to the user."}
 
   # Report Studio: edits the report open in the user's browser (the Studio's
   # working copy). The browser re-validates every op against the same

@@ -178,6 +178,28 @@ def _location_label(location: dict[str, Any]) -> str:
     return "/"
 
 
+#: Storage types whose locations are files, not folders (the picker
+#: chooses a database file). Everything not a warehouse or listed here is
+#: a folder store.
+_FILE_STORE_TYPES: frozenset[str] = frozenset({"access"})
+
+
+def pick_rule(storage_type: str, *, read_only: bool = False) -> str:
+    """Return what the navigator's location picker may choose on an account.
+
+    ``schema`` — a warehouse: exactly ``DATABASE/SCHEMA``
+    (:data:`addresses_svc.WAREHOUSE_PICK_DEPTH`); ``file`` — a file store
+    (Access): one database file; ``folder`` — any folder (root included).
+    """
+    from ovid2.web.services.addresses_svc import WAREHOUSE_CONNECTION_TYPES
+
+    if storage_type in WAREHOUSE_CONNECTION_TYPES:
+        return "schema"
+    if storage_type in _FILE_STORE_TYPES or read_only:
+        return "file"
+    return "folder"
+
+
 def _read_only_types(types: set[str]) -> set[str]:
     """Return the driver types among ``types`` that are read-only.
 
@@ -248,6 +270,7 @@ def build_graph() -> dict[str, Any]:
                 "type": conn["type"],
                 "read_only": conn["type"] in read_only,
                 "dataspace_path": "/" + conn["name"],
+                "pick": pick_rule(conn["type"], read_only=conn["type"] in read_only),
             },
         )
 
@@ -345,6 +368,7 @@ def build_graph() -> dict[str, Any]:
                 "output_address": cfg.output_address,
                 "tables": list(cfg.tables),
                 "trigger": cfg.trigger_type,
+                "trigger_detail": _trigger_detail(cfg.name),
                 "enabled": cfg.enabled,
                 "next_fire_at": cfg.next_fire_at,
                 "last_fired_at": cfg.last_fired_at,
@@ -376,6 +400,8 @@ def build_graph() -> dict[str, Any]:
             {
                 "enabled": wf.enabled,
                 "trigger": wf.trigger_type,
+                "next_fire_at": wf.next_fire_at,
+                "last_fired_at": wf.last_fired_at,
                 "steps": [
                     {
                         "id": s.id,
@@ -526,8 +552,30 @@ def job_brief(job: Any) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _trigger_detail(name: str) -> dict[str, Any]:
+    """Return the trigger's schedule fields of one saved config (static JSON)."""
+    from ovid2.web.services import pipelines_svc
+
+    detail = _safe(lambda: pipelines_svc.get_pipeline(name), None)
+    if detail is None:
+        return {}
+    trig = detail.trigger
+    return {
+        "cron": trig.cron,
+        "interval_minutes": trig.interval_minutes,
+        "watch_min_wait_minutes": trig.watch_min_wait_minutes,
+    }
+
+
 def _config_for_job(job: Any, configs: list[Any]) -> str | None:
-    """Match a job to the saved config that produced it (best effort)."""
+    """Match a job to the saved config that produced it.
+
+    A job stamped by :func:`jobs_svc.tag_config` names its config; an
+    older job is matched by package and addresses (best effort).
+    """
+    tagged = job.extra_args.get("config") if isinstance(job.extra_args, dict) else None
+    if tagged:
+        return str(tagged)
     best: str | None = None
     for cfg in configs:
         if cfg.pipeline != job.pipeline:
@@ -606,8 +654,84 @@ def live_state(*, recent_minutes: int = 30) -> dict[str, Any]:
         "server_now": now.isoformat(),
         "server_now_ms": int(now.timestamp() * 1000),
         "jobs": out_jobs,
+        "latest": _latest_by_config(configs),
         "workflow_runs": _live_workflow_runs(),
     }
+
+
+#: Item statuses counted as a finished table / check.
+_ITEM_DONE = ("completed", "passed", "exception", "done")
+_ITEM_FAILED = ("failed", "error")
+
+
+def _item_counts(instance_id: str | None, tables: list[str]) -> dict[str, int]:
+    """Return ``{done, failed, total}`` from a run's saved per-table rows."""
+    from ovid2.web.services import run_items_svc
+
+    rows = _safe(lambda: run_items_svc.get_items(instance_id), []) if instance_id else []
+    items = [r for r in rows if r.item_kind in ("table", "check")]
+    done = sum(1 for r in items if r.status in _ITEM_DONE)
+    failed = sum(1 for r in items if r.status in _ITEM_FAILED)
+    listed = len([t for t in tables if t != "all"])
+    return {"done": done, "failed": failed, "total": max(listed, len(items), done + failed)}
+
+
+def run_brief(job: Any) -> dict[str, Any]:
+    """Return :func:`job_brief` plus the run's table counts (one history row)."""
+    brief = job_brief(job)
+    brief["kind"] = str(job.extra_args.get("kind") or "etl")
+    brief["engine"] = str(job.extra_args.get("engine") or "pyspark")
+    brief["tables"] = list(job.tables)
+    brief["counts"] = _item_counts(job.instance_id, list(job.tables))
+    return brief
+
+
+def _latest_by_config(configs: list[Any], *, scan: int = 200) -> dict[str, dict[str, Any]]:
+    """Return the newest job of every saved config (``config name → run_brief``).
+
+    The card clock shows this run's duration while nothing is live, so a
+    config always shows the time of its latest run.
+    """
+    from ovid2.web.services import jobs_svc
+
+    out: dict[str, dict[str, Any]] = {}
+    page = _safe(lambda: jobs_svc.list_jobs(limit=scan), None)
+    if page is None:
+        return out
+    names = {str(c.name) for c in configs}
+    for job in page.jobs:
+        if job.status == "draft":
+            continue
+        name = _config_for_job(job, configs)
+        if not name or name not in names or name in out:
+            continue
+        out[name] = run_brief(job)
+        if len(out) == len(names):
+            break
+    return out
+
+
+def config_runs(name: str, *, limit: int = 50) -> dict[str, Any]:
+    """Return the run history of one saved config, newest first.
+
+    Raises:
+        LookupError: Unknown config.
+    """
+    from ovid2.web.services import jobs_svc, pipelines_svc
+
+    detail = pipelines_svc.get_pipeline(name)
+    if detail is None:
+        raise LookupError(f"Pipeline '{name}' not found.")
+    configs = _configs()
+    page = jobs_svc.list_jobs(limit=min(500, limit * 4), pipeline=detail.pipeline)
+    runs: list[dict[str, Any]] = []
+    for job in page.jobs:
+        if job.status == "draft" or _config_for_job(job, configs) != name:
+            continue
+        runs.append(run_brief(job))
+        if len(runs) >= limit:
+            break
+    return {"config": name, "runs": runs}
 
 
 def _live_workflow_runs() -> list[dict[str, Any]]:
@@ -986,10 +1110,11 @@ def check_rebind(config: str, *, role: str, target: str) -> dict[str, Any]:
     """Check whether ``config`` can be re-bound to ``target`` before saving.
 
     ``role`` is ``engine`` (target = engine config / type name),
-    ``input`` or ``output`` (target = address name). Runs the same static
-    checks submit does: the capability plan for an engine, read-only
-    output storage for an output, and the engine ↔ storage compatibility
-    pre-flight.
+    ``input`` or ``output`` (target = address name) or ``package``
+    (target = pipeline package — the algorithm the config runs). Runs the
+    same static checks submit does: the capability plan for an engine or
+    a package, read-only output storage for an output, and the engine ↔
+    storage compatibility pre-flight.
 
     Returns:
         ``{ok, reason, missing?, patch}`` where ``patch`` is the
@@ -1004,23 +1129,65 @@ def check_rebind(config: str, *, role: str, target: str) -> dict[str, Any]:
     detail = pipelines_svc.get_pipeline(config)
     if detail is None:
         raise LookupError(f"Pipeline '{config}' not found.")
-    if role not in ("engine", "input", "output"):
-        raise ValueError("role must be engine, input or output")
-    engine = target if role == "engine" else detail.engine
-    input_address = target if role == "input" else detail.input_address
-    output_address = target if role == "output" else detail.output_address
-    field = {"engine": "engine", "input": "input_address", "output": "output_address"}[role]
-    result: dict[str, Any] = {"ok": True, "reason": "", "patch": {field: target}}
+    if role not in ("engine", "input", "output", "package"):
+        raise ValueError("role must be engine, input, output or package")
+    field = {
+        "engine": "engine",
+        "input": "input_address",
+        "output": "output_address",
+        "package": "pipeline",
+    }[role]
+    verdict = check_binding(
+        kind=detail.kind,
+        engine=target if role == "engine" else detail.engine,
+        input_address=target if role == "input" else detail.input_address,
+        output_address=target if role == "output" else detail.output_address,
+        package=target if role == "package" else detail.pipeline,
+        tables=list(detail.tables),
+        transformations=list(detail.transformations),
+        changed={role},
+    )
+    return {**verdict, "patch": {field: target}}
+
+
+def check_binding(
+    *,
+    kind: str,
+    engine: str,
+    input_address: str,
+    output_address: str,
+    package: str,
+    tables: list[str],
+    transformations: list[str],
+    changed: set[str],
+) -> dict[str, Any]:
+    """Statically check one combination of a config's bindings.
+
+    The shared core of :func:`check_rebind` and ``PATCH /pipelines/{name}``:
+    the existence of every *changed* binding (``changed`` ⊆ ``{engine,
+    input, output, package}``), the engine ↔ storage pre-flight (read-only
+    outputs included) and, for kinds that run a package, the capability
+    plan.
+
+    Returns:
+        ``{ok, reason, missing?}``.
+    """
+    result: dict[str, Any] = {"ok": True, "reason": ""}
+    if "package" in changed:
+        from ovid2.web.services import pipeline_lineage_svc
+
+        if not _safe(lambda: pipeline_lineage_svc._package_facts(package), {}):
+            return {**result, "ok": False, "reason": f"Package '{package}' not found."}
     from ovid2.config.engines import resolve_engine_type
 
     engine_type = resolve_engine_type(engine)
-    if role == "engine" and engine_type is None:
+    if "engine" in changed and engine_type is None:
         return {**result, "ok": False, "reason": f"'{engine}' is not an engine."}
-    if role in ("input", "output"):
-        from ovid2.web.services import addresses_svc
+    from ovid2.web.services import addresses_svc
 
-        if addresses_svc.get_address(target) is None:
-            return {**result, "ok": False, "reason": f"Address '{target}' not found."}
+    for role, name in (("input", input_address), ("output", output_address)):
+        if role in changed and addresses_svc.get_address(name) is None:
+            return {**result, "ok": False, "reason": f"Address '{name}' not found."}
     try:
         from ovid2.drivers.engine_compat import assert_engine_type_supports_drivers
 
@@ -1033,14 +1200,12 @@ def check_rebind(config: str, *, role: str, target: str) -> dict[str, Any]:
         return {**result, "ok": False, "reason": str(exc)}
     from ovid2.web.kinds import get_kind
 
-    spec = get_kind(detail.kind)
+    spec = get_kind(kind)
     if spec is not None and spec.package_required and engine_type:
         from ovid2.config.capability_plan import CapabilityPlanError, check_pipeline
 
         try:
-            check_pipeline(
-                engine_type, detail.pipeline, list(detail.tables), list(detail.transformations)
-            )
+            check_pipeline(engine_type, package, list(tables), list(transformations))
         except CapabilityPlanError as exc:
             return {
                 **result,
@@ -1049,6 +1214,95 @@ def check_rebind(config: str, *, role: str, target: str) -> dict[str, Any]:
                 "missing": getattr(exc, "missing", {}),
             }
     return result
+
+
+#: Rebind role → (graph node kind, ``PipelineWrite`` field).
+REBIND_ROLES: dict[str, tuple[str, str]] = {
+    "input": ("address", "input_address"),
+    "output": ("address", "output_address"),
+    "engine": ("engine", "engine"),
+    "package": ("package", "pipeline"),
+}
+
+#: Hard cap on candidates checked per call (each runs :func:`check_rebind`).
+MAX_REBIND_CANDIDATES: int = 200
+
+
+def rebind_candidates(config: str, *, role: str, limit: int = 100) -> dict[str, Any]:
+    """List what ``config``'s ``role`` could be re-bound to, each pre-checked.
+
+    Runs :func:`check_rebind` for every address (``input`` / ``output``),
+    engine or package of the workspace — the same dry run the navigator's
+    drag-to-rebind does — so the assistant (and a human) can pick a
+    compatible input, output, engine or package without guessing. Nothing
+    is saved; metadata only (no secret values, no row values).
+
+    Args:
+        config: Saved pipeline config name.
+        role: ``input``, ``output``, ``engine`` or ``package``.
+        limit: Maximum candidates returned (1-:data:`MAX_REBIND_CANDIDATES`).
+
+    Returns:
+        ``{config, role, field, current, candidates: [{target, ok, reason,
+        type?, read_only?, dataspace_path?, connection?, label}], truncated}``
+        with compatible candidates first, then by name.
+
+    Raises:
+        LookupError: Unknown config.
+        ValueError: Unknown role.
+    """
+    from ovid2.web.services import pipelines_svc
+
+    if role not in REBIND_ROLES:
+        raise ValueError("role must be input, output, engine or package")
+    detail = pipelines_svc.get_pipeline(config)
+    if detail is None:
+        raise LookupError(f"Pipeline '{config}' not found.")
+    kind, field = REBIND_ROLES[role]
+    limit = max(1, min(int(limit), MAX_REBIND_CANDIDATES))
+    current = str(getattr(detail, field, "") or "")
+    graph = build_graph()
+    nodes = [
+        n for n in graph["nodes"] if n["kind"] == kind and not n.get("meta", {}).get("missing")
+    ]
+    if kind == "engine":
+        nodes = [n for n in nodes if n.get("meta", {}).get("configured", True)]
+    nodes.sort(key=lambda n: str(n["name"]))
+    truncated = len(nodes) > MAX_REBIND_CANDIDATES
+    out: list[dict[str, Any]] = []
+    for node in nodes[:MAX_REBIND_CANDIDATES]:
+        name = str(node["name"])
+        meta = node.get("meta", {}) or {}
+        if role == "output" and meta.get("read_only"):
+            check: dict[str, Any] = {
+                "ok": False,
+                "reason": "Read-only storage cannot be an output.",
+            }
+        else:
+            check = _safe(
+                lambda t=name: check_rebind(config, role=role, target=t),
+                {"ok": False, "reason": "check failed"},
+            )
+        row: dict[str, Any] = {
+            "target": name,
+            "label": node.get("label", name),
+            "ok": bool(check.get("ok")),
+            "reason": str(check.get("reason") or ""),
+            "current": name == current,
+        }
+        for key in ("type", "read_only", "dataspace_path", "connection", "family"):
+            if key in meta:
+                row[key] = meta[key]
+        out.append(row)
+    out.sort(key=lambda r: (not r["ok"], r["target"]))
+    return {
+        "config": config,
+        "role": role,
+        "field": field,
+        "current": current,
+        "candidates": out[:limit],
+        "truncated": truncated or len(out) > limit,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1090,6 +1344,7 @@ __all__ = [
     "NODE_KINDS",
     "STAGES",
     "build_graph",
+    "check_binding",
     "check_rebind",
     "config_drift",
     "field_impact",
@@ -1100,6 +1355,7 @@ __all__ = [
     "live_state",
     "node_detail",
     "node_id",
+    "rebind_candidates",
     "subgraph",
 ]
 

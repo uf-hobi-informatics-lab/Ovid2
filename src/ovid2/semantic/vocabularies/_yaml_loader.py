@@ -363,6 +363,7 @@ def build_binding(cdm: str, row: dict[str, Any]) -> ColumnBinding:
         raise ValueError(f"binding for {cdm}.{table} missing 'column'.")
     if not isinstance(vocabulary, str) or not vocabulary:
         raise ValueError(f"binding for {cdm}.{table}.{column} missing 'vocabulary'.")
+    when_column, when_values = _resolve_when(cdm, str(table), str(column), row.get("when"))
     return ColumnBinding(
         cdm=cdm,
         table=str(table),
@@ -371,7 +372,37 @@ def build_binding(cdm: str, row: dict[str, Any]) -> ColumnBinding:
         role=(str(row["role"]) if row.get("role") else None),
         valueset=(str(row["valueset"]) if row.get("valueset") else None),
         required=bool(row.get("required", False)),
+        when_column=when_column,
+        when_values=when_values,
     )
+
+
+def _resolve_when(
+    cdm: str, table: str, column: str, raw: Any
+) -> tuple[str | None, tuple[str, ...]]:
+    """Parse a binding row's ``when: {column, in}`` block.
+
+    Returns:
+        ``(when_column, when_values)`` — ``(None, ())`` when the row has no
+        ``when`` block (an unconditional binding).
+
+    Raises:
+        ValueError: If the block is malformed.
+    """
+    if raw is None:
+        return None, ()
+    where = f"binding for {cdm}.{table}.{column}"
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where}: 'when' must be a mapping with 'column' and 'in'.")
+    when_column = raw.get("column")
+    values = raw.get("in")
+    if not isinstance(when_column, str) or not when_column:
+        raise ValueError(f"{where}: 'when' is missing 'column'.")
+    if not isinstance(values, list) or not values:
+        raise ValueError(f"{where}: 'when.in' must be a non-empty list.")
+    if any(v is None or isinstance(v, (dict, list)) for v in values):
+        raise ValueError(f"{where}: 'when.in' values must be scalars.")
+    return when_column.upper(), tuple(str(v) for v in values)
 
 
 # ---------------------------------------------------------------------------

@@ -65,7 +65,7 @@ three panes.
 - Each **step** shows:
   - its run kind (colour-coded);
   - its name;
-  - its resolved `input → output` (`⇢ step` when the input comes from a data link);
+  - its resolved input (`in`) and output (`out`), one line each (`⇢ step` when the input comes from a data link);
   - a shield when it will be rolled back on failure;
   - a warning mark after **Validate** if something is wrong.
 - Drag a step's right-hand port onto another step to link them. A green
@@ -73,8 +73,12 @@ three panes.
 - Click a link to change its type, its outcome (success / failure / always /
   otherwise) and its condition. Conditional links are drawn amber with an
   *if* chip, *else* links dash-dotted, *on fail* links red.
-- Scroll to zoom, drag the background to pan, and drag steps to arrange
-  them. **Tidy** lays the graph out left to right; **Fit** frames it.
+- A workflow larger than the page scrolls: use the scroll bars, the mouse
+  wheel (Shift + wheel goes sideways) or drag the background. Ctrl / ⌘ +
+  wheel zooms. Drag steps to arrange them. **Tidy** lays the graph out left
+  to right; **Fit** shrinks the whole workflow into view.
+- Every step, trigger and link label is shown in full: a component grows
+  to hold its whole name, input and output.
 
 **Inspector (right)**
 - **Nothing selected** — the workflow: name, description and trigger.

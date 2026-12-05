@@ -317,6 +317,27 @@ def discard_draft(job_id: str, *, actor: str = "web") -> None:
     )
 
 
+def tag_config(job_id: str, config: str) -> None:
+    """Stamp the saved pipeline config a job was started from (``extra_args.config``).
+
+    ``run_now`` and the workflow runner call this right after the insert,
+    so the navigator's run history and "latest run" of a config are exact
+    instead of being guessed from the package name. A missing job is a
+    no-op.
+    """
+    web_db.ensure_schema()
+    with web_db.connect() as conn:
+        row = _fetchrow(conn, job_id)
+        if row is None:
+            return
+        extra = json.loads(str(row.get("extra_args_json") or "{}"))
+        extra["config"] = str(config)
+        conn.execute(
+            "UPDATE web_jobs SET extra_args_json = ? WHERE job_id = ? AND workspace_id = ?",
+            (json.dumps(extra), job_id, active_workspace()),
+        )
+
+
 def _insert_job(request: JobSubmitRequest, *, actor: str, status: str) -> JobSubmitResponse:
     """Shared validate-and-insert path for :func:`submit` / :func:`create_draft`."""
     _job_only = get_kind(request.kind)

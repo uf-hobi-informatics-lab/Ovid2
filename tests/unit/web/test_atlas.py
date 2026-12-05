@@ -564,7 +564,7 @@ def test_viewer_cannot_save_views_or_pause(seeded: Path, monkeypatch: pytest.Mon
 _STATIC = Path(__file__).resolve().parents[3] / "src" / "ovid2" / "web" / "static"
 
 _LAYOUT_PROBE = r"""
-import { buildLanes, orderLanes, laneConfigs, fitLanes, visibleColumns, groupLanes, dagLayout, LANE_MIN, LANE_GAP, GROUP_GAP, GROUP_HEAD } from "__LAYOUT__";
+import { buildLanes, orderLanes, laneConfigs, fitLanes, visibleColumns, groupLanes, dagLayout, workflowSeps, WF_SEP, LANE_MIN, LANE_GAP, GROUP_GAP, GROUP_HEAD } from "__LAYOUT__";
 const nodes = [], edges = [];
 const add = (kind, name, layer, meta = {}) => nodes.push({ id: kind + ":" + name, kind, name, layer, meta });
 add("engine", "spark", "compute"); add("engine", "duck", "compute"); add("engine", "idle", "compute");
@@ -625,6 +625,10 @@ console.log(JSON.stringify({
   floatedRest: floated.slice(2).map((l) => l.id),
   still: still.map((l) => l.id),
   fitBig, fitSmall, min: LANE_MIN,
+  seps: workflowSeps(floated), sepH: WF_SEP,
+  nWorkflows: floated.filter((l) => l.kind === "workflow").length,
+  fitSeps: fitLanes(lanes.map((l) => l.weight), 2000, { groups: groups.length, seps: 3 }),
+  fitSeps0: fitLanes(lanes.map((l) => l.weight), 2000, { groups: groups.length, seps: 0 }),
   fillsExactly: fitBig.laneH * lanes.length + LANE_GAP * (lanes.length + 1) <= 2000 &&
     (fitBig.laneH + 1) * lanes.length + LANE_GAP * (lanes.length + 1) > 2000,
   colsNoCompute: visibleColumns(new Set(["algorithm", "storage"])).map((c) => c.key),
@@ -713,7 +717,12 @@ def test_layout_workflow_is_a_dag_of_pipelines(tmp_path: Path) -> None:
     d = r["dag"]
     assert [d[k]["col"] for k in "abcdef"] == [0, 1, 1, 2, 3, 0]
     assert {d["b"]["row"], d["c"]["row"]} == {0, 1}
-    assert r["dagCols"] == 4 and r["dagRows"] == 2
+    # Steps are centred on their parents (``half`` = top edge in half-rows):
+    # b / c straddle a, the join d and its child e sit level with a.
+    assert d["b"]["half"] + d["c"]["half"] == 2 * d["a"]["half"]
+    assert abs(d["b"]["half"] - d["c"]["half"]) == 2
+    assert d["d"]["half"] == d["e"]["half"] == d["a"]["half"]
+    assert r["dagCols"] == 4 and r["dagRows"] == 3
     # No links: one row in step order; a cycle never hangs.
     assert [r["chain"][k]["col"] for k in "xyz"] == [0, 1, 2] and r["chainRows"] == 1
     assert set(r["cyc"]) == {"p", "q"}
@@ -729,6 +738,22 @@ def test_layout_workflow_is_a_dag_of_pipelines(tmp_path: Path) -> None:
     assert r["wf0Weight"] == 1
 
 
+def test_layout_reserves_room_for_workflow_dividers(tmp_path: Path) -> None:
+    """One divider sits between every two consecutive workflows and
+    ``fitLanes`` takes its height (rule + one lane gap) off the lanes."""
+    r = _run_probe(tmp_path)
+    assert r["seps"] == r["nWorkflows"] - 1 == 2
+    assert r["fitSeps0"] == r["fitGrouped"]
+    fixed = r["gap"] * (r["nLanes"] + 4 + 1) + 4 * r["groupHead"] + 3 * r["groupGap"]
+    fixed += 3 * (r["sepH"] + r["gap"])
+    assert r["fitSeps"]["laneH"] == (2000 - fixed) // r["totalWeight"]
+    css = (_STATIC / "ovid2.css").read_text(encoding="utf-8")
+    js = (_STATIC / "atlas" / "atlas.js").read_text(encoding="utf-8")
+    assert (
+        ".atl-wf-sep {" in css and 'class="atl-wf-sep"' in js and "seps: workflowSeps(shown)" in js
+    )
+
+
 def test_layout_lanes_fill_the_height_then_scroll(tmp_path: Path) -> None:
     """Lanes share the canvas height exactly; below one line they scroll."""
     r = _run_probe(tmp_path)
@@ -738,10 +763,14 @@ def test_layout_lanes_fill_the_height_then_scroll(tmp_path: Path) -> None:
 
 
 def test_atlas_palette_is_readable() -> None:
-    """Dim Atlas text meets WCAG AA (4.5:1) on every card / page fill."""
+    """Dim navigator text meets WCAG AA (4.5:1) on every card / page fill."""
     css = (_STATIC / "ovid2.css").read_text()
-    block = css[css.index(".atlas-page {") :]
-    tok = dict(re.findall(r"--atl-(dim|fg|bg|card|card-2):\s*(#[0-9a-fA-F]{6})", block[:600]))
+    block = css[css.index("/* Navigator design tokens") :]
+    block = block[: block.index("}")]
+    raw = dict(re.findall(r"--atl-([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})", block))
+    # The older names alias the new tokens (``var(--atl-…)``) or are literal.
+    alias = dict(re.findall(r"--atl-([a-z0-9-]+):\s*var\(--atl-([a-z0-9-]+)\)", block))
+    tok = {k: raw.get(k) or raw[alias[k]] for k in ("dim", "fg", "bg", "card", "card-2")}
 
     def lum(h: str) -> float:
         c = [int(h[i : i + 2], 16) / 255 for i in (1, 3, 5)]
@@ -760,3 +789,126 @@ def test_atlas_palette_is_readable() -> None:
     page = css[css.index("\n.atlas-page {") :]
     page = page[: page.index("}")]
     assert "100dvh" in page and "overflow: hidden" in page
+
+
+# ------------------------------------------------- navigator (2026-11-28)
+
+
+def test_graph_carries_trigger_detail_and_pick_rules(seeded: Path) -> None:
+    """Config nodes carry the trigger's schedule; accounts say what can be picked."""
+    from ovid2.web.services import atlas_svc
+
+    g = atlas_svc.build_graph()
+    cfg = next(n for n in g["nodes"] if n["id"] == "config:demo")
+    assert cfg["meta"]["trigger"] == "manual"
+    assert set(cfg["meta"]["trigger_detail"]) == {
+        "cron",
+        "interval_minutes",
+        "watch_min_wait_minutes",
+    }
+    lake = next(n for n in g["nodes"] if n["id"] == "account:lake")
+    assert lake["meta"]["pick"] == "folder"
+    assert [atlas_svc.pick_rule(t) for t in ("snowflake", "postgres", "mssql", "databricks")] == [
+        "schema"
+    ] * 4
+    assert atlas_svc.pick_rule("access") == "file" and atlas_svc.pick_rule("s3") == "folder"
+
+
+def test_tagged_job_matches_its_config_and_is_the_latest(seeded: Path) -> None:
+    """A job stamped with its config wins over the package/address guess; the
+    newest finished job of a config is reported as its latest run."""
+    from ovid2.web import db as web_db
+    from ovid2.web.services import atlas_svc, jobs_svc
+
+    _job("done", job_id="old", instance_id="20261126-110000-aaaaaa")
+    _job("failed", job_id="new", instance_id="20261126-120000-bbbbbb")
+    with web_db.connect() as conn:
+        conn.execute(
+            "UPDATE web_jobs SET submitted_at = '2026-11-26T11:00:00+00:00', "
+            "ended_at = '2026-11-26T11:00:30+00:00' WHERE job_id = 'old'"
+        )
+        conn.execute(
+            "UPDATE web_jobs SET submitted_at = '2026-11-26T12:00:00+00:00', "
+            "ended_at = '2026-11-26T12:01:00+00:00' WHERE job_id = 'new'"
+        )
+    jobs_svc.tag_config("new", "demo")
+    jobs_svc.tag_config("missing-job", "demo")  # a no-op, never raises
+    assert jobs_svc.get_job("new").extra_args["config"] == "demo"
+    latest = atlas_svc.live_state()["latest"]
+    assert latest["demo"]["job_id"] == "new" and latest["demo"]["status"] == "failed"
+    assert latest["demo"]["counts"] == {"done": 0, "failed": 0, "total": 1}
+    runs = atlas_svc.config_runs("demo")["runs"]
+    assert [r["job_id"] for r in runs] == ["new", "old"]
+    # A job stamped with another config is not in this config's history.
+    jobs_svc.tag_config("old", "someone_else")
+    assert [r["job_id"] for r in atlas_svc.config_runs("demo")["runs"]] == ["new"]
+    with pytest.raises(LookupError):
+        atlas_svc.config_runs("nope")
+
+
+def test_run_now_stamps_the_config(seeded: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``run_now`` stamps the config name on the job it submits."""
+    from ovid2.web.models import JobSubmitResponse
+    from ovid2.web.services import jobs_svc, pipelines_svc
+
+    seen: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        jobs_svc,
+        "submit",
+        lambda req, actor="web": JobSubmitResponse(job_id="jx", instance_id=_IID, status="queued"),
+    )
+    monkeypatch.setattr(
+        jobs_svc, "tag_config", lambda job_id, config: seen.append((job_id, config))
+    )
+    pipelines_svc.run_now("demo")
+    assert seen == [("jx", "demo")]
+
+
+def test_rebind_check_package_role(seeded: Path) -> None:
+    """The algorithm tab switches a config's package through the same dry run."""
+    from ovid2.web.services import atlas_svc
+
+    ok = atlas_svc.check_rebind("demo", role="package", target="example_pcornet")
+    assert ok["ok"] is True and ok["patch"] == {"pipeline": "example_pcornet"}
+    bad = atlas_svc.check_rebind("demo", role="package", target="no_such_pkg")
+    assert bad["ok"] is False and "not found" in bad["reason"]
+    with pytest.raises(ValueError):
+        atlas_svc.check_rebind("demo", role="bogus", target="x")
+
+
+def test_picked_location_rules(seeded: Path) -> None:
+    """A warehouse pick must be exactly DATABASE/SCHEMA; a folder store takes any folder."""
+    from ovid2.web.services import addresses_svc
+
+    conns = Path(os.environ["OVID2_CONNECTIONS_DIR"])
+    (conns / "wh.json").write_text(
+        json.dumps({"type": "postgres", "args": {"host": "db.example.org"}}), encoding="utf-8"
+    )
+    for bad in ("", "DB", "DB/SCHEMA/TABLE"):
+        with pytest.raises(addresses_svc.AddressError, match="schema"):
+            addresses_svc.resolve_picked_location("wh", bad)
+    name = addresses_svc.resolve_picked_location("wh", "DB/SCHEMA")
+    assert addresses_svc.get_address(name).location == {"path": "DB/SCHEMA"}
+    # The same pick reuses the address; a folder pick on disc works at any depth.
+    assert addresses_svc.resolve_picked_location("wh", "/DB/SCHEMA/") == name
+    assert addresses_svc.resolve_picked_location("lake", "in") == "lake_in"
+    with pytest.raises(addresses_svc.AddressError, match="not found"):
+        addresses_svc.resolve_picked_location("nope", "x")
+
+
+def test_navigator_routes(web_client, seeded: Path) -> None:  # type: ignore[no-untyped-def]
+    """Run history, the address resolver, and no 'Atlas' on the page."""
+    _job("done")
+    r = web_client.get("/api/v1/atlas/runs/demo")
+    assert r.status_code == 200 and r.json()["runs"][0]["job_id"] == "j1"
+    assert web_client.get("/api/v1/atlas/runs/nope").status_code == 404
+    assert "latest" in web_client.get("/api/v1/atlas/live").json()
+    r = web_client.post("/api/v1/addresses:resolve", json={"connection": "lake", "path": "out"})
+    assert r.status_code == 200 and r.json() == {"name": "lake_out"}
+    assert (
+        web_client.post("/api/v1/addresses:resolve", json={"connection": "nope"}).status_code == 400
+    )
+    page = web_client.get("/navigator").text
+    visible = re.sub(r"\{#.*?#\}|<script[^>]*>.*?</script>|<[^>]+>", " ", page, flags=re.S)
+    assert "Atlas" not in visible and "atlas" not in visible.lower().replace("atlas-", "")
+    assert "<title>Navigator" in page and "data-atlas-fold-all" in page

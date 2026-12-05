@@ -71,6 +71,42 @@
         "title": "AddressDetail",
         "type": "object"
       },
+      "AddressPickRequest": {
+        "description": "Body of ``POST /addresses:resolve`` \u2014 a location chosen in a storage picker.",
+        "properties": {
+          "connection": {
+            "description": "Storage account (connection) name.",
+            "title": "Connection",
+            "type": "string"
+          },
+          "path": {
+            "default": "",
+            "description": "Folder under the account, or `DATABASE/SCHEMA` for a warehouse (exactly two levels; a database or a table is refused).",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection"
+        ],
+        "title": "AddressPickRequest",
+        "type": "object"
+      },
+      "AddressPickResult": {
+        "description": "Response of ``POST /addresses:resolve``.",
+        "properties": {
+          "name": {
+            "description": "The existing or newly created address name.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AddressPickResult",
+        "type": "object"
+      },
       "AddressSummary": {
         "description": "Lightweight address-config listing entry.",
         "properties": {
@@ -368,7 +404,7 @@
                 "type": "null"
               }
             ],
-            "description": "Atlas node id the tab is focused on.",
+            "description": "Navigator node id the tab is focused on.",
             "title": "Node"
           }
         },
@@ -387,12 +423,12 @@
             "type": "string"
           },
           "role": {
-            "description": "`engine`, `input` or `output`.",
+            "description": "`engine`, `input`, `output` or `package`.",
             "title": "Role",
             "type": "string"
           },
           "target": {
-            "description": "Engine name / address name to bind.",
+            "description": "Engine / address / package name to bind.",
             "title": "Target",
             "type": "string"
           }
@@ -4281,6 +4317,110 @@
           "trash"
         ],
         "title": "PipelinePackageDeleteResult",
+        "type": "object"
+      },
+      "PipelinePatch": {
+        "additionalProperties": false,
+        "description": "Body of ``PATCH /pipelines/{name}``: change only the fields given.\n\nUsed for the navigator's rebind / trigger edits (and the assistant's\n``update_pipeline_config`` / ``rebind_pipeline_config`` proposals).\nChanged bindings are checked like ``POST /atlas/rebind:check`` before\nsaving. ``allow_overwrite`` is deliberately not patchable \u2014 set it\nthrough ``PUT`` so its approval gate applies.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Engine config / type name.",
+            "title": "Engine"
+          },
+          "input_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Address the config reads.",
+            "title": "Input Address"
+          },
+          "output_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Address the config writes.",
+            "title": "Output Address"
+          },
+          "pipeline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pipeline package the config runs.",
+            "title": "Pipeline"
+          },
+          "tables": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tables to run (`all` = every table).",
+            "title": "Tables"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PipelineTrigger"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "PipelinePatch",
         "type": "object"
       },
       "PipelinePlanResponse": {
@@ -8363,6 +8503,48 @@
         ]
       }
     },
+    "/api/v1/addresses:resolve": {
+      "post": {
+        "description": "Reuse the address with this exact location, or create one; 400 on a bad pick.",
+        "operationId": "api_resolve_address_api_v1_addresses_resolve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressPickRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressPickResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve a picked storage location to an address (reused or created)",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
     "/api/v1/approvals": {
       "get": {
         "description": "Return approval rows, newest first, optionally filtered by status.",
@@ -8582,7 +8764,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "The workspace's Atlas graph: storage, compute and algorithm layers",
+        "summary": "The workspace's navigator graph: storage, compute and algorithm layers",
         "tags": [
           "atlas"
         ]
@@ -8710,7 +8892,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Shared saved views of the workspace's Atlas",
+        "summary": "Shared saved views of the workspace's navigator",
         "tags": [
           "atlas"
         ]
@@ -8746,7 +8928,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Delete a saved Atlas view you created",
+        "summary": "Delete a saved navigator view you created",
         "tags": [
           "atlas"
         ],
@@ -8800,7 +8982,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Save a shared Atlas view",
+        "summary": "Save a shared navigator view",
         "tags": [
           "atlas"
         ]
@@ -8869,7 +9051,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Expand one Atlas node (lineage, saved config, address, engine, workflow)",
+        "summary": "Expand one navigator node (lineage, saved config, address, engine, workflow)",
         "tags": [
           "atlas"
         ]
@@ -8992,7 +9174,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Who else is viewing / editing which Atlas node",
+        "summary": "Who else is viewing / editing which navigator node",
         "tags": [
           "atlas"
         ]
@@ -9037,7 +9219,77 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Heartbeat this tab's Atlas presence; returns everyone else's",
+        "summary": "Heartbeat this tab's navigator presence; returns everyone else's",
+        "tags": [
+          "atlas"
+        ]
+      }
+    },
+    "/api/v1/atlas/rebind:candidates": {
+      "get": {
+        "description": "Return ``{config, role, field, current, candidates, truncated}`` (dry run; read-only).\n\nEach candidate carries the ``rebind:check`` verdict (``ok`` / ``reason``);\ncompatible ones come first. Save a choice with ``PATCH /pipelines/{name}``.",
+        "operationId": "api_atlas_rebind_candidates_api_v1_atlas_rebind_candidates_get",
+        "parameters": [
+          {
+            "description": "Saved pipeline config name.",
+            "in": "query",
+            "name": "config",
+            "required": true,
+            "schema": {
+              "description": "Saved pipeline config name.",
+              "title": "Config",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`input`, `output`, `engine` or `package`.",
+            "in": "query",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "description": "`input`, `output`, `engine` or `package`.",
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Atlas Rebind Candidates Api V1 Atlas Rebind Candidates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inputs / outputs / engines / packages a config could be re-bound to, pre-checked",
         "tags": [
           "atlas"
         ]
@@ -9127,6 +9379,63 @@
           }
         },
         "summary": "Saved per-table / per-stage timeline of a finished run (canvas replay)",
+        "tags": [
+          "atlas"
+        ]
+      }
+    },
+    "/api/v1/atlas/runs/{config}": {
+      "get": {
+        "description": "Return ``{config, runs: [...]}``; each run carries its table counts.",
+        "operationId": "api_atlas_config_runs_api_v1_atlas_runs__config__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "config",
+            "required": true,
+            "schema": {
+              "title": "Config",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Atlas Config Runs Api V1 Atlas Runs  Config  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run history of one saved pipeline config, newest first",
         "tags": [
           "atlas"
         ]
@@ -14305,6 +14614,57 @@
           }
         },
         "summary": "Get one pipeline (with runtime state)",
+        "tags": [
+          "v1"
+        ]
+      },
+      "patch": {
+        "description": "Partial update: only the fields in the body change.\n\nChanged bindings are checked like ``POST /atlas/rebind:check`` first;\nan incompatible one answers 400 and nothing is saved. 404 for an\nunknown config.",
+        "operationId": "api_patch_pipeline_config_api_v1_pipelines__name__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelinePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change some fields of a pipeline (rebind input / output / engine / package, trigger)",
         "tags": [
           "v1"
         ]

@@ -1,0 +1,47 @@
+id: health.vocabulary_conformance
+name: VOCABULARY_CONFORMANCE
+part: semantic
+edc_table: ""
+description: Codes are not in the vocabulary their column is bound to (LOINC, SNOMED, ICD, RxNorm, NDC)
+operator: vocabulary_conformance
+source_tables:
+  - DIAGNOSIS
+  - CONDITION
+  - LAB_RESULT_CM
+  - PRESCRIBING
+  - DISPENSING
+  - MED_ADMIN
+params:
+  case_insensitive: true
+  ignore_punctuation: true
+metrics:
+  - CODED_ROWS
+  - INVALID_CODE_ROWS
+  - INVALID_CODE_PCT
+  - DEPRECATED_CODE_ROWS
+  - VOCABULARY_UNAVAILABLE
+exception_metrics:
+  - INVALID_CODE_PCT
+thresholds:
+  invalid_code_pct_gt: 5.0
+enabled: true
+severity: warning
+remediation:
+  hint: >-
+    Codes that are not in the bound vocabulary. Check the type column
+    (DX_TYPE, CONDITION_TYPE, MEDADMIN_TYPE) is set correctly for the code
+    system, then correct the source mapping for the codes that remain.
+doc_summary: >-
+  Native vocabulary-conformance panel: for every column bound to a standard
+  vocabulary by the CDM's semantic bindings (DX, CONDITION, LAB_LOINC,
+  RESULT_SNOMED, RXNORM_CUI, NDC, MEDADMIN_CODE), the fraction of coded rows
+  whose code is not in that vocabulary. A column whose code system depends on
+  a type column is checked per code system, on the rows that type selects.
+  Codes are compared case-insensitively and without punctuation, so E119
+  matches E11.9. Null, blank and flavour-of-null values are not counted.
+doc_interpretation: >-
+  INVALID_CODE_PCT above the threshold (EXCEPTION) means codes outside the
+  vocabulary are common for that column. DEPRECATED_CODE_ROWS counts codes
+  the vocabulary lists only as retired concepts; they are valid history but
+  worth reviewing. VOCABULARY_UNAVAILABLE means the vocabulary file was not
+  found, so that column was not checked.

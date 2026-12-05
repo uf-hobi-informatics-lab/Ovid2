@@ -1,8 +1,8 @@
 /*
- * Ovid Atlas — lane model: one line per workflow and per pipeline, grouped
+ * Pipeline navigator — lane model: one line per workflow and per pipeline, grouped
  * and sized to fit the canvas exactly.
  *
- * The Atlas is a list of *lanes* stacked top → bottom in four groups, each
+ * The navigator is a list of *lanes* stacked top → bottom in four groups, each
  * under its own header with a wide gap before it:
  *
  *   workflows   one lane per workflow: its steps are pipeline components
@@ -20,7 +20,8 @@
  * ``fitLanes`` divides the canvas height between the lanes by weight (a
  * workflow lane weighs as many rows as its DAG has): rows shrink to a
  * compact one-line height, and only below that does the lane list scroll
- * (inside the canvas — the page never grows). With "running on top"
+ * (inside the canvas — the page never grows). Width is not fitted: a line
+ * is as wide as its content and the board scrolls sideways. With "running on top"
  * (``orderLanes``) a lane with a live job floats to the top of its group,
  * keeping the alphabetical order inside each group.
  *
@@ -32,6 +33,7 @@ export const LANE_MIN = 32; // one-line cards
 export const LANE_GAP = 10; // between two lanes
 export const GROUP_GAP = 22; // extra space before a group header
 export const GROUP_HEAD = 18; // a group header's own height
+export const WF_SEP = 1; // the divider rule between two workflows
 export const COMPACT_BELOW = 54; // under this a card is a single line
 export const ROOMY_FROM = 96; // from this a config card shows its live chain
 
@@ -74,7 +76,8 @@ export function beams(graph) {
 /*
  * Lay a workflow's steps out as a DAG. ``steps`` are step ids in the
  * workflow's own order, ``edges`` ``[{from, to}]`` over those ids.
- * Returns ``{pos: {id: {col, row}}, cols, rows}``. With no links the steps
+ * Returns ``{pos: {id: {col, row, half}}, cols, rows, halves}`` (``half`` =
+ * top edge in half-rows; a step spans two). With no links the steps
  * sit on one row in order; a cycle (refused by the API, tolerated here)
  * puts the remaining steps one column after the rest.
  */
@@ -84,8 +87,8 @@ export function dagLayout(steps, edges) {
   const links = (edges || []).filter((e) => order.has(e.from) && order.has(e.to) && e.from !== e.to);
   const pos = {};
   if (!links.length) {
-    ids.forEach((id, i) => { pos[id] = { col: i, row: 0 }; });
-    return { pos, cols: Math.max(1, ids.length), rows: 1 };
+    ids.forEach((id, i) => { pos[id] = { col: i, row: 0, half: 0 }; });
+    return { pos, cols: Math.max(1, ids.length), rows: 1, halves: 2 };
   }
   const preds = new Map(ids.map((id) => [id, []]));
   const succs = new Map(ids.map((id) => [id, []]));
@@ -115,19 +118,36 @@ export function dagLayout(steps, edges) {
     if (!byCol.has(c)) byCol.set(c, []);
     byCol.get(c).push(id);
   }
+  // Each column is centred on its upstream steps: one step sits level with
+  // its parent, two straddle it, three put the middle one level with it.
+  // ``y`` is in half-rows so a pair can meet a parent's middle on the grid.
   const row = new Map();
+  const y = new Map();
+  const tallest = Math.max(1, ...[...byCol.values()].map((l) => l.length));
   for (const c of [...byCol.keys()].sort((a, b) => a - b)) {
     const bary = (id) => {
       const up = preds.get(id).filter((p) => row.has(p));
       return up.length ? up.reduce((a, p) => a + row.get(p), 0) / up.length : order.get(id);
     };
-    byCol.get(c).sort((a, b) => bary(a) - bary(b) || order.get(a) - order.get(b)).forEach((id, r) => row.set(id, r));
+    const list = byCol.get(c);
+    list.sort((a, b) => bary(a) - bary(b) || order.get(a) - order.get(b));
+    const want = list.map((id, r) => {
+      const up = preds.get(id).filter((p) => y.has(p));
+      return up.length ? up.reduce((a, p) => a + y.get(p), 0) / up.length : tallest - list.length + 2 * r;
+    });
+    const ys = [];
+    want.forEach((d, r) => ys.push(r ? Math.max(d, ys[r - 1] + 2) : d));
+    const shift = Math.round(want.reduce((a, d, r) => a + d - ys[r], 0) / list.length);
+    list.forEach((id, r) => { row.set(id, r); y.set(id, Math.round(ys[r]) + shift); });
   }
-  for (const id of ids) pos[id] = { col: col.get(id), row: row.get(id) };
+  const top = Math.min(...y.values());
+  for (const id of ids) pos[id] = { col: col.get(id), row: row.get(id), half: y.get(id) - top };
+  const halves = Math.max(...ids.map((id) => pos[id].half)) + 2;
   return {
     pos,
     cols: Math.max(1, ...ids.map((id) => col.get(id) + 1)),
-    rows: Math.max(1, ...[...byCol.values()].map((l) => l.length)),
+    rows: Math.max(1, Math.ceil(halves / 2)),
+    halves,
   };
 }
 
@@ -237,22 +257,31 @@ export function groupLanes(lanes) {
  * Divide ``height`` px between lanes. ``weights`` is a lane count or the
  * per-lane weights (rows). ``groups`` group headers each take
  * ``groupHead`` px plus ``groupGap`` before every header but the first.
+ * ``seps`` workflow dividers (``workflowSeps``) each take ``sep`` px plus
+ * one more ``gap``.
  * Returns ``{laneH, scroll, density}`` where ``laneH`` is the height of one
  * row: the lanes share the height exactly while each row stays at least
  * ``min`` tall; below that the lane list scrolls inside the canvas. The
  * canvas uses the same rule in CSS (``flex: <weight> 1 0`` +
  * ``min-height``); this picks the card density.
  */
-export function fitLanes(weights, height, { min = LANE_MIN, gap = LANE_GAP, groups = 0, groupGap = GROUP_GAP, groupHead = GROUP_HEAD } = {}) {
+export function fitLanes(weights, height, { min = LANE_MIN, gap = LANE_GAP, groups = 0, groupGap = GROUP_GAP, groupHead = GROUP_HEAD, seps = 0, sep = WF_SEP } = {}) {
   const ws = Array.isArray(weights) ? weights.map((w) => Math.max(1, w || 1)) : Array.from({ length: Math.max(1, weights) }, () => 1);
   const n = Math.max(1, ws.length);
   const total = ws.reduce((a, w) => a + w, 0) || 1;
-  const fixed = gap * (n + groups + 1) + groups * groupHead + Math.max(0, groups - 1) * groupGap;
+  const fixed = gap * (n + groups + 1) + groups * groupHead + Math.max(0, groups - 1) * groupGap + Math.max(0, seps) * (sep + gap);
   const raw = (height - fixed) / total;
   const laneH = Math.max(min, Math.floor(raw));
   const scroll = raw < min;
   const density = laneH < COMPACT_BELOW ? "compact" : laneH >= ROOMY_FROM ? "roomy" : "normal";
   return { laneH, scroll, density };
+}
+
+/* How many dividers ``lanes`` (in drawing order) get: one between every two consecutive workflows. */
+export function workflowSeps(lanes) {
+  let n = 0;
+  for (let i = 1; i < lanes.length; i++) if (lanes[i].kind === "workflow" && lanes[i - 1].kind === "workflow") n++;
+  return n;
 }
 
 /* Beam roles shown for the given layers. */

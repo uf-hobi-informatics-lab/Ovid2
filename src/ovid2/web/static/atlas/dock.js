@@ -1,31 +1,38 @@
 /*
- * Ovid Atlas — the dock: everything about the selected node, in place.
+ * Pipeline navigator — the bottom panel: everything about the selection.
  *
- * Tabs depend on the node kind (kinds.js ``tabs``):
+ * Tabs depend on the node kind (kinds.js ``tabs``). A pipeline (run
+ * config) has three:
  *
- *   overview  facts, links to the classic pages, live / history of a config
- *   run       the live run console of the config's job: per-table rows with
- *             server-synced clocks, the transformation chain of the running
- *             table (lazy plan steps vs the executing write), the event log,
- *             and ▶ / ‖ / ■ / replay
- *   lanes     field lanes of a package table (lineage.js) + the spec editor
- *   data      Data Space: browse folders / schemas, a table's schema and
- *             sample rows (agents need a human approval — the API gates it)
- *   edit      in-place form for the saved config / address / connection /
- *             engine (catalogue-driven; selects for closed sets, UI rule U2)
- *   steward   ask Agent Ovid about the selection; its proposals show as a
- *             diff on the canvas and run only when you click them
+ *   run        the run history on the left (always on the latest run; pick
+ *              one or step with ‹ ›; live runs animate), and the chosen
+ *              run on the right: status, clock, ▶ start / ‖ pause / ■ stop,
+ *              per-table rows with server-synced clocks, the stage chain
+ *              of a table, and the event log
+ *   algorithm  the algorithm this pipeline runs: its type (run kind, read
+ *              only — a kind change is a new pipeline), the package, the
+ *              transform chains assigned per table (add / remove), and the
+ *              field lanes of a table with its UDF buttons
+ *   io         input · output · engine: graphical Data Space pickers (a
+ *              warehouse only offers DATABASE/SCHEMA), the engine, the
+ *              trigger; checked by the rebind dry run, saved with
+ *              PUT /pipelines/{name}
+ *
+ * Other kinds keep overview / data / edit / lanes. Every section of the
+ * panel (``data-fold-section``) collapses on its own; the choice is kept
+ * per browser (state.collapsed.panel).
  */
 
 import { KINDS, STAGES, LAZY_STAGES } from "/static/atlas/kinds.js";
-import { state, emit, configsUsing } from "/static/atlas/state.js";
-import { jobFor, jobStatus } from "/static/atlas/cards.js";
+import { state, emit, on, configsUsing, toggleCollapsed } from "/static/atlas/state.js";
+import { jobFor, jobStatus, normStatus } from "/static/atlas/cards.js";
 import { drawLanes, openStepDoc, parkEditor, editorDirty, pkgSummary, invalidatePackage } from "/static/atlas/lineage.js";
-import { $, $$, api, enc, esc, fmtClock, fmtDur, itemElapsed, parseTs, statusClass, tip } from "/static/atlas/util.js";
+import { DsPicker } from "/static/atlas/picker.js";
+import { $, $$, api, enc, esc, fmtClock, fmtDur, fmtWhen, itemElapsed, parseTs, statusClass, tip } from "/static/atlas/util.js";
 import { createEventReader } from "/static/display/terminal/reader.js";
 import { formatEvent } from "/static/display/terminal/formatter.js";
 
-const TAB_LABEL = { overview: "overview", run: "run console", lanes: "lanes", data: "data space", edit: "edit", steward: "ask steward" };
+const TAB_LABEL = { overview: "overview", run: "run", algorithm: "algorithm & transforms", io: "input · output · engine", lanes: "lanes", data: "data space", edit: "edit", steward: "ask steward" };
 
 let root, bodyEl, tabsEl;
 let current = { id: null, tab: "overview", extra: {} };
@@ -54,6 +61,7 @@ function closeReader() {
 
 function tabsFor(n) {
   const base = [...((KINDS[n.kind] || {}).tabs || ["overview"])];
+  if (n.kind === "config" && !state.caps.write) { const i = base.indexOf("io"); if (i >= 0) base.splice(i, 1); }
   if (n.kind === "address" && !state.caps.data) base.splice(base.indexOf("data"), 1);
   if (!state.caps.write) { const i = base.indexOf("edit"); if (i >= 0 && n.kind !== "package") base.splice(i, 1); }
   if (document.getElementById("llm-panel")) base.push("steward");
@@ -69,6 +77,7 @@ function renderTabs(n) {
 
 /* Select a node; ``tab`` optional; ``extra`` carries e.g. {table, path, step}. */
 export function show(id, tab, extra) {
+  emit("dock-open");
   const n = state.byId.get(id);
   if (!n) { bodyEl.innerHTML = '<p class="empty">Select a card.</p>'; tabsEl.innerHTML = ""; return; }
   if (editorDirty() && current.id !== id && !window.confirm("Discard unsaved changes in the editor?")) return;
@@ -80,7 +89,6 @@ export function show(id, tab, extra) {
 }
 
 function defaultTab(n, tabs) {
-  if (n.kind === "config") { const j = jobFor(n.id); if (j && ["running", "queued"].includes(j.status)) return "run"; }
   return tabs[0];
 }
 
@@ -103,20 +111,12 @@ function render() {
   Promise.resolve(fn(n, current.extra)).catch((err) => { bodyEl.innerHTML = '<p class="flash error">' + esc(err.message) + "</p>"; });
 }
 
-/* Live updates re-render only the tabs that show live data. */
-let wasLive = false;
+/* Live updates refresh only the tabs that show live data. */
 export function onLive() {
   const n = state.byId.get(current.id);
   if (!n) return;
-  if (n.kind === "config") {
-    const j = jobFor(n.id);
-    const live = !!j && ["running", "queued"].includes(j.status);
-    // A run that starts while its pipeline is selected opens its console.
-    if (live && !wasLive && current.tab === "overview") { wasLive = live; openTab("run"); return; }
-    wasLive = live;
-  }
-  if (current.tab === "run") updateRun(n);
-  else if (current.tab === "overview" && n.kind === "config") TABS.overview(n);
+  if (current.tab === "run" && n.kind === "config") refreshRun(n);
+  else if (current.tab === "overview" && n.kind !== "config") return;
 }
 
 /* ------------------------------------------------------------ overview */
@@ -211,89 +211,182 @@ async function overview(n) {
 
 /* ----------------------------------------------------------------- run */
 
-function runSkeleton(n, job) {
-  const st = jobStatus(job);
-  return '<div class="atl-run" data-run>' +
-    '<div class="atl-run-head term-summary">' +
-    '<span class="term-prompt-label" data-status="' + esc(st) + '">ovid2</span>' +
-    '<span class="mono">' + esc(n.name) + "</span>" +
-    '<span class="atl-status ' + statusClass(st) + '" data-run-status>' + esc(st) + "</span>" +
-    '<span class="pl-flex"></span>' +
-    '<span class="term-total mono" data-run-total></span>' +
-    '<span class="atl-transport" data-run-transport></span>' +
-    "</div>" +
-    '<div class="atl-run-chain" data-run-chain></div>' +
-    '<div class="term-split atl-run-split">' +
-    '<div><div class="term-split-title">tables</div><ul class="atl-rows" data-run-tables></ul></div>' +
-    '<div><div class="term-split-title">events ' + tip("The run's event log, live. Steps before write only build the lazy plan (instant); the engine does the work during write.") + '</div><div class="run-detail-log atl-log mono" data-run-log></div></div>' +
-    "</div></div>";
+/* A collapsible panel section; ``key`` is remembered per browser. */
+function section(key, title, body, { cls = "", extra = "" } = {}) {
+  const folded = state.collapsed.panel.has(key);
+  return '<section class="atl-psec' + (cls ? " " + cls : "") + (folded ? " is-folded" : "") + '" data-fold-section="' + esc(key) + '">' +
+    '<header class="atl-psec-head"><button type="button" class="atl-fold" data-panel-fold="' + esc(key) + '" aria-expanded="' + String(!folded) + '" aria-label="' + esc((folded ? "Expand " : "Collapse ") + title) + '">' +
+    '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+    '<span class="atl-psec-title">' + esc(title) + "</span>" + extra + "</header>" +
+    '<div class="atl-psec-body">' + body + "</div></section>";
 }
 
-async function runTab(n) {
-  const job = jobFor(n.id);
-  if (!job) {
-    bodyEl.innerHTML = '<div class="atl-pane"><p class="empty">No run of this config yet.</p>' +
-      (state.caps.run ? '<p><button type="button" class="button small primary" data-do="run">▶ run now</button></p>' : "") + "</div>";
-    return;
-  }
-  bodyEl.innerHTML = runSkeleton(n, job);
-  logLines = [];
-  updateRun(n);
-  if (job.instance_id) {
-    reader = createEventReader({
-      instanceId: job.instance_id,
-      pollMs: 1500,
-      onEvents(events) {
-        for (const ev of events) {
-          const l = formatEvent(ev);
-          if (l) logLines.push(l);
-        }
-        if (logLines.length > 400) logLines = logLines.slice(-400);
-        const host = $("[data-run-log]", bodyEl);
-        if (!host) return;
-        const stick = host.scrollTop + host.clientHeight >= host.scrollHeight - 8;
-        host.innerHTML = logLines.map((l) => '<div class="run-detail-line ' + esc(l.className) + '"><span class="run-detail-ts">' + esc(l.ts) + "</span><span>" + esc(l.text) + "</span></div>").join("");
-        if (stick) host.scrollTop = host.scrollHeight;
-      },
-    });
-  }
+const LIVE_ST = new Set(["running", "queued"]);
+
+/* The run list of a config: history + the live job (fresher), newest first. */
+function runsOf(n) {
+  const hist = state.runs.get(n.id) || [];
+  const live = state.liveByConfig.get(n.id) || [];
+  const by = new Map(hist.map((r) => [r.instance_id || r.job_id, r]));
+  for (const j of live) by.set(j.instance_id || j.job_id, Object.assign({}, by.get(j.instance_id || j.job_id) || {}, j));
+  return [...by.values()].sort((a, b) => String(b.submitted_at).localeCompare(String(a.submitted_at)));
 }
 
-function updateRun(n) {
-  const job = jobFor(n.id);
-  const box = $("[data-run]", bodyEl);
-  if (!box || !job) return;
-  const st = jobStatus(job);
-  $("[data-run-status]", box).className = "atl-status " + statusClass(st);
-  $("[data-run-status]", box).textContent = st;
-  $(".term-prompt-label", box).dataset.status = st;
-  const tr = $("[data-run-transport]", box);
-  const live = ["running", "queued", "paused"].includes(st);
-  tr.innerHTML = state.caps.run ? (
-    (!live ? '<button type="button" class="atl-tbtn" data-do="run" title="Run again">▶</button>' : "") +
-    (live && job.pausable && st !== "paused" ? '<button type="button" class="atl-tbtn" data-do="pause" title="Pause after the current table">‖</button>' : "") +
-    (st === "paused" ? '<button type="button" class="atl-tbtn is-resume" data-do="resume" title="Resume">▶</button>' : "") +
-    (live ? '<button type="button" class="atl-tbtn is-stop" data-do="cancel" title="Cancel">■</button>' : "")) : "";
-  const total = $("[data-run-total]", box);
-  total.dataset.clockStart = job.started_at || "";
-  total.dataset.clockEnd = job.ended_at || "";
-  total.dataset.clockPaused = st === "paused" ? "1" : "";
-  total.classList.toggle("is-stopped", !live);
-  const items = job.items || [];
-  const runningItem = items.find((i) => i.status === "running");
-  const tables = (job.tables || []).filter((t) => t !== "all");
+/* The run the panel shows: the user's pick, else the latest. */
+function chosenRun(n) {
+  const runs = runsOf(n);
+  const want = state.runSel.get(n.id);
+  return runs.find((r) => (r.instance_id || r.job_id) === want) || runs[0] || null;
+}
+
+function runStatusOf(r) {
+  if (!r) return "idle";
+  if (r.status === "running" && (r.paused || r.pause_requested)) return "paused";
+  return normStatus(r.status) === "idle" ? r.status : normStatus(r.status);
+}
+
+async function loadRuns(n) {
+  try {
+    const d = await api("GET", "/atlas/runs/" + enc(n.name) + "?limit=60");
+    state.runs.set(n.id, d.runs || []);
+  } catch (_e) { /* keep what we have */ }
+}
+
+function historyHtml(n) {
+  const runs = runsOf(n);
+  const sel = chosenRun(n);
+  if (!runs.length) return '<p class="empty small">No runs yet.</p>';
+  return '<ol class="atl-hist" role="listbox" aria-label="Run history">' + runs.map((r, i) => {
+    const st = runStatusOf(r);
+    const id = r.instance_id || r.job_id;
+    const on = sel && id === (sel.instance_id || sel.job_id);
+    const dur = r.started_at ? fmtDur((parseTs(r.ended_at) || parseTs(r.started_at)) - parseTs(r.started_at)) : "";
+    const c = r.counts || null;
+    return '<li role="option" aria-selected="' + String(!!on) + '" class="atl-hrow st-' + esc(st) + (on ? " is-on" : "") + (LIVE_ST.has(r.status) ? " is-live" : "") + '" data-run-pick="' + esc(id) + '" tabindex="0">' +
+      '<span class="atl-dot st-' + esc(st) + '" aria-hidden="true"></span>' +
+      '<span class="atl-hwhen mono">' + esc(fmtWhen(r.submitted_at)) + (i === 0 ? ' <span class="atl-hlatest">latest</span>' : "") + "</span>" +
+      '<span class="atl-hmeta mono small">' + esc(st) +
+      (LIVE_ST.has(r.status) && r.started_at ? ' · <span data-clock-short="1" data-clock-start="' + esc(r.started_at) + '"></span>' : dur ? " · " + esc(dur) : "") +
+      (c && c.total ? " · " + c.done + "/" + c.total : "") + "</span></li>";
+  }).join("") + "</ol>";
+}
+
+function runHeadHtml(n, r) {
+  const st = runStatusOf(r);
+  const live = r && ["running", "queued", "paused"].includes(st);
+  const btn = (act, label, icon, cls) => '<button type="button" class="atl-c-btn' + (cls ? " " + cls : "") + '" data-do="' + act + '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' + icon + "</button>";
+  const I = { play: '<svg viewBox="0 0 12 12"><path d="M3 1.5l7 4.5-7 4.5z" fill="currentColor"/></svg>', pause: '<svg viewBox="0 0 12 12"><rect x="2.5" y="2" width="2.5" height="8" fill="currentColor"/><rect x="7" y="2" width="2.5" height="8" fill="currentColor"/></svg>', stop: '<svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1" fill="currentColor"/></svg>' };
+  let tr = "";
+  if (state.caps.run) {
+    if (!live) tr = btn("run", "Start " + n.name + " now", I.play, "is-go");
+    else if (st === "paused") tr = btn("resume", "Resume", I.play, "is-go") + btn("cancel", "Stop", I.stop, "is-stop");
+    else if (st === "queued") tr = btn("cancel", "Cancel the queued run", I.stop, "is-stop");
+    else tr = (r.pausable && !r.pause_requested ? btn("pause", "Pause after the current table", I.pause) : "") + btn("cancel", "Stop", I.stop, "is-stop");
+  }
+  const runs = runsOf(n);
+  const idx = r ? runs.findIndex((x) => (x.instance_id || x.job_id) === (r.instance_id || r.job_id)) : -1;
+  const nav = runs.length > 1 ? '<span class="atl-hnav"><button type="button" class="atl-c-btn" data-run-step="1" title="Older run" aria-label="Older run"' + (idx >= runs.length - 1 ? " disabled" : "") + '>‹</button>' +
+    '<button type="button" class="atl-c-btn" data-run-step="-1" title="Newer run" aria-label="Newer run"' + (idx <= 0 ? " disabled" : "") + '>›</button></span>' : "";
+  const clock = r && r.started_at ? '<span class="atl-pc-clock' + (live ? " is-live" : " is-final") + (st === "paused" ? " is-held" : "") + '" data-clock-short="1" data-clock-start="' + esc(r.started_at) + '" data-clock-end="' + esc(live ? "" : r.ended_at || r.started_at) + '" data-clock-paused="' + (st === "paused" ? "1" : "") + '"></span>' : '<span class="atl-pc-clock is-none">--:--</span>';
+  return '<div class="atl-run-head">' + nav +
+    '<span class="atl-dot st-' + esc(st) + '" aria-hidden="true"></span>' +
+    '<span class="mono atl-run-when">' + (r ? esc(fmtWhen(r.submitted_at)) : "no run yet") + "</span>" +
+    (r ? '<span class="atl-status ' + statusClass(st) + '">' + esc(st) + "</span>" : "") +
+    (r && r.error ? '<span class="atl-run-err small" title="' + esc(r.error) + '">' + esc(String(r.error).slice(0, 80)) + "</span>" : "") +
+    '<span class="pl-flex"></span>' + clock + '<span class="atl-c-transport">' + tr + "</span>" +
+    (r && r.instance_id ? '<a class="atl-link small" href="/runs/' + esc(r.instance_id) + '">run page</a>' : "") + "</div>";
+}
+
+function tablesHtml(r) {
+  const items = (r && r.items) || [];
+  const live = r && LIVE_ST.has(r.status);
+  const tables = ((r && r.tables) || []).filter((t) => t !== "all");
   const names = [...new Set([...items.map((i) => i.item), ...tables])];
   const byName = new Map(items.map((i) => [i.item, i]));
-  $("[data-run-tables]", box).innerHTML = names.map((t) => {
+  return '<ul class="atl-rows" data-run-tables>' + (names.map((t) => {
     const it = byName.get(t);
     const s = it ? it.status : live ? "pending" : "idle";
-    return '<li class="atl-row table-row ' + statusClass(s) + '" data-run-table="' + esc(t) + '"><span class="table-row-dot ' + statusClass(s) + '"></span>' +
+    return '<li class="atl-row table-row ' + statusClass(s) + (current.extra.table === t ? " is-on" : "") + '" data-run-table="' + esc(t) + '"><span class="table-row-dot ' + statusClass(s) + '"></span>' +
       '<span class="atl-row-name mono">' + esc(it && it.display_name && it.kind === "check" ? it.display_name : t) + "</span>" +
       '<span class="atl-sub small mono">' + esc(s) + "</span>" +
       (it ? '<span class="atl-row-clock mono' + (s === "running" ? " is-live" : "") + '" data-item-clock=\'' + esc(JSON.stringify(it)) + "'>" + fmtClock(itemElapsed(it)) + "</span>" : "") + "</li>";
-  }).join("") || '<li class="atl-row small">waiting for the first table…</li>';
+  }).join("") || '<li class="atl-row small">' + (live ? "waiting for the first table…" : "no table timings saved") + "</li>") + "</ul>";
+}
+
+/* A finished run's tables / stages come from its saved timeline (replay API). */
+async function loadRunItems(r) {
+  if (!r || !r.instance_id || r.items || LIVE_ST.has(r.status)) return;
+  try {
+    const d = await api("GET", "/atlas/replay/" + enc(r.instance_id));
+    r.items = d.items.filter((i) => i.kind === "table" || i.kind === "check");
+    r.stages = d.items.filter((i) => i.kind === "stage");
+  } catch (_e) { r.items = []; r.stages = []; }
+}
+
+let runKey = "";
+async function runTab(n) {
+  bodyEl.innerHTML = '<div class="atl-runpane" data-run>' +
+    '<aside class="atl-runside">' + section("history", "runs", '<div data-run-history>' + historyHtml(n) + "</div>") + "</aside>" +
+    '<div class="atl-runmain" data-run-main></div></div>';
+  runKey = "";
+  await loadRuns(n);
+  if (current.id !== n.id || current.tab !== "run") return;
+  refreshRun(n);
+}
+
+/* Re-render the run tab in place (history + chosen run); the log reader stays while the run is the same. */
+async function refreshRun(n) {
+  const box = $("[data-run]", bodyEl);
+  if (!box) return;
+  const hist = $("[data-run-history]", box);
+  if (hist) hist.innerHTML = historyHtml(n);
+  const r = chosenRun(n);
+  await loadRunItems(r);
+  if (current.id !== n.id || current.tab !== "run") return;
+  const key = r ? r.instance_id || r.job_id : "";
+  const main = $("[data-run-main]", box);
+  const items = (r && r.items) || [];
+  const runningItem = items.find((i) => i.status === "running");
   const chainTable = current.extra.table || (runningItem && runningItem.item) || (items.length ? items[items.length - 1].item : "");
-  $("[data-run-chain]", box).innerHTML = chainTable ? chainBlock(job, chainTable) : "";
+  const logOpen = !state.collapsed.panel.has("events");
+  if (key !== runKey) {
+    closeReader();
+    logLines = [];
+    main.innerHTML = runHeadHtml(n, r) +
+      '<div class="atl-run-chain" data-run-chain>' + (chainTable && r ? chainBlock(r, chainTable) : "") + "</div>" +
+      '<div class="atl-run-split">' +
+      section("tables", "tables", '<div data-run-tables-host>' + tablesHtml(r) + "</div>") +
+      section("events", "events", '<div class="run-detail-log atl-log mono" data-run-log></div>', { extra: tip("The run's event log. Steps before write only build the lazy plan (instant); the engine does the work during write.") }) +
+      "</div>";
+    runKey = key;
+    if (r && r.instance_id && logOpen) openReader(r.instance_id);
+  } else {
+    const head = $(".atl-run-head", main);
+    if (head) head.outerHTML = runHeadHtml(n, r);
+    const host = $("[data-run-tables-host]", main);
+    if (host) host.innerHTML = tablesHtml(r);
+    const ch = $("[data-run-chain]", main);
+    if (ch) ch.innerHTML = chainTable && r ? chainBlock(r, chainTable) : "";
+  }
+}
+
+function openReader(instanceId) {
+  reader = createEventReader({
+    instanceId,
+    pollMs: 1500,
+    onEvents(events) {
+      for (const ev of events) {
+        const l = formatEvent(ev);
+        if (l) logLines.push(l);
+      }
+      if (logLines.length > 400) logLines = logLines.slice(-400);
+      const host = $("[data-run-log]", bodyEl);
+      if (!host) return;
+      const stick = host.scrollTop + host.clientHeight >= host.scrollHeight - 8;
+      host.innerHTML = logLines.map((l) => '<div class="run-detail-line ' + esc(l.className) + '"><span class="run-detail-ts">' + esc(l.ts) + "</span><span>" + esc(l.text) + "</span></div>").join("");
+      if (stick) host.scrollTop = host.scrollHeight;
+    },
+  });
 }
 
 function chainBlock(job, table) {
@@ -309,6 +402,178 @@ function chainBlock(job, table) {
       return '<li class="atl-step ' + statusClass(status) + (LAZY_STAGES.has(st) ? " is-lazy" : " is-exec") + '"><span class="atl-step-dot"></span><span class="atl-step-name">' + esc(st) + "</span>" +
         (r ? '<span class="atl-step-clock mono" data-item-clock=\'' + esc(JSON.stringify(r)) + "'>" + fmtClock(itemElapsed(r)) + "</span>" : "") + "</li>";
     }).join('<li class="atl-step-sep" aria-hidden="true">›</li>') + "</ol></div>";
+}
+
+/* A run that starts while its pipeline is open is picked automatically (the panel follows the latest). */
+on("run-started", (configId) => { state.runSel.delete(configId); });
+
+/* ----------------------------------------------------------- algorithm */
+
+async function algorithmTab(n) {
+  const m = n.meta;
+  const pkgs = state.graph.nodes.filter((x) => x.kind === "package").map((x) => x.name).sort();
+  const kindSpec = window.Ovid2Visibility ? window.Ovid2Visibility.kindSpec(m.kind) : null;
+  const needsPkg = kindSpec ? !!kindSpec.package_required : m.package_required !== false;
+  const usesTx = kindSpec ? !!kindSpec.uses_transformations : m.uses_transformations !== false;
+  const lock = lockNote(n);
+  let typeRows = "<tr><th>type " + tip("The run kind. Changing it changes what the pipeline is (its fields and stages): create a new pipeline for another kind.") + "</th><td><span class=\"mono\">" + esc(m.kind_label || m.kind) + "</span></td></tr>";
+  if (needsPkg) {
+    typeRows += "<tr><th>package " + tip("The algorithm: the pipeline package whose formatters, transforms, mappers and fixers run. Switching it is checked against the engine's capabilities first.") + "</th><td>" +
+      (state.caps.write ? selectOf("pipeline", pkgs, m.pipeline) + ' <button type="button" class="button small" data-algo-save>use</button> <span class="pb-status small" data-algo-status></span>' : '<span class="mono">' + esc(m.pipeline) + "</span>") + "</td></tr>";
+  }
+  let html = '<div class="atl-pane atl-algo">' + lock + section("algo-type", "pipeline type", '<table class="kv-table edit atl-form"><tbody>' + typeRows + "</tbody></table>");
+  if (!needsPkg || !m.pipeline) {
+    bodyEl.innerHTML = html + "</div>";
+    return;
+  }
+  html += usesTx ? section("algo-assign", "transformations", '<div data-algo-assign><p class="atl-loading small">loading</p></div>') : "";
+  html += section("algo-lanes", "fields & functions", '<div class="atl-lanes-shell"><div class="atl-lanes-bar" data-algo-tables></div><div class="atl-lanes-split"><div class="atl-lanes-host" data-lanes-host></div><div class="atl-editor-host" data-editor-host><p class="empty small">Click a chip to open its spec.</p></div></div></div>');
+  bodyEl.innerHTML = html + "</div>";
+  if (usesTx) drawAssignments(n);
+  let L;
+  try { L = await pkgSummary(m.pipeline); } catch (err) { $("[data-lanes-host]", bodyEl).innerHTML = '<p class="flash error">' + esc(err.message) + "</p>"; return; }
+  const tables = L.tables.filter((t) => t.configured).map((t) => t.table);
+  const table = current.extra.table && tables.includes(current.extra.table) ? current.extra.table : tables[0];
+  if (!table) { $("[data-lanes-host]", bodyEl).innerHTML = '<p class="empty">No configured tables.</p>'; return; }
+  current.extra.table = table;
+  $("[data-algo-tables]", bodyEl).innerHTML = '<label class="atl-tool"><span class="atl-tool-label">table</span><select data-lanes-table aria-label="Table">' +
+    tables.map((t) => "<option" + (t === table ? " selected" : "") + ">" + esc(t) + "</option>").join("") + "</select></label>";
+  $("[data-lanes-table]", bodyEl).addEventListener("change", (e) => { current.extra.table = e.target.value; algorithmTab(n); });
+  await drawLanes($("[data-lanes-host]", bodyEl), m.pipeline, table, {
+    canWrite: state.caps.write,
+    onOpenStep: (Lt, st) => openStepDoc($("[data-editor-host]", bodyEl), st, m.pipeline, { canWrite: state.caps.write, editable: Lt.editable }),
+  });
+}
+
+/* The transform chains assigned per table (assignments.yaml), add / remove. */
+async function drawAssignments(n) {
+  const host = $("[data-algo-assign]", bodyEl);
+  if (!host) return;
+  const p = n.meta.pipeline;
+  let doc, lib = [], priv = [], L;
+  try {
+    [doc, lib, priv, L] = await Promise.all([
+      api("GET", "/pipeline-packages/" + enc(p) + "/transform-assignments"),
+      api("GET", "/transform-library").catch(() => []),
+      api("GET", "/pipeline-packages/" + enc(p) + "/transforms").catch(() => []),
+      pkgSummary(p),
+    ]);
+  } catch (err) { host.innerHTML = '<p class="flash error">' + esc(err.message) + "</p>"; return; }
+  const tables = (doc.parsed && doc.parsed.tables) || {};
+  const editable = state.caps.write && L.editable !== false;
+  const keys = Object.keys(tables).sort((a, b) => (a === "*" ? -1 : b === "*" ? 1 : a.localeCompare(b)));
+  const rows = keys.flatMap((t) => (tables[t] || []).map((e, i) => ({ t, i, e })));
+  const chains = [...new Set([...priv.map((c) => c.name), ...lib.map((c) => c.name)])].sort();
+  const tableNames = ["*", ...L.tables.filter((t) => t.configured).map((t) => t.table)];
+  host.innerHTML = '<table class="atl-table small"><thead><tr><th>table</th><th>chain</th><th></th></tr></thead><tbody>' +
+    (rows.map((r) => "<tr><td class=mono>" + esc(r.t === "*" ? "every table" : r.t) + "</td><td class=mono>" +
+      esc(r.e.spec || "inline: " + (r.e.steps || []).map((x) => x.op).join(" → ")) + (r.e.enabled === false ? " (off)" : "") + "</td><td>" +
+      (editable ? '<button type="button" class="atl-link" data-assign-del="' + esc(r.t) + '" data-assign-i="' + r.i + '">remove</button>' : "") + "</td></tr>").join("") ||
+      '<tr><td colspan="3" class="small">no transformation assigned</td></tr>') + "</tbody></table>" +
+    (editable && chains.length ? '<form class="atl-actions atl-form" data-assign-form><label class="atl-tool"><span class="atl-tool-label">assign</span><select name="chain" aria-label="Transform chain">' +
+      chains.map((c) => "<option>" + esc(c) + "</option>").join("") + '</select></label><label class="atl-tool"><span class="atl-tool-label">to</span><select name="table" aria-label="Table">' +
+      tableNames.map((t) => '<option value="' + esc(t) + '">' + esc(t === "*" ? "every table" : t) + "</option>").join("") + '</select></label><button type="submit" class="button small primary">assign</button>' +
+      '<span class="pb-status small" data-assign-status></span></form>' : "") +
+    (editable ? "" : L.editable === false ? '<p class="small">generated port — read-only</p>' : "");
+  const form = $("[data-assign-form]", host);
+  const status = () => $("[data-assign-status]", host);
+  if (form) form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    try {
+      await api("POST", "/transform-library/" + enc(String(fd.get("chain"))) + "/assign", { pipeline: p, tables: [String(fd.get("table"))] });
+      invalidatePackage(p);
+      drawAssignments(n);
+    } catch (err) { const st = status(); if (st) { st.textContent = err.message; st.className = "pb-status small is-err"; } }
+  });
+  host.onclick = async (e) => {
+    const del = e.target.closest("[data-assign-del]");
+    if (!del) return;
+    const t = del.dataset.assignDel, i = Number(del.dataset.assignI);
+    const next = JSON.parse(JSON.stringify(doc.parsed || { v: 1, tables: {} }));
+    next.tables[t].splice(i, 1);
+    if (!next.tables[t].length) delete next.tables[t];
+    try {
+      const y = await import("/static/yaml_editor.js");
+      await api("PUT", "/pipeline-packages/" + enc(p) + "/transform-assignments", { raw_text: y.yamlStringify(next) });
+      invalidatePackage(p);
+      drawAssignments(n);
+    } catch (err) { del.textContent = err.message; }
+  };
+}
+
+/* -------------------------------------------------- input · output · engine */
+
+async function ioTab(n) {
+  if (!state.caps.write) { bodyEl.innerHTML = '<p class="empty">Changing the input, output or engine needs the manage-config capability.</p>'; return; }
+  const d = await api("GET", "/pipelines/" + enc(n.name));
+  const accounts = state.graph.nodes.filter((x) => x.kind === "account").sort((a, b) => a.name.localeCompare(b.name));
+  const engines = state.graph.nodes.filter((x) => x.kind === "engine").map((x) => x.name).sort();
+  const addrNode = (name) => state.byId.get("address:" + name);
+  const cur = (name) => {
+    const a = name && addrNode(name);
+    if (!a || !a.meta.connection) return null;
+    const dsp = String(a.meta.dataspace_path || "").replace(/^\/+/, "");
+    return { connection: a.meta.connection, path: dsp.startsWith(a.meta.connection + "/") ? dsp.slice(a.meta.connection.length + 1) : "" };
+  };
+  const label = (name) => { const a = name && addrNode(name); return a ? (a.meta.connection ? a.meta.connection + ":" : "") + (a.label || a.name) : name || "chosen per run"; };
+  const pending = { input_address: d.input_address, output_address: d.output_address, engine: d.engine };
+  const triggers = ["manual", "cron", "interval", "watch"];
+  bodyEl.innerHTML = '<form class="atl-form atl-io" data-visibility-root>' + lockNote(n) +
+    '<div class="atl-io-grid">' +
+    section("io-input", "input", '<p class="atl-io-cur mono small">now: <b data-io-cur="input_address">' + esc(label(d.input_address)) + '</b></p><div data-picker="input"></div>', { extra: tip("The exact location the pipeline reads. A warehouse offers only DATABASE/SCHEMA.") }) +
+    section("io-engine", "engine & trigger", '<table class="kv-table edit"><tbody>' +
+      "<tr><th>engine " + tip("Where the algorithms run; checked against the capabilities every step needs.") + "</th><td>" + selectOf("engine", engines, d.engine) + "</td></tr>" +
+      "<tr><th>trigger</th><td>" + selectOf("trigger_type", triggers, d.trigger.type) + "</td></tr>" +
+      '<tr data-show-when="trigger_type=cron"><th>cron</th><td><input type="text" name="trigger_cron" class="mono wide" value="' + esc(d.trigger.cron || "") + '"></td></tr>' +
+      '<tr data-show-when="trigger_type=interval"><th>every (min)</th><td><input type="number" min="1" name="trigger_interval" class="mono" value="' + esc(d.trigger.interval_minutes || "") + '"></td></tr>' +
+      "<tr><th>enabled</th><td>" + selectOf("enabled", ["true", "false"], String(d.enabled)) + "</td></tr>" +
+      "</tbody></table>") +
+    section("io-output", "output", '<p class="atl-io-cur mono small">now: <b data-io-cur="output_address">' + esc(label(d.output_address)) + '</b></p><div data-picker="output"></div>', { extra: tip("The exact location the pipeline writes. Read-only storage is not offered; a warehouse offers only DATABASE/SCHEMA.") }) +
+    '</div><p class="atl-actions"><span class="pb-status small" data-edit-status></span><button type="submit" class="button primary small">save</button> ' +
+    '<a href="/pipelines/' + enc(n.name) + '/edit">full editor</a></p></form>';
+  if (window.Ovid2Visibility) window.Ovid2Visibility.attach($("[data-visibility-root]", bodyEl));
+  const status = $("[data-edit-status]", bodyEl);
+  const say = (t, cls) => { status.textContent = t; status.className = "pb-status small" + (cls ? " " + cls : ""); };
+  for (const role of ["input", "output"]) {
+    const key = role + "_address";
+    new DsPicker($('[data-picker="' + role + '"]', bodyEl), {
+      role, accounts, current: cur(d[key]),
+      onPick: async (pick) => {
+        say("checking " + pick.label + "…");
+        try {
+          const r = await api("POST", "/addresses:resolve", { connection: pick.connection, path: pick.path });
+          const c = await api("POST", "/atlas/rebind:check", { config: n.name, role, target: r.name });
+          if (!c.ok) { say(c.reason, "is-err"); return; }
+          pending[key] = r.name;
+          $('[data-io-cur="' + key + '"]', bodyEl).textContent = pick.label + " (unsaved)";
+          say(role + " → " + pick.label + " — save to keep it");
+        } catch (err) { say(err.message, "is-err"); }
+      },
+    });
+  }
+  $("form", bodyEl).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const engine = String(fd.get("engine") || d.engine);
+    if (engine !== d.engine) {
+      const c = await api("POST", "/atlas/rebind:check", { config: n.name, role: "engine", target: engine }).catch((err) => ({ ok: false, reason: err.message }));
+      if (!c.ok) { say(c.reason, "is-err"); return; }
+    }
+    const trigger = { type: String(fd.get("trigger_type")) };
+    if (trigger.type === "cron") trigger.cron = String(fd.get("trigger_cron") || "");
+    if (trigger.type === "interval") trigger.interval_minutes = Number(fd.get("trigger_interval") || 0) || null;
+    if (trigger.type === "watch") trigger.watch_min_wait_minutes = d.trigger.watch_min_wait_minutes || null;
+    const body = Object.assign(pipelineWrite(d), {
+      input_address: pending.input_address || "", output_address: pending.output_address || "",
+      engine, enabled: fd.get("enabled") === "true", trigger,
+    });
+    try {
+      await api("PUT", "/pipelines/" + enc(n.name), body);
+      say("saved", "is-ok");
+      emit("refresh-graph");
+    } catch (err) { say(err.message, "is-err"); }
+  });
 }
 
 /* --------------------------------------------------------------- lanes */
@@ -417,53 +682,7 @@ async function editTab(n) {
   const lock = lockNote(n);
   if (n.kind === "package") { openTab("lanes"); return; }
   if (n.kind === "workflow") { bodyEl.innerHTML = '<div class="atl-pane">' + lock + '<p>Workflows are edited on their DAG canvas: ' + link("/workflows/" + enc(n.name), "open " + n.name) + ".</p></div>"; return; }
-  if (n.kind === "config") {
-    const d = (await api("GET", "/pipelines/" + enc(n.name)));
-    const addrs = state.graph.nodes.filter((x) => x.kind === "address" && !x.meta.missing).map((x) => x.name).sort();
-    const engines = state.graph.nodes.filter((x) => x.kind === "engine").map((x) => x.name).sort();
-    const triggers = ["manual", "cron", "interval", "watch"];
-    bodyEl.innerHTML = '<form class="atl-form" data-edit="config" data-visibility-root>' + lock +
-      '<table class="kv-table edit"><tbody>' +
-      "<tr><th>input " + tip("The exact location this pipeline reads. Leave open to choose it per run.") + "</th><td>" + selectOf("input_address", addrs, d.input_address, { allowEmpty: "(chosen per run)" }) + "</td></tr>" +
-      "<tr><th>engine " + tip("Where the algorithms run. Changing it is checked against the capabilities every step of the package needs.") + "</th><td>" + selectOf("engine", engines, d.engine) + "</td></tr>" +
-      "<tr><th>output " + tip("The exact location this pipeline writes. A read-only storage type is refused.") + "</th><td>" + selectOf("output_address", addrs, d.output_address, { allowEmpty: "(chosen per run)" }) + "</td></tr>" +
-      "<tr><th>trigger</th><td>" + selectOf("trigger_type", triggers, d.trigger.type) + "</td></tr>" +
-      '<tr data-show-when="trigger_type=cron"><th>cron</th><td><input type="text" name="trigger_cron" class="mono wide" value="' + esc(d.trigger.cron || "") + '"></td></tr>' +
-      '<tr data-show-when="trigger_type=interval"><th>every (min)</th><td><input type="number" name="trigger_interval" class="mono" value="' + esc(d.trigger.interval_minutes || "") + '"></td></tr>' +
-      '<tr><th>enabled</th><td>' + selectOf("enabled", ["true", "false"], String(d.enabled)) + "</td></tr>" +
-      '<tr><th>description</th><td><input type="text" name="description" class="wide" maxlength="500" value="' + esc(d.description || "") + '"></td></tr>' +
-      "</tbody></table>" +
-      '<p class="atl-actions"><span class="pb-status small" data-edit-status></span><button type="submit" class="button primary small">save</button> ' + link("/pipelines/" + enc(n.name) + "/edit", "full editor") + "</p></form>";
-    if (window.Ovid2Visibility) window.Ovid2Visibility.attach($("[data-visibility-root]", bodyEl));
-    $("form", bodyEl).addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      const status = $("[data-edit-status]", bodyEl);
-      for (const role of ["engine", "input", "output"]) {
-        const key = role === "engine" ? "engine" : role + "_address";
-        const val = String(fd.get(key) || "");
-        if (val && val !== d[key]) {
-          const c = await api("POST", "/atlas/rebind:check", { config: n.name, role, target: val });
-          if (!c.ok) { status.textContent = c.reason; status.className = "pb-status small is-err"; return; }
-        }
-      }
-      const trigger = { type: String(fd.get("trigger_type")) };
-      if (trigger.type === "cron") trigger.cron = String(fd.get("trigger_cron") || "");
-      if (trigger.type === "interval") trigger.interval_minutes = Number(fd.get("trigger_interval") || 0) || null;
-      if (trigger.type === "watch") trigger.watch_min_wait_minutes = d.trigger.watch_min_wait_minutes || null;
-      const body = Object.assign(pipelineWrite(d), {
-        input_address: String(fd.get("input_address") || ""), engine: String(fd.get("engine") || d.engine),
-        output_address: String(fd.get("output_address") || ""), enabled: fd.get("enabled") === "true",
-        description: String(fd.get("description") || ""), trigger,
-      });
-      try {
-        await api("PUT", "/pipelines/" + enc(n.name), body);
-        status.textContent = "saved"; status.className = "pb-status small is-ok";
-        emit("refresh-graph");
-      } catch (err) { status.textContent = err.message; status.className = "pb-status small is-err"; }
-    });
-    return;
-  }
+  if (n.kind === "config") { openTab("io"); return; }
   if (n.kind === "address") {
     if (!n.meta.connection) { bodyEl.innerHTML = '<div class="atl-pane">' + lock + '<p>Legacy address: ' + link("/addresses/" + enc(n.name) + "/edit", "edit on its page") + ".</p></div>"; return; }
     const [d, spec] = await Promise.all([api("GET", "/addresses/" + enc(n.name)), api("GET", "/atlas/forms/location/" + enc(n.meta.type || ""))]);
@@ -525,16 +744,17 @@ export function pipelineWrite(d) {
 async function stewardTab(n) {
   const sel = [...new Set([n.id, ...state.pinned])].slice(0, 12);
   bodyEl.innerHTML = '<div class="atl-pane">' +
-    '<p class="small">context: ' + sel.map((i) => nodeLink(i)).join(" ") + " " + tip("Pin nodes (p) to add them. Agent Ovid reads only their metadata and links (no row values, no secrets) through the atlas_subgraph tool. Anything it proposes to change appears highlighted on the canvas and in the assistant panel; nothing runs until you click Run there.") + "</p>" +
+    '<p class="small">context: ' + sel.map((i) => nodeLink(i)).join(" ") + " " + tip("Pin nodes (p) to add them. Agent Ovid reads only their metadata and links (no row values, no secrets) through its navigator tool. Anything it proposes to change appears highlighted on the canvas and in the assistant panel; nothing runs until you click Run there.") + "</p>" +
     '<textarea class="wide mono" rows="3" data-steward-q placeholder="e.g. why does this run take longer than last week? / move this pipeline to DuckDB / what would break if I change this location?"></textarea>' +
     '<p class="atl-actions"><button type="button" class="button primary small" data-steward-ask>ask Agent Ovid</button></p></div>';
 }
 
 function askSteward(q) {
+  // The selection travels as page context (window.Ovid2Atlas.context(),
+  // read by llm_panel.js); pinned nodes ride along as a short hint.
   const n = state.byId.get(current.id);
   const sel = [...new Set([n.id, ...state.pinned])].slice(0, 12);
-  const prompt = "[Atlas selection: " + sel.join(", ") + " in workspace " + (state.graph.workspace || "default") +
-    ". Call the atlas_subgraph tool with ids=\"" + sel.join(",") + "\" to read it.]\n" + q;
+  const prompt = sel.length > 1 ? "[About: " + sel.join(", ") + "]\n" + q : q;
   const input = document.getElementById("llm-input");
   const form = document.getElementById("llm-form");
   if (!input || !form || !window.Ovid2Llm) return;
@@ -545,9 +765,25 @@ function askSteward(q) {
 
 /* ------------------------------------------------------------- actions */
 
-const TABS = { overview, run: runTab, lanes: lanesTab, data: dataTab, edit: editTab, steward: stewardTab };
+const TABS = { overview, run: runTab, algorithm: algorithmTab, io: ioTab, lanes: lanesTab, data: dataTab, edit: editTab, steward: stewardTab };
 
 async function onBodyClick(e) {
+  const pf = e.target.closest("[data-panel-fold]");
+  if (pf) {
+    const key = pf.dataset.panelFold;
+    const folded = toggleCollapsed("panel", key);
+    const sec = pf.closest("[data-fold-section]");
+    if (sec) sec.classList.toggle("is-folded", folded);
+    pf.setAttribute("aria-expanded", String(!folded));
+    if (key === "events" && current.tab === "run") { runKey = ""; const n = state.byId.get(current.id); if (n) refreshRun(n); }
+    return;
+  }
+  const rp2 = e.target.closest("[data-run-pick]");
+  if (rp2) { pickRun(rp2.dataset.runPick); return; }
+  const rs = e.target.closest("[data-run-step]");
+  if (rs) { stepRun(Number(rs.dataset.runStep)); return; }
+  const as = e.target.closest("[data-algo-save]");
+  if (as) { saveAlgorithm(); return; }
   const g = e.target.closest("[data-goto]");
   if (g) { emit("goto", g.dataset.goto); return; }
   const tg = e.target.closest("[data-tab-go]");
@@ -561,7 +797,7 @@ async function onBodyClick(e) {
   const smp = e.target.closest("[data-ds-sample]");
   if (smp) { current.extra = Object.assign({}, current.extra, { sample: true }); render(); return; }
   const rt = e.target.closest("[data-run-table]");
-  if (rt) { current.extra.table = rt.dataset.runTable; updateRun(state.byId.get(current.id)); return; }
+  if (rt) { current.extra.table = rt.dataset.runTable; refreshRun(state.byId.get(current.id)); return; }
   const rp = e.target.closest("[data-replay]");
   if (rp) { let j = null; try { j = JSON.parse(rp.dataset.replayJob); } catch (_e) { /* ignore */ } emit("replay", { configId: current.id, job: j }); return; }
   const ask = e.target.closest("[data-steward-ask]");
@@ -569,6 +805,55 @@ async function onBodyClick(e) {
   const d = e.target.closest("[data-do]");
   if (d) emit("action", { id: current.id, act: d.dataset.do });
 }
+
+/* Pick a run from the history (``null`` = follow the latest again). */
+function pickRun(id) {
+  const n = state.byId.get(current.id);
+  if (!n) return;
+  const runs = runsOf(n);
+  if (runs.length && (runs[0].instance_id || runs[0].job_id) === id) state.runSel.delete(n.id);
+  else state.runSel.set(n.id, id);
+  current.extra.table = "";
+  refreshRun(n);
+}
+
+/* ‹ older / › newer. */
+function stepRun(delta) {
+  const n = state.byId.get(current.id);
+  if (!n) return;
+  const runs = runsOf(n);
+  const r = chosenRun(n);
+  const i = r ? runs.indexOf(r) : 0;
+  const next = runs[Math.max(0, Math.min(runs.length - 1, i + delta))];
+  if (next) pickRun(next.instance_id || next.job_id);
+}
+
+/* Switch the package a config runs (checked by the rebind dry run first). */
+async function saveAlgorithm() {
+  const n = state.byId.get(current.id);
+  const sel = $('select[name="pipeline"]', bodyEl);
+  const status = $("[data-algo-status]", bodyEl);
+  if (!n || !sel) return;
+  const say = (t, cls) => { status.textContent = t; status.className = "pb-status small" + (cls ? " " + cls : ""); };
+  if (sel.value === n.meta.pipeline) { say("unchanged"); return; }
+  const c = await api("POST", "/atlas/rebind:check", { config: n.name, role: "package", target: sel.value }).catch((err) => ({ ok: false, reason: err.message }));
+  if (!c.ok) { say(c.reason, "is-err"); return; }
+  try {
+    const d = await api("GET", "/pipelines/" + enc(n.name));
+    await api("PUT", "/pipelines/" + enc(n.name), Object.assign(pipelineWrite(d), c.patch));
+    say("saved", "is-ok");
+    emit("refresh-graph");
+  } catch (err) { say(err.message, "is-err"); }
+}
+
+/* Keyboard: ← / → step through the history while the run tab has focus. */
+document.addEventListener("keydown", (e) => {
+  if (current.tab !== "run" || !bodyEl || !bodyEl.contains(document.activeElement)) return;
+  if (e.target.closest("input, textarea, select")) return;
+  if (e.key === "ArrowLeft") { e.preventDefault(); stepRun(1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); stepRun(-1); }
+  else if ((e.key === "Enter" || e.key === " ") && e.target.closest("[data-run-pick]")) { e.preventDefault(); pickRun(e.target.closest("[data-run-pick]").dataset.runPick); }
+});
 
 export function rerender() { render(); }
 

@@ -45,6 +45,8 @@ def _format_record(record: Mapping[str, Any]) -> str:
         suffix = f"fix {record.get('fix', '?')} FAILED: {record.get('error', '')}"
     elif kind == "table.failed":
         suffix = f"FAILED: {record.get('error', '')}"
+    elif kind == "table.skipped":
+        suffix = f"SKIPPED: {record.get('reason', '')}"
     elif kind == "check.completed":
         status = record.get("check_status", "")
         exceptions = record.get("exception_count", 0)

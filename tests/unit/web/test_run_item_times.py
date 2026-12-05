@@ -363,3 +363,58 @@ def test_worker_finalize_closes_run_for_terminal_job(isolated_xdg: Path) -> None
     _write_log(_WAITING_EVENTS)
     worker._save_run_item_times(_IID, job_status="failed", ended_at="2026-11-24T12:01:00+00:00")
     assert {r.status for r in run_items_svc.get_items(_IID)} == {"failed"}
+
+
+# --- Per-table publishing: wait reasons and skipped tables (2026-12-01) ----
+
+
+def test_waiting_reason_is_kept_until_the_table_resumes() -> None:
+    from ovid2.web.services.run_items_svc import fold_events
+
+    events: list[dict[str, object]] = [
+        {"kind": "table.started", "table": "provider", "ts": "2026-12-01T12:00:00+00:00"},
+        _stage("provider", "map", "waiting", "2026-12-01T12:00:05+00:00"),
+        {
+            "kind": "stage.progress",
+            "table": "provider",
+            "stage": "fix",
+            "ts": "2026-12-01T12:00:05+00:00",
+            "extra": {"state": "waiting", "reason": "mapping of obs_gen"},
+        },
+    ]
+    (rec,) = fold_events(events)
+    assert rec.status == "waiting" and rec.error == "waiting for mapping of obs_gen"
+    assert rec.elapsed_ms == 5000
+    events.append(_stage("provider", "fix", "active", "2026-12-01T13:00:00+00:00"))
+    events.append(
+        {"kind": "table.completed", "table": "provider", "ts": "2026-12-01T13:00:10+00:00"}
+    )
+    (rec,) = fold_events(events)
+    assert rec.status == "completed" and rec.error is None and rec.elapsed_ms == 15000
+
+
+def test_skipped_table_is_terminal_without_a_duration() -> None:
+    from ovid2.web.services.run_items_svc import close_open_items, fold_events
+
+    events: list[dict[str, object]] = [
+        {"kind": "table.started", "table": "pcornet_trial", "ts": "2026-12-01T12:00:00+00:00"},
+        {
+            "kind": "table.skipped",
+            "table": "pcornet_trial",
+            "ts": "2026-12-01T12:00:01+00:00",
+            "reason": "no input file matches *PREVENTABLE* in the batch folder",
+        },
+    ]
+    (rec,) = close_open_items(fold_events(events), ended_at=None, job_status="done")
+    assert rec.status == "skipped"
+    assert rec.error is not None and "PREVENTABLE" in rec.error
+    assert rec.elapsed_ms == 1000  # it did run its format step
+
+
+def test_panel_knows_skipped_and_wait_reasons() -> None:
+    root = Path(__file__).resolve().parents[3] / "src" / "ovid2" / "web" / "static" / "display"
+    shared = (root / "run" / "panel.js").read_text(encoding="utf-8")
+    assert 'kind === "table.skipped"' in shared
+    assert "waitReason" in shared and '"skipped"' in shared
+    tables = (root / "tables" / "panel.js").read_text(encoding="utf-8")
+    assert 'progress: "table-progress"' in tables
