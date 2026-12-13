@@ -55,7 +55,7 @@ def test_pipeline_hub_renders(web_client: object, pipeline_pkg: str) -> None:
     r = web_client.get(f"/pipeline-packages/{pipeline_pkg}")  # type: ignore[attr-defined]
     assert r.status_code == 200
     assert pipeline_pkg in r.text
-    assert "Pipeline:" in r.text
+    assert "Package:" in r.text
 
 
 @pytest.mark.unit

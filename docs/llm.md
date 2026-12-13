@@ -4,7 +4,7 @@ Ovid2 can use two kinds of large language model.
 
 | Role | Purpose | Providers |
 | --- | --- | --- |
-| **System 1** | Fast decision model. It is asked first and returns `{decision, confidence, action, rationale}`. | `jev` (JEV or a similar decision model; stub provider until its wire protocol lands) or `openai_compatible` |
+| **System 1** | The **operation router**. It is asked first and returns one strict JSON route: open an operation in draft mode, a multi-step plan, a question, a short answer, hand over to the general model, or refuse. | `openai_compatible` (e.g. Nemotron — the same connection may also be the general model) or `jev` (stub provider until its wire protocol lands) |
 | **General** | Answers open questions that System 1 does not own. | `openai_compatible` — any OpenAI-compatible `/v1/chat/completions` endpoint |
 
 Both slots are optional and independent: configure only a general model,
@@ -14,19 +14,31 @@ default — you bring your own.
 ## Routing
 
 ```
-user turn → System 1 configured? ─no──────────────────────────┐
-               │yes                                           │
-               ▼                                              │
-          decide() ── error / not implemented ─► notice ──────┤
-               │                                              │
-     in_scope and confidence ≥ threshold?                     │
-         yes → show decision card + answer (done)             │
-         no  → decision card "deferred" ──────────────────────┤
-                                                              ▼
-                        fallback_to_general?  → stream the general LLM
+user turn → pre-check phrase hit? ─yes─► refusal (no model call)
+               │no
+               ▼
+          System 1 configured? ─no──────────────────────────────┐
+               │yes                                             │
+               ▼                                                │
+          route() ── error / not implemented ─► decide() shim ──┤
+               │                                                │
+     route ≠ escalate and confidence ≥ threshold?               │
+         yes → operation → draft_form (page opens pre-filled)   │
+               plan      → plan (step 1 opens; next on verify)  │
+               ask / answer / refuse                            │
+         no  → hand over, with the intent as context ───────────┤
+                                                                ▼
+                        fallback_to_general?  → general LLM (+ tools)
 ```
 
-System 1 `action`s are **displayed, never executed**. With **assistant
+The operations System 1 may open, their slots and the refusal codes are
+the closed catalogue `src/ovid2/resources/agent_tools/operations.yaml`.
+The web tier re-validates every draft and plan against it and the user's
+own role before anything opens, and nothing is saved until the human
+submits the page. See the adr-assistant-operation-router design note
+and the manual page *Draft mode, plans and the guardrail*.
+
+System 1 **never executes anything**: it only opens drafts the human confirms. With **assistant
 tools** off (the default) the general LLM is chat-only; see
 [Assistant tools](#assistant-tools) to let it query and act on Ovid2.
 
@@ -179,7 +191,9 @@ model ─ tool call ─┬─ GET tool  → executor calls /api/v1/... with a pe
   never reads them. Each probe and each chat turn runs in a short-lived
   `python -m ovid2.llm` executor subprocess with an allow-listed
   environment.
-- The conversation is held in the browser (`sessionStorage`). The server
+- Conversations are saved server-side per user (`web_llm_sessions` /
+  `web_llm_messages`, owner- and workspace-scoped); assistant drafts and
+  plans likewise (`web_assistant_drafts` / `web_assistant_plans`). The server
   writes **metadata-only** audit rows (`llm.chat`): actor, route,
   connection, model, token counts, latency and outcome. **No prompt or
   answer text is stored.** Do not paste PHI into the assistant. With

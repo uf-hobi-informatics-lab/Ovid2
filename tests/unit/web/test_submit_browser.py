@@ -69,7 +69,7 @@ def test_submit_page_plan_url_points_at_real_endpoint(web_client) -> None:  # ty
 
 
 @pytest.mark.unit
-def test_submit_page_storage_trees(web_client, isolated_xdg: Path, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_submit_page_location_pickers(web_client, isolated_xdg: Path, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     root = tmp_path / "disc_data"
     root.mkdir()
     _write_disc_connection(isolated_xdg, "local_disc", str(root))
@@ -78,13 +78,13 @@ def test_submit_page_storage_trees(web_client, isolated_xdg: Path, tmp_path: Pat
     body = r.text
     assert "/static/submit_builder.js" in body
     assert "/static/submit_plan.js" in body
-    assert 'data-tree-role="input"' in body
-    assert 'data-tree-role="output"' in body
-    # The account is a tree node carrying its type for the logo.
-    assert re.search(r'data-kind="account" data-conn="local_disc"\s+data-type="disc"', body), (
-        "storage account tree node missing"
-    )
-    assert 'data-logo="disc"' in body
+    assert 'data-location-picker="input"' in body
+    assert 'data-location-picker="output"' in body
+    # The shared location picker loads accounts from the API (rule U5).
+    assert "/static/location_picker.js" in body
+    opts = web_client.get("/api/v1/addresses:options").json()
+    acct = next(a for a in opts["accounts"] if a["name"] == "local_disc")
+    assert acct["meta"]["type"] == "disc" and acct["meta"]["pick"] == "folder"
     # Every hidden field of the POST contract exists once per side.
     for role in ("input", "output"):
         for suffix in ("mode", "address", "connection", "location"):
@@ -186,8 +186,7 @@ def test_submit_page_uses_pl_visual_language(web_client) -> None:  # type: ignor
 @pytest.mark.parametrize(
     "asset, needles",
     [
-        ("browse.js", ["data-storage-picker", "/api/v1/storage/", "data-pick"]),
-        ("storage_tree.js", ["/api/v1/storage/", "ovid2:slot-change", "_connection"]),
+        ("location_picker.js", ["/addresses:options", "ovid2:slot-change", "connectionField"]),
         ("submit_plan.js", ["/api/v1/pipeline-packages/", "tables-field", "transformations-field"]),
         ("submit_builder.js", ["ovid2:kind-change", "builder-submit"]),
         ("job_graph.js", ["is-done", "ovid2:graph-focus"]),

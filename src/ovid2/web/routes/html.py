@@ -7,6 +7,7 @@ can swap only what changed.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC
 from typing import Any
 
@@ -39,6 +40,7 @@ from ovid2.web.models import (
 )
 from ovid2.web.services import (
     addresses_svc,
+    assistant_drafts_svc,
     cdms_svc,
     connections_svc,
     dataspace_svc,
@@ -63,6 +65,8 @@ from ovid2.web.services import (
 )
 from ovid2.web.settings import DASHBOARD_POLL_MS, RUN_EVENTS_POLL_MS
 from ovid2.web.templating import templates
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -142,15 +146,21 @@ def health_page(request: Request) -> HTMLResponse:
 
 
 @router.get("/addresses", response_class=HTMLResponse, include_in_schema=False)
-def addresses_page(request: Request) -> RedirectResponse:
-    """Legacy URL — addresses are folded into storage accounts.
+def addresses_page(request: Request) -> HTMLResponse:
+    """Storage hub, *Locations* tab: every saved input / output location.
 
-    Per-run location (bucket / path / schema) is chosen on the pipeline
-    at submit time rather than as a standalone resource. Existing
-    address configs still load; this list view now redirects to the
-    storage-account index.
+    A location (address) is a storage account plus the exact place a run
+    reads from or writes to. Most are created by the shared location
+    picker; this tab lists, tests and edits them (rule U5).
     """
-    return RedirectResponse(url="/storage", status_code=307)
+    from ovid2.web.services import atlas_svc
+
+    where = {row["name"]: row["batch"] for row in atlas_svc.pick_options()["saved"]}
+    return templates.TemplateResponse(
+        request,
+        "addresses.html",
+        {"addresses": addresses_svc.list_addresses(), "where": where},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -188,6 +198,22 @@ _ADDRESS_KNOWN_KEYS: dict[str, tuple[str, ...]] = {
         "private_key_passphrase",
     ),
 }
+
+
+def _keep_draft(url: str, form: Any) -> str:
+    """Carry an assistant draft id across an error redirect.
+
+    The draft page re-fills its form from the draft, so a validation
+    error does not lose what the assistant pre-filled.
+    """
+    try:
+        draft_id = str((form or {}).get(assistant_drafts_svc.FORM_FIELD) or "")
+    except AttributeError:
+        return url
+    if not draft_id.isalnum() or len(draft_id) > 64:
+        return url
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}{assistant_drafts_svc.FORM_FIELD}={draft_id}"
 
 
 def _get_location_spec(conn_type: str) -> list[dict[str, object]]:
@@ -355,9 +381,10 @@ async def address_create_post(request: Request) -> RedirectResponse:
         addresses_svc.write_address(name, payload, actor="web", create_only=True)
     except (addresses_svc.AddressError, ValueError) as exc:
         return RedirectResponse(
-            url=(f"/addresses/new/step2?connection={connection_name}&error={exc}"),
+            url=_keep_draft(f"/addresses/new/step2?connection={connection_name}&error={exc}", form),
             status_code=303,
         )
+    assistant_drafts_svc.complete_from_form(request, form, {"name": name})
     return RedirectResponse(url=f"/addresses/{name}", status_code=303)
 
 
@@ -496,7 +523,7 @@ def secrets_index(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
         "secrets.html",
-        {"secrets": secrets_svc.list_secrets()},
+        {"secrets": secrets_svc.list_secrets(), "used_by": secrets_svc.used_by()},
     )
 
 
@@ -1257,9 +1284,21 @@ def runs_list_status_partial(
 
 @router.get("/pipeline-packages", response_class=HTMLResponse, include_in_schema=False)
 def pipeline_packages_page(request: Request) -> HTMLResponse:
-    """List every ``ovid2_pipelines.*`` package (pipeline metadata roster)."""
+    """List every ``ovid2_pipelines.*`` package as cards (rule U4).
+
+    Each card also names the pipelines (run configs) that use the package,
+    so an operator sees at a glance which packages are live.
+    """
+    used_by: dict[str, list[str]] = {}
+    try:
+        for cfg in pipelines_svc.list_pipelines():
+            used_by.setdefault(cfg.pipeline, []).append(cfg.name)
+    except (OSError, ValueError) as exc:  # a broken config must not hide the roster
+        logger.warning("pipeline_packages: could not list pipeline configs: %s", exc)
     return templates.TemplateResponse(
-        request, "pipeline_packages.html", {"pipelines": pipelines_meta_svc.list_pipelines()}
+        request,
+        "pipeline_packages.html",
+        {"pipelines": pipelines_meta_svc.list_pipelines(), "used_by": used_by},
     )
 
 
@@ -2252,7 +2291,10 @@ async def submit_form_post(
     raw_fields = await _form_fields(request)
 
     def _error(message: str) -> RedirectResponse:
-        return RedirectResponse(url=f"/submit?error={_urlquote(str(message))}", status_code=303)
+        return RedirectResponse(
+            url=_keep_draft(f"/submit?error={_urlquote(str(message))}", dict(raw_fields)),
+            status_code=303,
+        )
 
     try:
         kind_clean = normalize_kind(kind)
@@ -2408,6 +2450,9 @@ async def submit_form_post(
                 "Target tree instead."
             )
         response = jobs_svc.submit(payload, actor="web")
+        assistant_drafts_svc.complete_from_form(
+            request, dict(raw_fields), {"job_id": response.job_id}
+        )
     except addresses_svc.AddressError as exc:
         return _error(str(exc))
     except jobs_svc.OverwriteRequired as exc:
@@ -2776,8 +2821,10 @@ async def connection_create_post(request: Request) -> RedirectResponse:
         connections_svc.write_connection(name, payload, actor="web", create_only=True)
     except (connections_svc.ConnectionError, ValueError) as exc:
         return RedirectResponse(
-            url=f"/connections/new?type={type_name}&error={exc}", status_code=303
+            url=_keep_draft(f"/connections/new?type={type_name}&error={exc}", form),
+            status_code=303,
         )
+    assistant_drafts_svc.complete_from_form(request, form, {"name": name})
     return RedirectResponse(url=f"/connections/{name}", status_code=303)
 
 
@@ -2916,9 +2963,9 @@ def _resolve_field_choices(spec: dict[str, Any]) -> dict[str, Any]:
     return spec
 
 
-@router.get("/warehouses", response_class=HTMLResponse, include_in_schema=False)
-def warehouses_page(request: Request) -> HTMLResponse:
-    """List every warehouse (backed by engine configs)."""
+@router.get("/engines", response_class=HTMLResponse, include_in_schema=False)
+def engines_page(request: Request) -> HTMLResponse:
+    """List every compute engine (Spark, Databricks, Snowpark, DuckDB…)."""
     return templates.TemplateResponse(
         request,
         "warehouses.html",
@@ -2926,10 +2973,10 @@ def warehouses_page(request: Request) -> HTMLResponse:
     )
 
 
-@router.get("/engines", response_class=HTMLResponse, include_in_schema=False)
-def engines_page(request: Request) -> RedirectResponse:
-    """Legacy URL — warehouses are the current concept."""
-    return RedirectResponse(url="/warehouses", status_code=307)
+@router.get("/warehouses", response_class=HTMLResponse, include_in_schema=False)
+def warehouses_page(request: Request) -> RedirectResponse:
+    """Legacy URL — the compute page is called Engines now."""
+    return RedirectResponse(url="/engines", status_code=307)
 
 
 @router.get("/engines/new", response_class=HTMLResponse, include_in_schema=False)
@@ -2977,7 +3024,10 @@ async def engine_create_post(request: Request) -> RedirectResponse:
         payload = EngineWrite(type=type_name, args=args, secrets=secrets)
         engines_svc.write_engine(name, payload, actor="web", create_only=True)
     except (engines_svc.EngineError, ValueError) as exc:
-        return RedirectResponse(url=f"/engines/new?type={type_name}&error={exc}", status_code=303)
+        return RedirectResponse(
+            url=_keep_draft(f"/engines/new?type={type_name}&error={exc}", form), status_code=303
+        )
+    assistant_drafts_svc.complete_from_form(request, form, {"name": name})
     return RedirectResponse(url=f"/engines/{name}", status_code=303)
 
 
@@ -3654,6 +3704,7 @@ async def pipeline_config_create_post(
             pipeline=pipeline_name,
         )
         pipelines_svc.write_pipeline(name, payload, actor="web", create_only=True)
+        assistant_drafts_svc.complete_from_form(request, form, {"name": name})
     except (
         pipelines_svc.PipelineError,
         templates_svc.ScaffoldError,
@@ -4018,6 +4069,35 @@ def settings_page(
     )
 
 
+@router.get(
+    "/settings/profiles",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    dependencies=[Depends(require_capability(Capability.ADMIN_ALL))],
+)
+def settings_profiles_page(request: Request) -> HTMLResponse:
+    """Render the settings-profiles page (form and YAML editors, preview, apply).
+
+    The page works through ``/api/v1/settings/profiles``; this route only
+    supplies the closed value lists its selects need (UI rule U2). Secrets
+    appear as file *names* only.
+    """
+    from ovid2.packs import discovery as packs_discovery
+    from ovid2.web.services import llms_svc
+
+    engine_types = [t.type for t in engines_svc.list_engine_types()]
+    choices = {
+        "connection_types": [t.type for t in connections_svc.list_connection_types()],
+        "engine_types": engine_types,
+        "engines": sorted({e.name for e in engines_svc.list_engines()} | set(engine_types)),
+        "llm_providers": [p.provider for p in llms_svc.list_providers()],
+        "secrets": [s.name for s in secrets_svc.list_secrets()],
+        "packs": sorted(p.id for p in packs_discovery.all_packs()),
+        "timezones": _timezones(),
+    }
+    return templates.TemplateResponse(request, "settings_profiles.html", {"choices": choices})
+
+
 def _timezones() -> list[str]:
     """Return every IANA timezone name, ``UTC`` first (settings ``<select>``)."""
     from zoneinfo import available_timezones
@@ -4078,6 +4158,7 @@ async def settings_post(request: Request, _csrf: None = Depends(require_csrf)) -
             ),
         )
         settings_svc.save_settings(payload, actor="web")
+        assistant_drafts_svc.complete_from_form(request, form, {})
     except (settings_svc.SettingsError, ValueError) as exc:
         return RedirectResponse(url=f"/settings?error={exc}", status_code=303)
     return RedirectResponse(url="/settings?flash=Saved", status_code=303)

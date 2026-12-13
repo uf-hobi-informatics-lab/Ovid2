@@ -4,7 +4,7 @@ summary: The whole workspace as a board, one line per workflow and per pipeline,
 audience: [user, developer, researcher]
 ---
 
-**Operate → Navigator** (`/navigator`) draws the whole setup of your
+**Build → Navigator** (`/navigator`) draws the whole setup of your
 workspace as one board. Everyone in the workspace sees the same board.
 Nothing on it reads data until you ask for sample rows. The navigator is
 always dark, whatever theme the rest of the panel uses.
@@ -32,8 +32,8 @@ Every saved pipeline is one **line**, read left to right:
 | Part | Shows |
 | --- | --- |
 | **trigger** (left end) | how the pipeline starts: *manual*, *cron …*, *every 15m* or *watch*, with the next fire time. Struck through when the pipeline is disabled. Click it to change the trigger |
-| **input** / **output** | the exact locations it reads and writes, as *account:path* with a storage icon. *per run* (dashed) when the location is chosen at run time; dimmed when it no longer exists |
-| **the rectangle** | on the left: a status **dot** (hollow = never ran), the name, and under it the **algorithm** — the run kind (its shape and colour: the shape is the kind, the colour is the engine type) and the package — and the **engine**. On the right: the **clock** with **‖ pause** / **■ stop** (or **▶ run**), and the **table count** on its own line under them |
+| **input** / **output** | the exact locations it reads and writes: a raised chip with a storage icon, marked **IN** (teal) or **OUT** (amber), the *account:* on the first line and the path on the second. *per run* (flat, dashed) when the location is chosen at run time; dimmed when it no longer exists |
+| **the rectangle** | a raised blue box, so a pipeline stands out from the grey workflow parts. On the left: a status **dot** (hollow = never ran), the name, and under it the **algorithm** — the run kind (its shape and colour: the shape is the kind, the colour is the engine type) and the package — and the **engine**. On the right: the **clock** with **‖ pause** / **■ stop** (or **▶ run**), and the **table count** on its own line under them |
 
 The **clock** ticks while a job runs (it freezes while paused). When
 nothing runs it shows how long the **latest run** took, so every line
@@ -56,22 +56,31 @@ active. A paused or queued run, or a finished one, stops them.
 ### Workflows and pipelines
 
 The board is a list of **lines** in groups, stacked top to bottom with a
-wide gap between groups. A thin rule separates each workflow from the next,
-so a workflow that takes several rows is easy to tell from its neighbours:
+wide gap between groups. Each **workflow is drawn as a raised key**: a lit
+top edge, a shadow underneath and a blue rail down its left side, the same
+for every workflow. Hovering or selecting a workflow presses its key in; a
+running one turns its rail and rim orange. Every line starts at its
+**trigger**, a lavender-rimmed block on two lines — *START* and the next fire
+time, then the trigger itself — joined to the first step by a lavender arrow (the
+other wires are grey arrows), so it is never mistaken for a step. A workflow that
+starts with several steps side by side gets one lavender arrow to each of them,
+and parallel steps sit well apart. So a workflow that takes several
+rows is easy to tell from its neighbours:
 
 | Group | Shows |
 | --- | --- |
-| ⛓ **Workflows** | one line per workflow: a head panel (name, status, ▶ run workflow, and *3 steps · cron · last ✓ done*), then the workflow's **trigger** and its steps. A straight chain sits on one line, each step a compact rectangle. Where a step writes what the next reads, the two meet at one location printed once; steps that pass no data are separated by a dotted *after* gap. A workflow that branches is laid out the way it links its steps (*data* solid, *after* dashed, failure ✗ red, *always* ∀, *otherwise* "else", an **any** badge on a step that joins with *any*) |
+| ⛓ **Workflows** | one line per workflow: a head panel (name, status, ▶ run workflow, and *3 steps · cron · last ✓ done*), then the workflow's **trigger** and its steps. A straight chain sits on one line, each step a two-line rectangle. Where a step writes what the next reads, the two meet at one location printed once; steps that pass no data are separated by a dotted *after* gap. A workflow that branches is laid out the way it links its steps (*data* solid, *after* dashed, failure ✗ red, *always* ∀, *otherwise* "else", an **any** badge on a step that joins with *any*) |
 | ● **Pipelines** | one line per saved pipeline that no workflow uses |
 | ◫ **Storage accounts** | the storage accounts, the way into the Data Space |
 | ∅ **Not used** | packages and engines no pipeline uses |
 
 The lines always **fit the page**. They share the canvas height and are
-re-fitted when you resize the window, the panel or the side panel. Tall
-lines show more: a compact line is one row, a normal line has the two rows
-of the rectangle, and a tall line adds the running table and its stage
-chain. With many lines they shrink to one row each, and only then does the
-list scroll, inside the canvas.
+re-fitted when you resize the window, the panel or the side panel. A
+pipeline rectangle always has two rows (name, then run kind · package ·
+engine on the left; clock and table count on the right); a tall line adds
+the running table and its stage chain. With many lines each keeps its two
+rows and the list scrolls, inside the canvas. Only a line you fold is drawn
+as a single row.
 
 Nothing on a line is cut short. Every part — a workflow or step name, a
 package, an engine, a location — is as wide as its whole text. A workflow

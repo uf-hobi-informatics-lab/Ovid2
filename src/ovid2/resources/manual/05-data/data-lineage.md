@@ -33,7 +33,7 @@ the specs only; it never runs the pipeline or reads data. Agents get the
 same answer from the read-only `inspect_pipeline_lineage` tool.
 
 You can also open a formatter or mapper under **Pipelines → Packages →
-<package>** to read its spec, and **Configure → CDMs** for the model.
+<package>** to read its spec, and **Admin → CDMs** for the model.
 
 ## Raw values are preserved
 

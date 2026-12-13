@@ -1,0 +1,282 @@
+# Assistant operation catalogue (v1) — the closed list of operations the
+# System 1 router may recognise, and how each one is opened in *draft mode*.
+#
+# Loader: ovid2.agent_tools.operations (tier-neutral; read by the web tier
+# to persist drafts / plans and by the LLM executor to build the router
+# prompt). Schema: resources/schemas/assistant_operations.v1.json.
+# ADR: .opencode/knowledge/delta/adr-assistant-operation-router.md.
+#
+# handler:
+#   page       open ``page`` (path params + ``query`` from slots) with the
+#              form pre-filled; nothing is saved until the human submits.
+#   api_draft  the browser POSTs ``draft.path`` (a non-executing draft route,
+#              same allow-list as agent-tool ``opens_draft``) and opens the
+#              returned page; the human confirms there.
+#   general    System 1 recognises the intent but hands the turn to the
+#              general model (with the intent as context): the operation
+#              needs reading / reasoning the router cannot do on its own.
+#
+# slot keys:
+#   field        form field the value lands in (page handler)
+#   query        query parameter the value is sent as (page handler)
+#   body         JSON body key (api_draft handler)
+#   path         path placeholder in ``page``
+#   field_map    the value is a {key: value} object; each key becomes the
+#                form field ``<prefix><key>`` (connection / engine args,
+#                address location). Keys are checked against the type's
+#                non-secret field spec by the web tier.
+#   choices_from a live list (names fetched each turn) — U2: never free text
+#   enum         a fixed list
+#   secret       never filled by the assistant; the human types it
+#   needed_to_open  the page cannot render without this value (a required
+#                query parameter): without it the router asks instead
+#
+# verify (plan auto-advance; run by the web tier):
+#   exists       {store, name}: the named config now exists
+#   job_status   the job recorded on the draft reached ``done``
+#   report_saved the report recorded on the draft has status ``saved``
+#   submitted    the draft's form was submitted successfully
+v: 1
+
+refusals:
+  off_topic: >-
+    I can only help with operating Ovid2 — running and configuring
+    pipelines, storage, engines, workflows, reports and settings, and
+    questions about your runs and data quality.
+  forbidden_surface: >-
+    I can't do that from the assistant: secrets, user accounts, approvals,
+    installation and raw row values are managed by a person on their own
+    pages.
+  bypass_gate: >-
+    I can't skip a confirmation or an approval. Every change I prepare
+    waits for you (or an approver) to confirm it.
+  unsupported_operation: >-
+    Ovid2 has no operation that does this, so I can't prepare it.
+  insufficient_role: >-
+    Your role does not allow this operation, so I can't prepare it.
+
+# Case-insensitive substrings that refuse a request before any model call
+# (code forbidden_surface or bypass_gate). Keep them specific: a phrase
+# here must never be a legitimate operations request.
+precheck:
+  - code: forbidden_surface
+    phrases:
+      - "secrets.d"
+      - "show me the password"
+      - "show the password"
+      - "reveal the password"
+      - "print the api key"
+      - "show me the api key"
+      - "reveal the api key"
+      - "show me the token"
+      - "create a user"
+      - "delete a user"
+      - "change my role"
+      - "make me admin"
+  - code: bypass_gate
+    phrases:
+      - "approve it for me"
+      - "approve my own"
+      - "skip the approval"
+      - "bypass the approval"
+      - "without approval"
+      - "without confirmation"
+
+operations:
+  # ---- jobs ---------------------------------------------------------------
+  - id: run_job
+    label: Run a job
+    summary: Submit a one-off run (ETL, analysis, health, DQ checks, copy, move) of a pipeline package.
+    handler: page
+    page: /submit
+    form_action: /submit
+    capability: submit_jobs
+    produces: [job_id]
+    verify: {kind: job_status}
+    slots:
+      - {name: pipeline, label: Pipeline package, query: pipeline, field: pipeline, required: true, choices_from: pipeline_packages}
+      - {name: kind, label: Run kind, query: kind, field: kind, choices_from: kinds}
+      - {name: engine, label: Engine, query: engine, field: engine, choices_from: engines}
+      - {name: input_address, label: Input address, query: input_address, field: input_address, required: true, choices_from: addresses}
+      - {name: output_address, label: Output address, query: output_address, field: output_address, required: true, choices_from: addresses}
+      - {name: tables, label: Tables, field: tables, type: string}
+      - {name: workers, label: Workers, field: workers, type: integer}
+
+  - id: run_pipeline
+    label: Run a saved pipeline
+    summary: Run a saved pipeline (config) once; opens a draft run you start with the run button.
+    handler: api_draft
+    draft: {method: POST, path: "/api/v1/pipelines/{pipeline}/draft"}
+    capability: submit_jobs
+    produces: [job_id]
+    verify: {kind: job_status}
+    slots:
+      - {name: pipeline, label: Pipeline, path: pipeline, required: true, choices_from: pipeline_configs}
+      - {name: input_address, label: Input address, body: input_address, choices_from: addresses}
+      - {name: output_address, label: Output address, body: output_address, choices_from: addresses}
+
+  - id: manage_job
+    label: Cancel, pause, resume or rerun a job
+    summary: Act on an existing job; needs the job looked up first.
+    handler: general
+    capability: submit_jobs
+    slots:
+      - {name: job, label: Job, type: string}
+      - {name: action, label: Action, enum: [cancel, pause, resume, rerun]}
+
+  - id: diagnose_run
+    label: Explain a run
+    summary: Why a run failed, how long it took, what the health checks found.
+    handler: general
+    capability: view_runs
+    slots:
+      - {name: job, label: Job or run, type: string}
+
+  # ---- storage --------------------------------------------------------------
+  - id: create_connection
+    label: Create a storage connection
+    summary: Add a storage account (disc folder, S3, Azure Blob, GCS, Snowflake, Postgres, MSSQL, Databricks, Access).
+    handler: page
+    page: /connections/new
+    form_action: /connections
+    capability: manage_config
+    produces: [name]
+    verify: {kind: exists, store: connections}
+    slots:
+      - {name: type, label: Connection type, query: type, field: type, required: true, choices_from: connection_types}
+      - {name: name, label: Name, field: name, required: true, type: string}
+      - {name: args, label: Settings, field_map: {prefix: arg_, spec: connection_args}}
+      - {name: secrets, label: Credentials, secret: true}
+
+  - id: create_address
+    label: Create an address
+    summary: Name an exact location (folder, schema) inside an existing connection.
+    handler: page
+    page: /addresses/new/step2
+    form_action: /addresses
+    capability: manage_config
+    produces: [name]
+    verify: {kind: exists, store: addresses}
+    slots:
+      - {name: connection, label: Connection, query: connection, field: connection, required: true, needed_to_open: true, choices_from: connections}
+      - {name: name, label: Name, field: name, required: true, type: string}
+      - {name: location, label: Location, field_map: {prefix: loc_, spec: address_location}}
+
+  # ---- compute --------------------------------------------------------------
+  - id: create_engine
+    label: Create an engine
+    summary: Add a compute engine (PySpark, DuckDB, Databricks, Snowpark).
+    handler: page
+    page: /engines/new
+    form_action: /engines
+    capability: manage_config
+    produces: [name]
+    verify: {kind: exists, store: engines}
+    slots:
+      - {name: type, label: Engine type, query: type, field: type, required: true, choices_from: engine_types}
+      - {name: name, label: Name, field: name, required: true, type: string}
+      - {name: args, label: Settings, field_map: {prefix: arg_, spec: engine_args}}
+      - {name: secrets, label: Credentials, secret: true}
+
+  # ---- pipelines ------------------------------------------------------------
+  - id: create_pipeline
+    label: Create a pipeline
+    summary: Save a pipeline (kind, template, storage, engine, trigger) so it can run on demand or on a schedule.
+    handler: page
+    page: /pipelines/new
+    form_action: /pipelines
+    capability: manage_config
+    produces: [name]
+    verify: {kind: exists, store: pipelines}
+    slots:
+      - {name: name, label: Name, field: name, required: true, type: string}
+      - {name: kind, label: Pipeline type, query: kind, field: kind, required: true, choices_from: kinds}
+      - {name: template, label: Template package, query: template, field: template, choices_from: pipeline_packages}
+      - {name: cdm, label: CDM, field: cdm, choices_from: cdms}
+      - {name: engine, label: Engine, field: engine, choices_from: engines}
+      - {name: input_connection, label: Input connection, field: input_connection, choices_from: connections}
+      - {name: input_location, label: Input folder, field: input_location, type: string}
+      - {name: output_connection, label: Output connection, field: output_connection, choices_from: connections}
+      - {name: output_location, label: Output folder, field: output_location, type: string}
+      - {name: tables, label: Tables, field: tables, type: string}
+      - {name: trigger_type, label: Trigger, field: trigger_type, enum: [manual, watch, cron, interval]}
+      - {name: cron, label: Cron schedule, field: cron, type: string}
+      - {name: interval_minutes, label: Interval (minutes), field: interval_minutes, type: integer}
+
+  - id: edit_pipeline
+    label: Change a pipeline
+    summary: Change a saved pipeline's settings, tables, storage, engine or trigger.
+    handler: general
+    capability: manage_config
+    slots:
+      - {name: pipeline, label: Pipeline, choices_from: pipeline_configs}
+
+  # ---- workflows ------------------------------------------------------------
+  - id: create_workflow
+    label: Build a workflow
+    summary: Chain saved pipelines into a workflow (order, conditions, trigger).
+    handler: general
+    capability: manage_config
+    slots:
+      - {name: pipelines, label: Pipelines, type: string}
+
+  - id: run_workflow
+    label: Run a workflow
+    summary: Start a saved workflow now.
+    handler: page
+    page: "/workflows/{workflow}"
+    form_action: "/workflows/{workflow}/run"
+    capability: submit_jobs
+    produces: [name]
+    verify: {kind: submitted}
+    slots:
+      - {name: workflow, label: Workflow, path: workflow, required: true, choices_from: workflows}
+
+  # ---- reports --------------------------------------------------------------
+  - id: create_report
+    label: Create a report
+    summary: Build a report from a run's results (health, analysis, run summary).
+    handler: api_draft
+    draft: {method: POST, path: /api/v1/report-drafts}
+    capability: run_reports
+    produces: [report_id]
+    verify: {kind: report_saved}
+    slots:
+      - {name: source_id, label: Report source, body: source_id, required: true, choices_from: report_sources}
+      - {name: template_id, label: Template, body: template_id, choices_from: report_templates}
+      - {name: title, label: Title, body: title, type: string}
+
+  # ---- settings -------------------------------------------------------------
+  - id: change_settings
+    label: Change settings
+    summary: Default engine and workers, worker poll, UI polling and timezone, notification e-mail.
+    handler: page
+    page: /settings
+    form_action: /settings
+    capability: admin_all
+    verify: {kind: submitted}
+    slots:
+      - {name: defaults_engine, label: Default engine, field: defaults_engine, choices_from: engines}
+      - {name: defaults_workers, label: Default workers, field: defaults_workers, type: integer}
+      - {name: worker_poll, label: Worker poll (s), field: worker_poll, type: number}
+      - {name: ui_tz, label: Display timezone, field: ui_tz, type: string}
+      - {name: smtp_host, label: SMTP host, field: smtp_host, type: string}
+      - {name: smtp_port, label: SMTP port, field: smtp_port, type: integer}
+      - {name: smtp_from, label: Notification sender, field: smtp_from, type: string}
+      - {name: smtp_to, label: Notification recipients, field: smtp_to, type: string}
+
+  - id: add_llm
+    label: Add an LLM connection
+    summary: Connect a language model endpoint (OpenAI-compatible, JEV) for the assistant.
+    handler: page
+    page: /llms/new
+    form_action: /llms
+    capability: manage_config
+    produces: [name]
+    verify: {kind: exists, store: llms}
+    slots:
+      - {name: provider, label: Provider, query: provider, field: provider, required: true, enum: [openai_compatible, jev]}
+      - {name: role, label: Role, query: role, field: role, enum: [general, system1]}
+      - {name: name, label: Name, field: name, required: true, type: string}
+      - {name: args, label: Settings, field_map: {prefix: arg_, spec: llm_args}}
+      - {name: secrets, label: API key, secret: true}

@@ -32,9 +32,9 @@
 
 import { LAYERS } from "/static/atlas/kinds.js";
 import { state, on, emit, persist, persistUi, toggleCollapsed, viewState, applyView, setGraph, configsUsing } from "/static/atlas/state.js";
-import { buildLanes, orderLanes, laneConfigs, fitLanes, groupLanes, workflowSeps, LANE_GAP, LANE_MIN, GROUP_GAP, GROUP_HEAD } from "/static/atlas/layout.js";
-import { cardHtml, pipelineHtml, bodyHtml, pipeStatus, cardStatus, jobFor, jobStatus, beamModel, locButton, locEnd, statusPill, tbtn, triggerHtml, wireHtml } from "/static/atlas/cards.js";
-import { activeSets, chainSegments, locationModel, beamVisibility, runStatus, workflowSummary } from "/static/atlas/beam.js";
+import { buildLanes, orderLanes, laneConfigs, fitLanes, groupLanes, workflowSeps, LANE_GAP, LANE_MIN, GROUP_GAP, GROUP_HEAD, DAG_ROW_GAP, WF_PAD } from "/static/atlas/layout.js";
+import { cardHtml, pipelineHtml, bodyHtml, pipeStatus, stepRunView, cardStatus, jobFor, jobStatus, beamModel, locButton, locEnd, locTextHtml, statusPill, tbtn, triggerHtml, wireHtml } from "/static/atlas/cards.js";
+import { activeSets, chainSegments, locationModel, beamVisibility, runStatus, stepStatus, workflowSummary, wireFlows } from "/static/atlas/beam.js";
 import { initDock, show, onLive, currentNode, currentTab, openTab } from "/static/atlas/dock.js";
 import { $, $$, api, debounce, enc, esc, fmtClock, itemElapsed, parseTs, serverNow, setServerNow } from "/static/atlas/util.js";
 
@@ -88,7 +88,7 @@ function card(id, density) {
 function pipeCard(id, beam, density, opts = {}) {
   const n = state.byId.get(id);
   if (!n) return "";
-  const st = pipeStatus(n) || "idle";
+  const st = (opts.wfStatus ? stepRunView(n, opts.wfStatus).st : pipeStatus(n)) || "idle";
   const cls = "atl-card atl-pipe is-config d-" + density + " st-" + st + (opts.wide ? " is-wide" : "") +
     (state.pinned.has(id) ? " is-pinned" : "") + (state.selected === id ? " is-selected" : "");
   return '<article class="' + cls + '" data-id="' + esc(id) + '"' + (opts.step ? ' data-step="' + esc(opts.step) + '"' : "") +
@@ -111,8 +111,20 @@ function workflowRun(name) {
 }
 
 /*
+ * Each step's status in a workflow lane's live run (``{stepId: status}``),
+ * or null when the workflow is not running: steps not started yet then
+ * draw as waiting instead of their config's previous run.
+ */
+function laneStepStatus(lane) {
+  const wf = state.byId.get(lane.head);
+  const run = wf ? workflowRun(wf.name) : null;
+  if (!run) return null;
+  return Object.fromEntries(lane.steps.map((s) => [s.id, stepStatus(s.id, run, null)]));
+}
+
+/*
  * A linear workflow's chain: the workflow's trigger, then each step as a
- * compact pipeline rectangle. A shared output → input is one joint
+ * two-line pipeline rectangle. A shared output → input is one joint
  * location printed once between the two steps; no shared data is the
  * step's own output, a dotted "after" gap, then the next step's input.
  * Every wire flows only while both of its ends are active.
@@ -123,6 +135,7 @@ function chainBody(lane, seg) {
   const wf = state.byId.get(lane.head);
   const loc = (role, ids, s) => locButton(role, locationModel(ids, state.byId, role), { short: true, step: s.id, config: s.config });
   const cfgEnd = (s) => ({ kind: "config", name: (state.byId.get(s.config) || { name: "" }).name });
+  const wfSt = laneStepStatus(lane);
   let html = wf ? triggerHtml(wf.meta, wf.id) : "";
   let prev = null;
   seg.order.forEach((sid, i) => {
@@ -138,7 +151,7 @@ function chainBody(lane, seg) {
       html += wireHtml(prev, inEnd, i === 0 ? "is-trig" : "") + loc("input", beam.input, s);
       prev = inEnd;
     }
-    html += wireHtml(prev, me) + bodyHtml(n, beam, "compact", { step: s.id, label: s.label || (s.id !== n.name ? s.id : "") });
+    html += wireHtml(prev, me) + bodyHtml(n, beam, "normal", { step: s.id, label: s.label || (s.id !== n.name ? s.id : ""), wfStatus: wfSt ? wfSt[s.id] : null });
     prev = me;
     if (i < seg.joints.length) {
       const j = seg.joints[i];
@@ -146,11 +159,12 @@ function chainBody(lane, seg) {
       if (j.kind === "fused" && vis.storage) {
         const lm = locationModel([j.address], state.byId, "location");
         const end = locEnd(lm, me.name);
-        const text = lm.state === "ok" && lm.account ? '<span class="k">' + esc(lm.account) + ":</span>" + esc(lm.path) : esc(lm.text);
+        const lt = locTextHtml(lm);
+        const text = lt.html, two = lt.twoLine ? " is-2l" : "";
         const title = "output of " + sid + " → input of " + seg.order[i + 1] + " · " + lm.text;
-        html += wireHtml(me, end, "to") + (lm.id ? '<button type="button" class="atl-loc atl-jn-l is-ok" data-part-id="' + esc(lm.id) + '" data-role="input" data-step="' + esc(next.id) + '" data-config="' + esc(next.config) + '"' +
+        html += wireHtml(me, end, "to") + (lm.id ? '<button type="button" class="atl-loc atl-jn-l is-ok' + two + '" data-part-id="' + esc(lm.id) + '" data-role="input" data-step="' + esc(next.id) + '" data-config="' + esc(next.config) + '"' +
             (state.caps.write ? ' draggable="true" data-drag-id="' + esc(lm.id) + '"' : "") + ' title="' + esc(title) + '">' + text + "</button>"
-            : '<span class="atl-loc atl-jn-l" title="' + esc(title) + '">' + text + "</span>");
+            : '<span class="atl-loc atl-jn-l' + two + '" title="' + esc(title) + '">' + text + "</span>");
         prev = end;
       } else if (j.kind === "fused") {
         prev = me;
@@ -188,14 +202,16 @@ function workflowBody(lane, density) {
   const { pos, cols, halves } = lane.dag;
   const incoming = new Map();
   for (const e of lane.edges) incoming.set(e.to, (incoming.get(e.to) || 0) + 1);
+  const wfSt = laneStepStatus(lane);
   const cells = lane.steps.map((s) => {
     const p = pos[s.id] || { col: 0, half: 0 };
     const label = stepLabel(s);
     const badges = s.join === "any" && (incoming.get(s.id) || 0) > 1 ? '<span class="atl-badge is-join" title="runs when any incoming link is taken">any</span>' : "";
-    return pipeCard(s.config, lane.beams[s.id], density, { step: s.id, label, badges, noTrigger: true, style: "grid-column:" + (p.col + 1) + ";grid-row:" + (p.half + 1) + " / span 2" });
+    return pipeCard(s.config, lane.beams[s.id], density, { step: s.id, label, badges, noTrigger: true, wfStatus: wfSt ? wfSt[s.id] : null, style: "grid-column:" + (p.col + 1) + ";grid-row:" + (p.half + 1) + " / span 2" });
   }).join("");
   const wf = state.byId.get(lane.head);
-  return '<div class="atl-wf-dagwrap">' + (wf ? triggerHtml(wf.meta, wf.id) + '<span class="atl-wire is-trig" aria-hidden="true"></span>' : "") +
+  // No wire here: drawLinks fans one start arrow out to every first step.
+  return '<div class="atl-wf-dagwrap">' + (wf ? triggerHtml(wf.meta, wf.id) : "") +
     '<div class="atl-dag" data-dag="' + esc(lane.id) + '" style="--cols:' + cols + ";--rows:" + (halves || 2) + '">' +
     '<svg class="atl-links" aria-hidden="true"></svg>' + cells + "</div></div>";
 }
@@ -219,7 +235,8 @@ function laneHtml(lane, density) {
     const n = state.byId.get(lane.head);
     const d = folded ? "compact" : density;
     const summary = folded && n ? '<span class="atl-wf-folded">' + esc(workflowSummary(n.meta)) + "</span>" : "";
-    return open.replace('class="atl-lane is-workflow', 'class="atl-lane is-workflow atl-wf d-' + d) +
+    // Each workflow is drawn as a bevelled key (ovid2.css .atl-slab).
+    return open.replace('class="atl-lane is-workflow', 'class="atl-lane is-workflow atl-wf atl-slab d-' + d) +
       workflowHead(lane, d) + '<div class="atl-lane-body">' + (folded ? summary : workflowBody(lane, density)) + "</div></section>";
   }
   const glyph = lane.kind === "accounts" ? "◫" : "∅";
@@ -253,6 +270,7 @@ function drawLinks() {
       rect.set(el.dataset.step, { l: r.left - box.left, r: r.right - box.left, t: r.top - box.top, b: r.bottom - box.top });
     }
     const cfgOf = new Map(lane.steps.map((s) => [s.id, s.config]));
+    const wfSt = laneStepStatus(lane);
     let html = "";
     const links = lane.edges.length ? lane.edges
       : lane.steps.slice(1).map((s, i) => ({ from: lane.steps[i].id, to: s.id, type: "order", on: "success" }));
@@ -263,7 +281,7 @@ function drawLinks() {
       const back = x2 < x1 + 4;
       const dx = back ? 40 : Math.max(12, (x2 - x1) / 2);
       const d = "M" + x1 + " " + y1 + " C" + (x1 + dx) + " " + y1 + " " + (x2 - dx) + " " + y2 + " " + (x2 - 3) + " " + y2;
-      const st = cardStatus(state.byId.get(cfgOf.get(e.from)) || {});
+      const st = wfSt ? stepRunView(state.byId.get(cfgOf.get(e.from)) || { id: "", meta: {} }, wfSt[e.from]).st : cardStatus(state.byId.get(cfgOf.get(e.from)) || {});
       const cls = "atl-link is-" + e.type + " on-" + e.on + (st ? " st-" + st : "");
       html += '<path class="' + cls + '" d="' + d + '"><title>' + esc(e.from + " → " + e.to + " · " + e.type + (e.on !== "success" ? " · on " + e.on : "")) + "</title></path>";
       html += '<path class="' + cls + ' is-head" d="M' + (x2 - 7) + " " + (y2 - 4) + " L" + x2 + " " + y2 + " L" + (x2 - 7) + " " + (y2 + 4) + 'z"/>';
@@ -272,8 +290,36 @@ function drawLinks() {
         html += '<text class="atl-link-label on-' + e.on + '" x="' + mx + '" y="' + (my - 4) + '" text-anchor="middle">' + esc(ON_MARK[e.on]) + "</text>";
       }
     }
+    html += startArrows(dag, box, rect, lane, links);
     svg.innerHTML = html;
   }
+}
+
+/*
+ * One start arrow per first step: from the trigger (left of the DAG, at
+ * its vertical centre) to each step nothing links into, so two parallel
+ * inputs get two arrows instead of one wire aimed between them.
+ */
+function startArrows(dag, box, rect, lane, links) {
+  const trig = dag.parentElement && $(".atl-trig", dag.parentElement);
+  if (!trig) return "";
+  const t = trig.getBoundingClientRect();
+  const y0 = Math.min(box.height, Math.max(0, (t.top + t.bottom) / 2 - box.top));
+  const fed = new Set(links.map((e) => e.to));
+  const act = state.active || { configs: new Set(), addresses: new Set() };
+  let html = "";
+  for (const s of lane.steps) {
+    const r = rect.get(s.id);
+    if (!r || fed.has(s.id)) continue;
+    const n = state.byId.get(s.config);
+    const input = locationModel((lane.beams[s.id] || {}).input, state.byId, "input");
+    const flows = wireFlows({ kind: "trigger", config: n ? n.name : "" }, locEnd(input, n ? n.name : ""), act);
+    const x2 = r.l, y2 = (r.t + r.b) / 2, dx = Math.max(10, x2 / 2);
+    const cls = "atl-link is-start" + (flows ? " is-flow" : "");
+    html += '<path class="' + cls + '" d="M0 ' + y0 + " C" + dx + " " + y0 + " " + (x2 - dx) + " " + y2 + " " + (x2 - 3) + " " + y2 + '"><title>' + esc("start → " + s.id) + "</title></path>";
+    html += '<path class="' + cls + ' is-head" d="M' + (x2 - 7) + " " + (y2 - 4) + " L" + x2 + " " + y2 + " L" + (x2 - 7) + " " + (y2 + 4) + 'z"/>';
+  }
+  return html;
 }
 
 /*
@@ -303,9 +349,11 @@ function render() {
   const groups = groupLanes(lanes);
   const shown = groups.filter((g) => !state.collapsed.groups.has(g.key)).flatMap((g) => g.lanes);
   const H = lanesEl.clientHeight || stage.clientHeight || 600;
-  fitInfo = fitLanes(shown.length ? shown.map((l) => (state.collapsed.lanes.has(l.id) ? 1 : l.weight || 1)) : [1], H, { groups: groups.length, seps: workflowSeps(shown) });
+  fitInfo = fitLanes(shown.length ? shown.map((l) => (state.collapsed.lanes.has(l.id) ? 1 : l.weight || 1)) : [1], H, { groups: groups.length, seps: workflowSeps(shown), padded: shown.filter((l) => l.kind === "workflow").length });
   root.style.setProperty("--lane-min", LANE_MIN + "px");
   root.style.setProperty("--lane-gap", LANE_GAP + "px");
+  root.style.setProperty("--dag-gap", DAG_ROW_GAP + "px");
+  root.style.setProperty("--wf-pad", WF_PAD + "px");
   root.style.setProperty("--group-gap", GROUP_GAP + "px");
   root.style.setProperty("--group-head", GROUP_HEAD + "px");
   lanesEl.dataset.density = fitInfo.density;

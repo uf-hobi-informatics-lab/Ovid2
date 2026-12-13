@@ -1,14 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Dashboard &mdash; Ovid2{% endblock %}
 {% block content %}
-<section class="page">
-  <div class="page-header">
-    <h1>Dashboard</h1>
-    <div class="page-actions">
-      <a href="/submit" class="button primary small">+ Submit run</a>
-      <a href="/health" class="button small">Health</a>
-    </div>
-  </div>
+{% import "_cards.html" as cards with context %}
+<section class="page pl-page">
+  {% call cards.header("Dashboard", new_url="/submit", new_label="Run a pipeline") %}{% endcall %}
   <div id="dashboard-body"
        hx-get="/partials/dashboard"
        hx-trigger="every {{ poll_ms }}ms"

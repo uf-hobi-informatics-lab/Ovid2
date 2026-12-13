@@ -1,68 +1,59 @@
 {% extends "base.html" %}
-{% block title %}{{ 'New address' if mode == 'new' else 'Edit address ' + name }} &mdash; Ovid2{% endblock %}
+{% block title %}{{ 'New location' if mode == 'new' else 'Edit location ' + name }} &mdash; Ovid2{% endblock %}
 {% block content %}
 {% import "_help.html" as help %}
 {% import "_field.html" as fld %}
-<section class="page">
+{% import "_form.html" as form with context %}
+<section class="page form-page">
   {% if mode == 'new' %}
-    <p><a href="/addresses/new">&larr; back to connection picker</a></p>
-    <h1>New address &mdash; step 2 of 2</h1>
+    {{ form.page_head("New location", back_url="/addresses/new", back_label="choose another storage account",
+                      help_text="A location is a storage account plus the exact folder, or DATABASE/SCHEMA, a run reads its input from or writes its output to.",
+                      error=error) }}
   {% else %}
-    <p><a href="/addresses/{{ name }}">&larr; back to {{ name }}</a></p>
-    <h1>Edit address: <span class="mono">{{ name }}</span></h1>
-  {% endif %}
-
-  {% if error %}
-    <div class="flash error">{{ error }}</div>
+    {{ form.page_head("Edit location: " ~ name, back_url="/addresses/" ~ name, back_label="back to " ~ name, error=error) }}
   {% endif %}
 
   {% if connection is none %}
     <div class="flash error">
-      Backing connection not found. Return to the
-      <a href="/addresses/new">connection picker</a>.
+      Storage account not found. Return to the
+      <a href="/addresses/new">storage account picker</a>.
     </div>
   {% else %}
-    <div class="flash">
-      <strong>Connection:</strong>
-      <a href="/connections/{{ connection.name }}" class="mono">{{ connection.name }}</a>
-      &middot; type <span class="badge">{{ connection.type }}</span>
-      {% if connection.auth_mode %}
-        &middot; auth <span class="badge">{{ connection.auth_mode }}</span>
-      {% endif %}
-    </div>
-
     <form method="post"
           action="{% if mode == 'new' %}/addresses{% else %}/addresses/{{ name }}{% endif %}"
           class="edit-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="connection" value="{{ connection.name }}">
 
-      {% if mode == 'new' %}
-        <div class="form-row">
-          <label for="name">Address name</label>
-          <input type="text" id="name" name="name" required
-                 pattern="[A-Za-z0-9._-]+"
-                 placeholder="e.g. sf_prod_ohdsi, disc_input_demo"
-                 class="mono">
+      {% call form.section("Storage account", icon="database") %}
+        <div class="pl-flow">
+          <a class="pl-node pl-node-engine" href="/connections/{{ connection.name }}"><span class="pl-node-text mono">{{ connection.name }}</span></a>
+          <span class="pl-link" aria-hidden="true"></span>
+          <div class="pl-node"><span class="pl-node-text">{{ connection.type }}</span></div>
+          {% if connection.auth_mode %}
+            <span class="pl-link" aria-hidden="true"></span>
+            <div class="pl-node"><span class="pl-node-text">auth {{ connection.auth_mode }}</span></div>
+          {% endif %}
         </div>
-      {% endif %}
-
-      <h2>Location
-        {% if location_spec %}{{ help.tip("Only credentials-free fields here — account URLs, keys, passwords and tokens live on the connection.") }}
-        {% else %}{{ help.tip("This connector type has no per-address location fields. The address simply views the connection as-is.") }}{% endif %}
-      </h2>
-      {% if location_spec %}
-        {{ fld.table(location_spec, location or {}, "loc_", mode=mode) }}
-      {% endif %}
-
-      <div class="form-row">
-        <button type="submit" class="button primary">Save</button>
-        {% if mode == 'edit' %}
-          <a href="/addresses/{{ name }}" class="button">Cancel</a>
-        {% else %}
-          <a href="/addresses/new" class="button">Cancel</a>
+        {% if mode == 'new' %}
+          <div class="form-row">
+            <label for="name">Location name</label>
+            <input type="text" id="name" name="name" required
+                   pattern="[A-Za-z0-9._-]+"
+                   placeholder="e.g. sf_prod_ohdsi, disc_input_demo"
+                   class="mono">
+          </div>
         {% endif %}
-      </div>
+      {% endcall %}
+
+      {% call form.section("Location", icon="folder-open",
+                           help_text=("The exact place: the folder that holds the tables, or DATABASE/SCHEMA. Only credentials-free fields here — keys, passwords and tokens live on the storage account." if location_spec else "This storage type has no location fields. The location simply views the storage account as-is.")) %}
+        {% if location_spec %}
+          {{ fld.table(location_spec, location or {}, "loc_", mode=mode) }}
+        {% endif %}
+      {% endcall %}
+
+      {% call form.actions("Save", cancel_url=("/addresses/" ~ name) if mode == 'edit' else "/addresses") %}{% endcall %}
     </form>
   {% endif %}
 </section>

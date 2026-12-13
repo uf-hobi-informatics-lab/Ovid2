@@ -1,0 +1,870 @@
+{
+  "$defs": {
+    "AuthProviderConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for an authentication provider (OIDC).",
+      "properties": {
+        "client_id": {
+          "description": "OAuth 2.0 client ID",
+          "title": "Client Id",
+          "type": "string"
+        },
+        "display_name": {
+          "description": "Human-readable name for the provider",
+          "title": "Display Name",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Whether this provider is enabled",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "issuer": {
+          "description": "OIDC discovery issuer URL",
+          "title": "Issuer",
+          "type": "string"
+        },
+        "scopes": {
+          "description": "OIDC scopes to request",
+          "items": {
+            "type": "string"
+          },
+          "title": "Scopes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "display_name",
+        "issuer",
+        "client_id"
+      ],
+      "title": "AuthProviderConfig",
+      "type": "object"
+    },
+    "GlobalSettings": {
+      "additionalProperties": false,
+      "description": "Global settings (settings.json). Omit `auth` to keep it as it is.",
+      "properties": {
+        "admin": {
+          "$ref": "#/$defs/SettingsAdmin"
+        },
+        "auth": {
+          "$ref": "#/$defs/SettingsAuth"
+        },
+        "defaults": {
+          "$ref": "#/$defs/SettingsDefaults"
+        },
+        "fs_picker": {
+          "$ref": "#/$defs/SettingsFsPicker"
+        },
+        "llm": {
+          "$ref": "#/$defs/SettingsLlm"
+        },
+        "notifications": {
+          "$ref": "#/$defs/SettingsNotifications"
+        },
+        "ods": {
+          "$ref": "#/$defs/SettingsOds"
+        },
+        "retention": {
+          "$ref": "#/$defs/SettingsRetention"
+        },
+        "ui": {
+          "$ref": "#/$defs/SettingsUi"
+        },
+        "worker": {
+          "$ref": "#/$defs/SettingsWorker"
+        }
+      },
+      "type": "object"
+    },
+    "SettingsAdmin": {
+      "additionalProperties": false,
+      "description": "Admin storage-account (Ovid2's own bookkeeping) preferences.\n\nThe admin storage account holds Ovid2's *own* operational state \u2014\nscheduler / job / audit / watch-cursor / run bookkeeping \u2014 as opposed\nto the pipeline/pipeline data the pipelines move around. It is modelled\nas a first-class Ovid2 storage account (a *connection* by name).\n\n- ``storage_account`` \u2014 the name of a registered connection that\n  backs the admin state. ``None`` (the default) means \"use the local\n  ``scheduler.db`` at its XDG-resolved path, exactly as today\"; no\n  behaviour changes until an operator points this at a connection.",
+      "properties": {
+        "storage_account": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of a registered connection that backs Ovid2's own scheduler/job/audit/watch-cursor/run state. `None` means use the local scheduler.db as today.",
+          "title": "Storage Account"
+        }
+      },
+      "title": "SettingsAdmin",
+      "type": "object"
+    },
+    "SettingsAuth": {
+      "additionalProperties": false,
+      "description": "Authentication settings.\n\n``enabled`` is tri-state: ``True`` / ``False`` when set explicitly in\n``settings.json``, ``None`` (the default) when unset \u2014 then\n:meth:`effective_enabled` applies the deployment default (**on**\nunless ``OVID2_DEPLOYMENT=dev``; see :mod:`ovid2.config.deployment`).\nAlways read ``effective_enabled()``, never ``enabled`` directly.",
+      "properties": {
+        "absolute_ttl_minutes": {
+          "default": 480,
+          "description": "Absolute session TTL in minutes (8 hours)",
+          "title": "Absolute Ttl Minutes",
+          "type": "integer"
+        },
+        "bootstrap_admin_emails": {
+          "description": "Email addresses of bootstrap administrators",
+          "items": {
+            "type": "string"
+          },
+          "title": "Bootstrap Admin Emails",
+          "type": "array"
+        },
+        "cookie_name": {
+          "default": "ovid2_session",
+          "description": "Name of the session cookie",
+          "title": "Cookie Name",
+          "type": "string"
+        },
+        "enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether authentication is enabled. Unset = on, except in OVID2_DEPLOYMENT=dev instances.",
+          "title": "Enabled"
+        },
+        "idle_ttl_minutes": {
+          "default": 45,
+          "description": "Idle session TTL in minutes",
+          "title": "Idle Ttl Minutes",
+          "type": "integer"
+        },
+        "providers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/AuthProviderConfig"
+          },
+          "description": "Authentication providers configuration",
+          "title": "Providers",
+          "type": "object"
+        },
+        "service_principal_role": {
+          "default": "pipeline_operator",
+          "description": "Fallback role granted to a service-principal bearer token (MCP tier) when its stored role is missing or invalid. Must not be system_admin.",
+          "title": "Service Principal Role",
+          "type": "string"
+        },
+        "silent_recheck": {
+          "default": true,
+          "description": "Whether to silently recheck token validity",
+          "title": "Silent Recheck",
+          "type": "boolean"
+        },
+        "trust_forwarded_proto": {
+          "default": true,
+          "description": "Whether to trust X-Forwarded-Proto header",
+          "title": "Trust Forwarded Proto",
+          "type": "boolean"
+        }
+      },
+      "title": "SettingsAuth",
+      "type": "object"
+    },
+    "SettingsDefaults": {
+      "additionalProperties": false,
+      "description": "Default engine + workers applied to new submissions.",
+      "properties": {
+        "engine": {
+          "default": "pyspark",
+          "title": "Engine",
+          "type": "string"
+        },
+        "workers": {
+          "default": 25,
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Workers",
+          "type": "integer",
+          "x-ovid2-status": "inert"
+        }
+      },
+      "title": "SettingsDefaults",
+      "type": "object"
+    },
+    "SettingsFsPicker": {
+      "additionalProperties": false,
+      "description": "Host filesystem path-picker preferences.\n\nThe picker powers the ``disc.host_path`` widget on the connection\nform. It runs against the web tier's local filesystem (the web\ntier is host-managed via systemd, not containerised) and is\nread-only.\n\nAttributes:\n    enabled: Kill-switch. When False, both ``/api/v1/fs/*``\n        endpoints return 404 and the connection form falls back\n        to a plain text input.\n    roots: Allowlist of absolute path prefixes the picker may\n        traverse. Defaults to a single ``/`` root; a paranoid\n        deployment can pin it to e.g. ``[\"/data\", \"/processing\"]``\n        so the browsable surface only exposes shared trees.\n    show_hidden: When True, dotfiles / dot-directories are\n        included in listings by default.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "roots": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Roots",
+          "type": "array"
+        },
+        "show_hidden": {
+          "default": false,
+          "title": "Show Hidden",
+          "type": "boolean"
+        }
+      },
+      "title": "SettingsFsPicker",
+      "type": "object"
+    },
+    "SettingsLlm": {
+      "additionalProperties": false,
+      "description": "Dual-system LLM routing (L1).\n\n``general`` and ``system1`` name LLM connections under\n``$XDG_CONFIG_HOME/ovid2/llms/``. System 1 (JEV) is consulted first;\nwhen it abstains, errors, or its confidence is below\n``confidence_threshold`` the turn falls back to ``general``.",
+      "properties": {
+        "chat_timeout_seconds": {
+          "default": 180,
+          "description": "Wall-clock ceiling for one chat turn.",
+          "maximum": 1800,
+          "minimum": 10,
+          "title": "Chat Timeout Seconds",
+          "type": "integer"
+        },
+        "confidence_threshold": {
+          "default": 0.7,
+          "description": "Minimum System 1 confidence to accept its decision.",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence Threshold",
+          "type": "number"
+        },
+        "enabled": {
+          "default": false,
+          "description": "Kill-switch for the right-panel assistant. When False the chat endpoint returns 404.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "fallback_to_general": {
+          "default": true,
+          "description": "Route to the general LLM when System 1 does not accept.",
+          "title": "Fallback To General",
+          "type": "boolean"
+        },
+        "general": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "General LLM connection name.",
+          "title": "General"
+        },
+        "max_concurrent_chats": {
+          "default": 4,
+          "description": "Upper bound on simultaneous chat executor subprocesses.",
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Max Concurrent Chats",
+          "type": "integer"
+        },
+        "max_tool_iterations": {
+          "default": 10,
+          "description": "Upper bound on model round-trips per turn when tools are on.",
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Max Tool Iterations",
+          "type": "integer"
+        },
+        "system1": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "System 1 decision LLM connection name (e.g. JEV).",
+          "title": "System1"
+        },
+        "tool_result_max_chars": {
+          "default": 8000,
+          "description": "Cap on one tool result fed back to the model.",
+          "maximum": 200000,
+          "minimum": 256,
+          "title": "Tool Result Max Chars",
+          "type": "integer"
+        },
+        "tools_enabled": {
+          "default": false,
+          "description": "Let the general LLM call Ovid2 API tools (agent_tools catalogue). GET tools run with a per-turn read-only token scoped to the chatting user (capped at pipeline_operator); write tools are shown as proposals the user must run.",
+          "title": "Tools Enabled",
+          "type": "boolean"
+        }
+      },
+      "title": "SettingsLlm",
+      "type": "object"
+    },
+    "SettingsNotifications": {
+      "additionalProperties": false,
+      "description": "SMTP notification settings.\n\nValues are stored on disk in the settings JSON. The optional\n``smtp_secret_ref`` points at a mode-0o600 secret file that\nsupplies the SMTP password separately; it is never returned in\nplaintext by the API.",
+      "properties": {
+        "smtp_from": {
+          "default": "",
+          "title": "Smtp From",
+          "type": "string",
+          "x-ovid2-status": "inert"
+        },
+        "smtp_host": {
+          "default": "",
+          "title": "Smtp Host",
+          "type": "string",
+          "x-ovid2-status": "inert"
+        },
+        "smtp_port": {
+          "default": 25,
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Smtp Port",
+          "type": "integer",
+          "x-ovid2-status": "inert"
+        },
+        "smtp_secret_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Smtp Secret Ref",
+          "x-ovid2-status": "inert"
+        },
+        "smtp_to": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Smtp To",
+          "type": "array",
+          "x-ovid2-status": "inert"
+        }
+      },
+      "title": "SettingsNotifications",
+      "type": "object"
+    },
+    "SettingsOds": {
+      "additionalProperties": false,
+      "description": "Ovid Data Space (naming layer) preferences.\n\nEvery field is optional and default-empty; deployments that do not\ncare about ODS can leave the section unset entirely.\n\n- ``default_dimension`` \u2014 dimension chosen when a caller omits\n  ``dim=``. Defaults to ``disc``, matching the historical shape\n  of every pipeline deployment shipped before the ODS phase.\n- ``dimension_defaults`` \u2014 map ``{dimension: address_name}``\n  pointing at the address that should serve a dimension when no\n  per-pipeline override applies.\n- ``pipeline_routes`` \u2014 nested map\n  ``{pipeline: {dimension: address_name}}`` for pipelines that\n  need a specific address for a specific dimension (e.g. one\n  pipeline uses a different Snowflake database).\n- ``pipeline_dimensions`` \u2014 map ``{pipeline: dimension}`` that\n  picks a pipeline's *default* dimension when the caller does\n  not pass ``dim=``. Rarely needed; useful when a pipeline's\n  canonical source lives outside of disc.",
+      "properties": {
+        "default_dimension": {
+          "default": "disc",
+          "title": "Default Dimension",
+          "type": "string"
+        },
+        "dimension_defaults": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Dimension Defaults",
+          "type": "object"
+        },
+        "pipeline_dimensions": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Pipeline Dimensions",
+          "type": "object"
+        },
+        "pipeline_routes": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Pipeline Routes",
+          "type": "object"
+        }
+      },
+      "title": "SettingsOds",
+      "type": "object"
+    },
+    "SettingsRetention": {
+      "additionalProperties": false,
+      "description": "Retention windows (days) for on-disk logs and DB rows.",
+      "properties": {
+        "event_log_days": {
+          "default": 30,
+          "maximum": 3650,
+          "minimum": 1,
+          "title": "Event Log Days",
+          "type": "integer",
+          "x-ovid2-status": "inert"
+        },
+        "web_jobs_days": {
+          "default": 90,
+          "maximum": 3650,
+          "minimum": 1,
+          "title": "Web Jobs Days",
+          "type": "integer",
+          "x-ovid2-status": "inert"
+        }
+      },
+      "title": "SettingsRetention",
+      "type": "object"
+    },
+    "SettingsUi": {
+      "additionalProperties": false,
+      "description": "UI polling knobs (milliseconds) and display preferences.",
+      "properties": {
+        "dashboard_poll_ms": {
+          "default": 3000,
+          "maximum": 60000,
+          "minimum": 250,
+          "title": "Dashboard Poll Ms",
+          "type": "integer",
+          "x-ovid2-status": "inert"
+        },
+        "display_timezone": {
+          "default": "America/New_York",
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Display Timezone",
+          "type": "string"
+        },
+        "run_events_poll_ms": {
+          "default": 2000,
+          "maximum": 60000,
+          "minimum": 250,
+          "title": "Run Events Poll Ms",
+          "type": "integer",
+          "x-ovid2-status": "inert"
+        }
+      },
+      "title": "SettingsUi",
+      "type": "object"
+    },
+    "SettingsWorker": {
+      "additionalProperties": false,
+      "description": "Web-worker knobs.",
+      "properties": {
+        "poll_interval_seconds": {
+          "default": 2.0,
+          "maximum": 600.0,
+          "minimum": 0.1,
+          "title": "Poll Interval Seconds",
+          "type": "number",
+          "x-ovid2-status": "inert"
+        },
+        "route_dispatch_enabled": {
+          "default": true,
+          "title": "Route Dispatch Enabled",
+          "type": "boolean"
+        }
+      },
+      "title": "SettingsWorker",
+      "type": "object"
+    }
+  },
+  "$id": "settings_profile.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One document for a whole installation. Never holds secret values.",
+  "patternProperties": {
+    "^x-": {}
+  },
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "install": {
+      "additionalProperties": false,
+      "description": "How this installation was set up (written by the installer).",
+      "properties": {
+        "deployment": {
+          "enum": [
+            "trial",
+            "user",
+            "system",
+            "dev"
+          ]
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "run_selftest": {
+          "type": "boolean"
+        },
+        "service_user": {
+          "type": "string"
+        },
+        "services": {
+          "additionalProperties": false,
+          "properties": {
+            "mcp": {
+              "enum": [
+                "systemd",
+                "foreground",
+                "off"
+              ]
+            },
+            "scheduler": {
+              "enum": [
+                "systemd",
+                "foreground",
+                "off"
+              ]
+            },
+            "web": {
+              "enum": [
+                "systemd",
+                "foreground",
+                "off"
+              ]
+            },
+            "worker": {
+              "enum": [
+                "systemd",
+                "foreground",
+                "off"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "name": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+      "type": "string"
+    },
+    "ovid2_profile": {
+      "const": 1
+    },
+    "packs": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "runtime": {
+      "additionalProperties": false,
+      "description": "Environment-driven settings. A change needs a restart.",
+      "properties": {
+        "execution_mode": {
+          "description": "Run ETL jobs in a container, or in the worker's own process (no Docker).",
+          "enum": [
+            "container",
+            "inprocess",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-ovid2-env": "OVID2_EXECUTION_MODE",
+          "x-ovid2-restart": [
+            "worker"
+          ]
+        },
+        "image": {
+          "additionalProperties": false,
+          "properties": {
+            "ref": {
+              "description": "Docker image that runs jobs in container mode.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ovid2-env": "OVID2_DOCKER_IMAGE",
+              "x-ovid2-restart": [
+                "worker"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "mcp": {
+          "additionalProperties": false,
+          "properties": {
+            "bind": {
+              "description": "Address and port the MCP server listens on.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ovid2-env": "OVID2_MCP_BIND",
+              "x-ovid2-restart": [
+                "mcp"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "paths": {
+          "additionalProperties": false,
+          "properties": {
+            "credentials_dir": {
+              "description": "Folder of credential files mounted into runs.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ovid2-env": "OVID2_CREDENTIALS_DIR",
+              "x-ovid2-restart": [
+                "worker"
+              ]
+            },
+            "data_dir": {
+              "description": "Root folder of pipeline data on this host.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ovid2-env": "OVID2_DATA_DIR",
+              "x-ovid2-restart": [
+                "web",
+                "worker"
+              ]
+            },
+            "material_dir": {
+              "description": "Reference material: CDM files, vocabularies, lists.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ovid2-env": "OVID2_MATERIAL_DIR",
+              "x-ovid2-restart": [
+                "web",
+                "worker"
+              ]
+            },
+            "pipeline_packages_dir": {
+              "description": "Folder holding the ovid2_pipelines package tree.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ovid2-env": "OVID2_PIPELINE_PACKAGES_DIR",
+              "x-ovid2-restart": [
+                "web",
+                "worker"
+              ]
+            },
+            "work_dir": {
+              "description": "Scratch folder for run state and event logs.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ovid2-env": "OVID2_WORK_DIR",
+              "x-ovid2-restart": [
+                "web",
+                "worker"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "secrets_scope_mode": {
+          "description": "Whether a run that reads a secret outside its scope is refused or only logged.",
+          "enum": [
+            "enforce",
+            "warn",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-ovid2-env": "OVID2_SECRETS_SCOPE_MODE",
+          "x-ovid2-restart": [
+            "web",
+            "worker"
+          ]
+        },
+        "sizing": {
+          "additionalProperties": false,
+          "properties": {
+            "spark_mode": {
+              "description": "Spark layout for container runs.",
+              "enum": [
+                "cluster",
+                "local",
+                null
+              ],
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ovid2-env": "OVID2_SPARK_MODE",
+              "x-ovid2-restart": [
+                "worker"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "web": {
+          "additionalProperties": false,
+          "properties": {
+            "bind": {
+              "description": "Address and port the web panel listens on.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ovid2-env": "OVID2_WEB_BIND",
+              "x-ovid2-restart": [
+                "web"
+              ]
+            },
+            "max_parallel_jobs": {
+              "description": "How many jobs the worker runs at the same time.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "x-ovid2-env": "OVID2_WEB_MAX_PARALLEL_JOBS",
+              "x-ovid2-restart": [
+                "worker"
+              ]
+            },
+            "public_url": {
+              "description": "The URL people use to reach the panel (links in notifications, MCP upstream).",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-ovid2-env": "OVID2_WEB_URL",
+              "x-ovid2-restart": [
+                "web",
+                "worker",
+                "mcp"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "settings": {
+      "$ref": "#/$defs/GlobalSettings"
+    },
+    "workspaces": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "additionalProperties": {
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "connections": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "args": {
+                  "type": "object"
+                },
+                "secret_ref": {
+                  "description": "Name of the secrets file that holds this resource's credentials.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "engines": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "args": {
+                  "type": "object"
+                },
+                "secret_ref": {
+                  "description": "Name of the secrets file that holds this resource's credentials.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "llms": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "args": {
+                  "type": "object"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "secret_ref": {
+                  "description": "Name of the secrets file that holds this resource's credentials.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "provider"
+              ],
+              "type": "object"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Per-workspace resources. Listed items are created or updated.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "ovid2_profile"
+  ],
+  "title": "Ovid2 settings profile",
+  "type": "object"
+}

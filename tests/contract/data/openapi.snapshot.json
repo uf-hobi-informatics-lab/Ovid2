@@ -365,6 +365,39 @@
         "title": "ApprovalSummary",
         "type": "object"
       },
+      "AssistantDraftComplete": {
+        "description": "Body of ``POST /api/v1/assistant/drafts/{id}:complete``.\n\nWhat an *API draft* (draft run, draft report) created, reported by the\nbrowser after it ran the draft request; a plan verifies it server-side\n(the job / report must exist in the caller's workspace) before moving on.",
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "report_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Id"
+          }
+        },
+        "title": "AssistantDraftComplete",
+        "type": "object"
+      },
       "AtlasLayoutWrite": {
         "description": "Body of ``PUT /atlas/layouts/{name}``: one shared saved view.",
         "properties": {
@@ -4852,6 +4885,91 @@
         "title": "PipelineWrite",
         "type": "object"
       },
+      "ProfileApply": {
+        "description": "Body of ``POST /settings/profiles/{name}:apply``.",
+        "properties": {
+          "confirm_auth_off": {
+            "default": false,
+            "description": "Explicit confirmation that this profile may switch sign-in off.",
+            "title": "Confirm Auth Off",
+            "type": "boolean"
+          },
+          "sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`sha` of the preview the operator saw; a stale one is refused (409).",
+            "title": "Sha"
+          }
+        },
+        "title": "ProfileApply",
+        "type": "object"
+      },
+      "ProfileCapture": {
+        "description": "Body of ``POST /settings/profiles/{name}:capture``.",
+        "properties": {
+          "description": {
+            "default": "",
+            "description": "Optional one-line description.",
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "title": "ProfileCapture",
+        "type": "object"
+      },
+      "ProfileSave": {
+        "description": "Body of ``PUT /settings/profiles/{name}``: the profile in one of two forms.",
+        "properties": {
+          "doc": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The profile as a document (form editor); patched into the stored text.",
+            "title": "Doc"
+          },
+          "yaml": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The profile as YAML text (YAML editor).",
+            "title": "Yaml"
+          }
+        },
+        "title": "ProfileSave",
+        "type": "object"
+      },
+      "ProfileText": {
+        "description": "YAML text to check.",
+        "properties": {
+          "yaml": {
+            "description": "The profile as YAML text.",
+            "title": "Yaml",
+            "type": "string"
+          }
+        },
+        "required": [
+          "yaml"
+        ],
+        "title": "ProfileText",
+        "type": "object"
+      },
       "ReportCreateRequest": {
         "description": "Body of ``POST /api/v1/reports`` and ``POST /api/v1/report-drafts``.\n\nGive ``template_id`` *or* ``layout`` (a ``report_layout.v1`` document);\nwith neither, the source's first recommended template is used.",
         "properties": {
@@ -8503,6 +8621,30 @@
         ]
       }
     },
+    "/api/v1/addresses:options": {
+      "get": {
+        "description": "Return the shared location picker's accounts (with pick rules) and saved locations.",
+        "operationId": "api_location_pick_options_api_v1_addresses_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Location Pick Options Api V1 Addresses Options Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Storage accounts and saved locations for the location picker",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
     "/api/v1/addresses:resolve": {
       "post": {
         "description": "Reuse the address with this exact location, or create one; 400 on a bad pick.",
@@ -8741,6 +8883,253 @@
           }
         },
         "summary": "Deny a pending destructive operation",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/assistant/drafts/{draft_id}": {
+      "get": {
+        "description": "Return the draft's operation, values, missing slots and status (404 if not yours).",
+        "operationId": "api_get_assistant_draft_api_v1_assistant_drafts__draft_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Get Assistant Draft Api V1 Assistant Drafts  Draft Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get one of the current user's assistant drafts",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/assistant/drafts/{draft_id}:complete": {
+      "post": {
+        "description": "Mark the caller's draft submitted; a plan verifies the result itself.",
+        "operationId": "api_complete_assistant_draft_api_v1_assistant_drafts__draft_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantDraftComplete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Complete Assistant Draft Api V1 Assistant Drafts  Draft Id  Complete Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record what an assistant API draft created (draft run / report)",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/assistant/operations": {
+      "get": {
+        "description": "Return the closed operation catalogue (ids, slots, pages, verify rules).",
+        "operationId": "api_assistant_operations_api_v1_assistant_operations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {},
+                  "title": "Response Api Assistant Operations Api V1 Assistant Operations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the operations the assistant can open in draft mode",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/assistant/plans": {
+      "get": {
+        "description": "Return active / paused plans, newest first (at most 5).",
+        "operationId": "api_list_assistant_plans_api_v1_assistant_plans_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {},
+                  "title": "Response Api List Assistant Plans Api V1 Assistant Plans Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List the current user's active assistant plans",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/assistant/plans/{plan_id}": {
+      "get": {
+        "description": "Run the current step's verify rule; ``open`` names the next draft when it opened.",
+        "operationId": "api_get_assistant_plan_api_v1_assistant_plans__plan_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Get Assistant Plan Api V1 Assistant Plans  Plan Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify the current step of an assistant plan and return its state",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/assistant/plans/{plan_id}:{action}": {
+      "post": {
+        "description": "``skip`` opens the next step, ``retry`` re-opens this one, ``cancel`` stops the plan.\n\nCancelling undoes nothing that was already created.",
+        "operationId": "api_act_assistant_plan_api_v1_assistant_plans__plan_id___action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Act Assistant Plan Api V1 Assistant Plans  Plan Id   Action  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Skip, retry or cancel the current step of an assistant plan",
         "tags": [
           "v1"
         ]
@@ -17498,6 +17887,418 @@
           }
         },
         "summary": "Persist the global runtime settings",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/settings/profiles": {
+      "get": {
+        "description": "Return every stored profile, the active one, and whether the installation drifted.",
+        "operationId": "api_list_profiles_api_v1_settings_profiles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api List Profiles Api V1 Settings Profiles Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List stored settings profiles and the active one",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/settings/profiles/current": {
+      "get": {
+        "description": "Capture the live installation (not stored). Secrets appear as file names only.",
+        "operationId": "api_profile_current_api_v1_settings_profiles_current_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Profile Current Api V1 Settings Profiles Current Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The live installation as a profile document",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/settings/profiles/schema": {
+      "get": {
+        "description": "Return the schema both profile editors are drawn from.",
+        "operationId": "api_profile_schema_api_v1_settings_profiles_schema_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Profile Schema Api V1 Settings Profiles Schema Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "JSON schema of a settings profile",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/settings/profiles/{name}": {
+      "delete": {
+        "description": "Delete a stored profile (approval-gated; the active profile is refused).",
+        "operationId": "api_delete_profile_api_v1_settings_profiles__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Delete Profile Api V1 Settings Profiles  Name  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete a stored profile",
+        "tags": [
+          "v1"
+        ]
+      },
+      "get": {
+        "description": "Return a stored profile as text, as a document, and its findings.",
+        "operationId": "api_get_profile_api_v1_settings_profiles__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Get Profile Api V1 Settings Profiles  Name  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get one stored profile",
+        "tags": [
+          "v1"
+        ]
+      },
+      "put": {
+        "description": "Store a profile. Storing changes nothing in the installation; applying does.",
+        "operationId": "api_put_profile_api_v1_settings_profiles__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Put Profile Api V1 Settings Profiles  Name  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create or replace a stored profile",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/settings/profiles/{name}:apply": {
+      "post": {
+        "description": "Apply every section except ``runtime``.\n\n``400`` while any error or blocker stands, ``409`` when the installation\nchanged since the preview, ``202`` when the profile switches sign-in off\n(a second administrator action approves it), ``500`` when a write failed\n(the previous state is re-applied).",
+        "operationId": "api_apply_profile_api_v1_settings_profiles__name__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileApply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Apply Profile Api V1 Settings Profiles  Name  Apply Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply a stored profile to the installation",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/settings/profiles/{name}:capture": {
+      "post": {
+        "description": "Capture the live settings under ``name`` (replaces a profile of that name).",
+        "operationId": "api_capture_profile_api_v1_settings_profiles__name__capture_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileCapture"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Capture Profile Api V1 Settings Profiles  Name  Capture Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Store the live installation as a profile",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/settings/profiles/{name}:preview": {
+      "post": {
+        "description": "Return the changes, findings and the preview ``sha``. Writes nothing.",
+        "operationId": "api_preview_profile_api_v1_settings_profiles__name__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Preview Profile Api V1 Settings Profiles  Name  Preview Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What applying a profile would change",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/settings/profiles:validate": {
+      "post": {
+        "description": "Return the syntax, schema and safety findings for YAML text.",
+        "operationId": "api_validate_profile_api_v1_settings_profiles_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileText"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Validate Profile Api V1 Settings Profiles Validate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check profile YAML without storing it",
         "tags": [
           "v1"
         ]

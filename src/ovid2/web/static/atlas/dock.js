@@ -143,9 +143,9 @@ async function overview(n) {
     html += factsDl([
       ["kind", esc(m.kind_label)],
       ["package", m.pipeline ? nodeLink("package:" + m.pipeline, m.pipeline) : ""],
-      ["input", m.input_address ? nodeLink("address:" + m.input_address, m.input_address) : '<span class="nw-muted">chosen per run</span>'],
+      ["input", m.input_address ? nodeLink("address:" + m.input_address, m.input_address) : '<span class="nw-muted">choose at run time</span>'],
       ["engine", nodeLink("engine:" + m.engine, m.engine)],
-      ["output", m.output_address ? nodeLink("address:" + m.output_address, m.output_address) : '<span class="nw-muted">chosen per run</span>'],
+      ["output", m.output_address ? nodeLink("address:" + m.output_address, m.output_address) : '<span class="nw-muted">choose at run time</span>'],
       ["tables", esc((m.tables || []).join(", "))],
       ["trigger", esc(m.trigger) + (m.enabled ? "" : " (disabled)")],
       ["last run", job ? '<span class="atl-status ' + statusClass(jobStatus(job)) + '">' + esc(jobStatus(job)) + "</span> " + esc((job.submitted_at || "").slice(0, 19).replace("T", " ")) : "—"],
@@ -516,7 +516,7 @@ async function ioTab(n) {
     const dsp = String(a.meta.dataspace_path || "").replace(/^\/+/, "");
     return { connection: a.meta.connection, path: dsp.startsWith(a.meta.connection + "/") ? dsp.slice(a.meta.connection.length + 1) : "" };
   };
-  const label = (name) => { const a = name && addrNode(name); return a ? (a.meta.connection ? a.meta.connection + ":" : "") + (a.label || a.name) : name || "chosen per run"; };
+  const label = (name) => { const a = name && addrNode(name); return a ? (a.meta.connection ? a.meta.connection + ":" : "") + (a.label || a.name) : name || "choose at run time"; };
   const pending = { input_address: d.input_address, output_address: d.output_address, engine: d.engine };
   const triggers = ["manual", "cron", "interval", "watch"];
   bodyEl.innerHTML = '<form class="atl-form atl-io" data-visibility-root>' + lockNote(n) +

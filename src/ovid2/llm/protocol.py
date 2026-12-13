@@ -27,6 +27,17 @@ relayed verbatim to the browser as Server-Sent Events by
 ``ui_action``   ``id``, ``name``, ``description``, ``args`` — a cosmetic,
                 browser-only change (e.g. page theme). No HTTP call; the
                 browser re-validates ``args``, applies them, offers Undo
+``intent``      ``route``, ``operation``, ``confidence``, ``accepted``,
+                ``connection``, ``rationale`` — System 1's routing choice
+``draft_form``  ``id``, ``operation``, ``label``, ``handler``, ``slots``,
+                ``missing`` — open one operation in draft mode (the web
+                tier re-validates, persists it and adds ``draft_id`` +
+                ``url`` or ``draft``); nothing is saved until the human submits
+``plan``        ``id``, ``title``, ``steps`` (``operation``, ``label``,
+                ``slots``, ``missing``) — several operations in order; the
+                web tier persists it and opens step 1 (+ ``plan_id``)
+``refusal``     ``code`` (closed list), ``message`` — the request is not
+                supported; the turn ends without the general model
 ``error``       ``code``, ``message``
 ``done``        ``route``, ``elapsed_ms``, ``ok``
 ==============  ==========================================================
@@ -61,6 +72,10 @@ EVENT_TYPES: frozenset[str] = frozenset(
         "proposal",
         "open_draft",
         "ui_action",
+        "intent",
+        "draft_form",
+        "plan",
+        "refusal",
     }
 )
 
@@ -167,6 +182,19 @@ class Provider(abc.ABC):
             ProviderError: On transport failure.
         """
         raise NotImplementedError(f"{self.provider_name} cannot answer general questions.")
+
+    def route(self, messages: list[ChatMessage], system_prompt: str) -> str:
+        """Return System 1's raw routing reply (one JSON object as text).
+
+        ``system_prompt`` is the router prompt built by
+        :func:`ovid2.llm.intent.build_router_prompt`.
+
+        Raises:
+            NotImplementedError: When the provider cannot route (the router
+                then falls back to :meth:`decide`, then to the general LLM).
+            ProviderError: On transport failure.
+        """
+        raise NotImplementedError(f"{self.provider_name} cannot route operations.")
 
     def decide(self, messages: list[ChatMessage]) -> Decision:
         """Return a System 1 decision for the conversation.

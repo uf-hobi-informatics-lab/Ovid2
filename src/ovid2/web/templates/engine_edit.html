@@ -1,78 +1,70 @@
 {% extends "base.html" %}
-{% block title %}{{ 'New warehouse' if mode == 'new' else 'Edit warehouse ' + name }} &mdash; Ovid2{% endblock %}
+{% block title %}{{ 'New engine' if mode == 'new' else 'Edit engine ' + name }} &mdash; Ovid2{% endblock %}
 {% block content %}
 {% import "_help.html" as help %}
 {% import "_field.html" as fld %}
-<section class="page">
-  <p><a href="/warehouses">&larr; all warehouses</a></p>
-  <h1>
-    {% if mode == 'new' %}New warehouse
-    {% else %}Edit warehouse: <span class="mono">{{ name }}</span>{% endif %}
-    {% call help.tip_block(label="About warehouses") %}
-      Warehouses control <em>compute only</em> &mdash; the JVM heap, executor
-      count, Databricks cluster, or Snowflake warehouse. Application logic
-      (formatters, mappers, fixers) is identical regardless of the warehouse.
-      Snowpark disables Spark-only capabilities (broadcast hints,
-      <code>input_file_name()</code>, pandas UDFs); pipelines that depend on
-      those must run under a Spark-family warehouse.
-    {% endcall %}
-  </h1>
+{% import "_form.html" as form with context %}
+{% set engine_tip %}
+  Engines control <em>compute only</em> &mdash; the JVM heap, executor
+  count, Databricks cluster, Snowflake warehouse or DuckDB process.
+  Application logic (formatters, mappers, fixers) is identical regardless
+  of the engine.
+{% endset %}
+<section class="page form-page">
+  {{ form.page_head(('New engine' if mode == 'new' else 'Edit engine: ' ~ name),
+                    back_url="/engines", back_label="all engines",
+                    help_text=engine_tip, help_label="About engines", error=error) }}
 
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
-
-
-  <form method="get" action="/engines/new" class="edit-form" style="margin-bottom: 1em;">
-    {% if mode == 'new' %}
-      <div class="form-row">
-        <label for="type_selector">Warehouse type</label>
-        <select id="type_selector" name="type" onchange="this.form.submit()">
-          {% for t in all_types %}
-            <option value="{{ t }}" {% if type == t %}selected{% endif %}>{{ t }}</option>
-          {% endfor %}
-        </select>
-        {{ help.tip("Change the type to reveal the matching fields.") }}
-      </div>
-    {% endif %}
-  </form>
+  <form method="get" action="/engines/new" id="type-form" hidden></form>
 
   <form method="post"
         action="{% if mode == 'new' %}/engines{% else %}/engines/{{ name }}{% endif %}"
         class="edit-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {% if mode == 'new' %}
-      <div class="form-row">
-        <label for="name">Name</label>
-        <input type="text" id="name" name="name" required
-               pattern="[A-Za-z0-9._-]+"
-               placeholder="e.g. pyspark_prod, databricks_dev">
-      </div>
-    {% endif %}
-
     <input type="hidden" name="type" value="{{ type }}">
 
-    <h2>Arguments</h2>
-    {{ fld.table(spec.args, args, "arg_", mode=mode) }}
+    {% call form.section("Basics", icon="engines") %}
+      {% if mode == 'new' %}
+        <div class="form-row">
+          <label for="type_selector">Engine type {{ help.tip("Change the type to reveal the matching fields.") }}</label>
+          <select id="type_selector" name="type" form="type-form" onchange="this.form.submit()">
+            {% for t in all_types %}
+              <option value="{{ t }}" {% if type == t %}selected{% endif %}>{{ t }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="name">Name</label>
+          <input type="text" id="name" name="name" required
+                 pattern="[A-Za-z0-9._-]+"
+                 placeholder="e.g. pyspark_prod, databricks_dev">
+        </div>
+      {% else %}
+        <div class="form-row"><label>Engine type</label><span class="mono">{{ type }}</span></div>
+      {% endif %}
+    {% endcall %}
+
+    {% call form.section("Settings", icon="sliders") %}
+      {{ fld.table(spec.args, args, "arg_", mode=mode) }}
+    {% endcall %}
 
     {% if spec.secrets %}
-      <h2>Secrets {{ help.tip("Values are written to $XDG_CONFIG_HOME/ovid2/secrets.d/ with mode 0600. Leave a field at *** to preserve the existing value.") }}</h2>
-      {{ fld.table(spec.secrets, secrets, "sec_", secret=true, mode=mode) }}
+      {% call form.section("Credentials", help_text="Values are written to $XDG_CONFIG_HOME/ovid2/secrets.d/ with mode 0600. Leave a field at *** to preserve the existing value.", icon="secrets") %}
+        {{ fld.table(spec.secrets, secrets, "sec_", secret=true, mode=mode) }}
+      {% endcall %}
     {% endif %}
 
-    <div class="form-row">
-      <button type="submit" class="button primary">Save</button>
+    {% call form.actions("Save", cancel_url=("/engines/" ~ name) if mode == 'edit' else "/engines") %}
       {% if mode == 'edit' %}
-        <a href="/engines/{{ name }}" class="button">Cancel</a>
-      {% else %}
-        <a href="/warehouses" class="button">Cancel</a>
+        <button type="submit" form="test-form" class="button" data-busy-label="Testing…">Test engine</button>
+        {{ help.tip("Launches ovid2 tools test-engine " ~ name ~ " in a subprocess: builds a session, runs SELECT 1 and tears it down. Unsaved edits are not tested — save first, then test.") }}
       {% endif %}
-    </div>
+    {% endcall %}
   </form>
 
   {% if mode == 'edit' %}
-    <form method="post" action="/engines/{{ name }}/test" class="edit-form" style="margin-top: 1em;">
+    <form method="post" action="/engines/{{ name }}/test" id="test-form" hidden>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="button">Test warehouse</button>
-      {{ help.tip("Launches ovid2 tools test-engine " ~ name ~ " in a subprocess: builds a session, runs SELECT 1 and tears it down. Unsaved edits are not tested — save first, then test.") }}
     </form>
   {% endif %}
 </section>

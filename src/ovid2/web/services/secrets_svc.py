@@ -221,6 +221,41 @@ def list_secrets() -> list[SecretSummary]:
     return summaries
 
 
+def used_by() -> dict[str, list[dict[str, str]]]:
+    """Map each secret name to the resources that reference it by name.
+
+    Reads only the ``secret_ref`` *names* already exposed by the storage
+    account, engine and LLM listings (and the notification SMTP setting) —
+    never a secret file's contents. A listing that fails to load is
+    skipped so one broken config cannot hide the secrets page.
+
+    Returns:
+        ``{secret_name: [{"kind": ..., "name": ..., "href": ...}, ...]}``.
+    """
+    from ovid2.web.services import connections_svc, engines_svc, llms_svc
+
+    refs: dict[str, list[dict[str, str]]] = {}
+
+    def _add(secret: str | None, kind: str, name: str, href: str) -> None:
+        if secret:
+            refs.setdefault(secret, []).append({"kind": kind, "name": name, "href": href})
+
+    sources: list[tuple[str, str, Any]] = [
+        ("storage", "/connections/", connections_svc.list_connections),
+        ("engine", "/engines/", engines_svc.list_engines),
+        ("llm", "/llms/", llms_svc.list_llms),
+    ]
+    for kind, prefix, lister in sources:
+        try:
+            items = lister()
+        except (OSError, ValueError) as exc:
+            logger.warning("secrets used_by: %s listing failed: %s", kind, exc)
+            continue
+        for item in items:
+            _add(getattr(item, "secret_ref", None), kind, item.name, prefix + item.name)
+    return refs
+
+
 def get_secret(name: str) -> SecretDetail | None:
     """Return the shape (keys only) of one secret file, or ``None`` if missing."""
     path = _existing_path(name)

@@ -13,27 +13,22 @@
 {% set trigger_icons = {"manual": "hand", "cron": "clock", "interval": "clock", "watch": "eye"} %}
 {% set n_enabled = workflows | selectattr("enabled") | list | length %}
 {% set n_auto = workflows | rejectattr("trigger_type", "equalto", "manual") | list | length %}
-<section class="page wf-page">
-  <div class="page-header wf-header">
-    <h1>Workflows
-      {% call help.tip_block(label="What is a workflow?") %}
-        <strong>Chain saved pipelines into one automated run.</strong>
-        A workflow is a graph of steps; each step is a saved pipeline.
-        A <em>data</em> link feeds the output of one step into the input of the
-        next. An <em>after</em> link only sets the order, so steps can read and write
-        completely different storage. The workflow is started by its trigger
-        (manual, schedule, interval or a watched folder &mdash; inherited from the
-        first pipeline). If any step fails the run stops and every finished step is
-        rolled back: new tables are removed and overwritten tables are restored.
-      {% endcall %}
-    </h1>
-    <div class="page-actions">
-      <a href="/pipelines" class="button small">{{ icons.icon("workflow", size=15) }} Pipelines</a>
-      {% if can_write %}
-      <a href="/workflows/new" class="button primary">{{ icons.icon("plus", size=16) }} New workflow</a>
-      {% endif %}
-    </div>
-  </div>
+{% import "_cards.html" as cards with context %}
+<section class="page pl-page wf-page">
+  {% set wf_tip %}
+    <strong>Chain saved pipelines into one automated run.</strong>
+    A workflow is a graph of steps; each step is a saved pipeline.
+    A <em>data</em> link feeds the output of one step into the input of the
+    next. An <em>after</em> link only sets the order, so steps can read and write
+    completely different storage. The workflow is started by its trigger
+    (manual, schedule, interval or a watched folder &mdash; inherited from the
+    first pipeline). If any step fails the run stops and every finished step is
+    rolled back: new tables are removed and overwritten tables are restored.
+  {% endset %}
+  {% call cards.header("Workflows", new_url="/workflows/new" if can_write else "", new_label="New workflow",
+                       help_text=wf_tip, help_label="What is a workflow?") %}
+    <a href="/pipelines" class="button small">{{ icons.icon("workflow", size=15) }} Pipelines</a>
+  {% endcall %}
 
   {% if flash %}<div class="flash ok" role="status">{{ flash }}</div>{% endif %}
   {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}

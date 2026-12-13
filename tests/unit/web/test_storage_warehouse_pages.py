@@ -4,7 +4,7 @@ The web panel consolidates the pre-existing Connections, Engines, and
 Addresses resources into two user-facing concepts:
 
 - **Storage accounts** (``/storage``) — backed by connection configs.
-- **Warehouses** (``/warehouses``) — backed by engine configs.
+- **Engines** (``/engines``; ``/warehouses`` redirects) — backed by engine configs.
 
 The underlying on-disk model (connections / engines / addresses JSON,
 drivers, stagers) is unchanged; only presentation is consolidated.
@@ -48,7 +48,7 @@ def test_storage_page_renders_grouped_boxes(web_client, isolated_xdg) -> None:  
     assert 'data-test-cell="st_disc"' in html
     assert 'data-test-connection="st_disc"' in html
     assert 'data-test-all="connections"' in html
-    assert 'closest("[data-test-connection]")' in html
+    assert "/static/card_tests.js" in html
     assert "<table" not in html.split('id="test-all-summary"')[1].split("</section>")[0]
 
 
@@ -60,10 +60,10 @@ def test_storage_page_empty_state(web_client, isolated_xdg) -> None:  # type: ig
 
 
 @pytest.mark.unit
-def test_warehouses_page_renders(web_client) -> None:  # type: ignore[no-untyped-def]
-    r = web_client.get("/warehouses")
+def test_engines_page_renders(web_client) -> None:  # type: ignore[no-untyped-def]
+    r = web_client.get("/engines")
     assert r.status_code == 200
-    assert "Warehouses" in r.text
+    assert "Engines" in r.text
     assert "/engines/new" in r.text
 
 
@@ -75,7 +75,7 @@ def test_warehouses_page_renders_stacked_boxes(web_client, isolated_xdg) -> None
         json={"type": "pyspark", "args": {"spark.executor.memory": "8g"}, "secrets": {}},
     )
     assert r.status_code == 201
-    html = web_client.get("/warehouses").text
+    html = web_client.get("/engines").text
     assert 'class="pl-grid"' in html
     assert 'data-engine-row="wh_box"' in html and 'data-etype="pyspark"' in html
     assert 'class="pl-card"' in html and 'class="pl-flow"' in html
@@ -94,17 +94,17 @@ def test_connections_redirects_to_storage(web_client) -> None:  # type: ignore[n
 
 
 @pytest.mark.unit
-def test_engines_redirects_to_warehouses(web_client) -> None:  # type: ignore[no-untyped-def]
-    r = web_client.get("/engines", follow_redirects=False)
+def test_warehouses_redirects_to_engines(web_client) -> None:  # type: ignore[no-untyped-def]
+    r = web_client.get("/warehouses", follow_redirects=False)
     assert r.status_code in (307, 308)
-    assert r.headers["location"] == "/warehouses"
+    assert r.headers["location"] == "/engines"
 
 
 @pytest.mark.unit
-def test_addresses_redirects_to_storage(web_client) -> None:  # type: ignore[no-untyped-def]
+def test_addresses_is_the_storage_locations_tab(web_client) -> None:  # type: ignore[no-untyped-def]
     r = web_client.get("/addresses", follow_redirects=False)
-    assert r.status_code in (307, 308)
-    assert r.headers["location"] == "/storage"
+    assert r.status_code == 200
+    assert 'class="page-tabs"' in r.text and "Locations" in r.text
 
 
 @pytest.mark.unit
@@ -137,20 +137,20 @@ def test_nav_drops_connections_engines_addresses(web_client) -> None:  # type: i
     r = web_client.get("/")
     assert r.status_code == 200
     body = r.text
-    assert ">Storage accounts<" in body
-    assert ">Warehouses<" in body
+    assert '<span class="nav-label">Storage</span>' in body
+    assert '<span class="nav-label">Engines</span>' in body
     # The old nav labels are gone.
     assert ">Connections<" not in body
-    assert ">Engines<" not in body
+    assert ">Warehouses<" not in body
     assert ">Addresses<" not in body
 
 
 @pytest.mark.unit
-def test_warehouse_new_form_relabelled(web_client) -> None:  # type: ignore[no-untyped-def]
+def test_engine_new_form_relabelled(web_client) -> None:  # type: ignore[no-untyped-def]
     r = web_client.get("/engines/new?type=snowpark")
     assert r.status_code == 200
-    assert "New warehouse" in r.text
-    assert "Warehouse type" in r.text
+    assert "New engine" in r.text
+    assert "Engine type" in r.text
 
 
 @pytest.mark.unit

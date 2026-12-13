@@ -1,0 +1,13 @@
+v: 1
+formatter: visit
+adapter: source_passthrough
+input_file_name: "*visit*.csv"
+sources:
+  visit:
+    glob: "*visit*.csv"
+    lowercase_columns: true
+projections:
+  VISIT_ID: visit_id
+  PATIENT_ID: patient_id
+  VISIT_DATE: visit_date
+  VISIT_TYPE: visit_type

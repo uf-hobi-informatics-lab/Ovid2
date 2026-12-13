@@ -260,7 +260,7 @@ def test_settings_put_persists(web_client, isolated_xdg: Path) -> None:  # type:
 def test_settings_html(web_client, isolated_xdg: Path) -> None:  # type: ignore[no-untyped-def]
     r = web_client.get("/settings")
     assert r.status_code == 200
-    assert "Global settings" in r.text
+    assert "Settings profiles" in r.text
     # HTML POST round-trip works.
     r2 = web_client.post(
         "/settings",

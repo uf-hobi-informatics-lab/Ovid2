@@ -19,7 +19,7 @@ only the executor touches data.**
 
 ## Configure the assistant
 
-1. **Configure → LLMs → + General LLM.** Set:
+1. **Connect → LLMs → + General LLM.** Set:
    - a name;
    - `base_url`, ending in `/v1` (OpenAI, vLLM, NIM, LiteLLM, Ollama, or
      your gateway);
@@ -39,7 +39,7 @@ only the executor touches data.**
 
 ### Routing settings
 
-All of these are on **Configure → LLMs → Routing** and are stored under
+All of these are on **Connect → LLMs → Routing** and are stored under
 `llm` in `settings.json`.
 
 | Setting | Default | What it does |

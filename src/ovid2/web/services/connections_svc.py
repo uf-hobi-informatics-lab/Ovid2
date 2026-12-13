@@ -508,3 +508,17 @@ def test_connection_via_driver(name: str) -> ConnectionTestReport:
         message=str(result.get("message", "")),
         detail=dict(result.get("detail") or {}),
     )
+
+
+def validate_payload(type_name: str, args: dict[str, Any]) -> None:
+    """Check a connection's type and non-secret arguments without writing.
+
+    Raises:
+        ConnectionError: when the type is unknown or the arguments do not fit it.
+    """
+    if type_name not in _connections.CONNECTION_TYPE_MAP:
+        raise ConnectionError(
+            f"Unknown connection type '{type_name}'. "
+            f"Registered: {sorted(_connections.CONNECTION_TYPE_MAP.keys())}."
+        )
+    _validate_args_against_spec(type_name, dict(args), {})

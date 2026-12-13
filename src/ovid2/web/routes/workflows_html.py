@@ -23,6 +23,7 @@ from ovid2.web.auth.deps import require_capability
 from ovid2.web.auth.roles import Capability
 from ovid2.web.services import (
     addresses_svc,
+    assistant_drafts_svc,
     pipelines_svc,
     workflow_runner_svc,
     workflows_svc,
@@ -228,7 +229,7 @@ def workflow_duplicate_post(name: str, new_name: str = Form("")) -> RedirectResp
     include_in_schema=False,
     dependencies=[Depends(require_csrf), Depends(require_capability(Capability.SUBMIT_JOBS))],
 )
-def workflow_run_post(name: str) -> RedirectResponse:
+async def workflow_run_post(request: Request, name: str) -> RedirectResponse:
     """Start a run and open its live view."""
     detail = workflows_svc.get_workflow(name)
     if detail is None:
@@ -237,6 +238,8 @@ def workflow_run_post(name: str) -> RedirectResponse:
         run_id = workflow_runner_svc.start_run(detail, trigger="manual", actor="web")
     except workflow_runner_svc.WorkflowRunError as exc:
         return _back(error=str(exc))
+    form = {k: str(v) for k, v in (await request.form()).items()}
+    assistant_drafts_svc.complete_from_form(request, form, {"name": name})
     return RedirectResponse(url=f"/workflows/{name}/runs/{run_id}", status_code=303)
 
 

@@ -260,6 +260,22 @@ export function runView(n) {
 }
 
 /*
+ * A workflow step's run view while its workflow run is live. ``wfStatus``
+ * is the step's status in that run (``beam.stepStatus``), or null when the
+ * workflow is not running. A step that has not started yet (``waiting``) or
+ * was skipped shows no job at all, so the config's previous run does not
+ * colour it; an active step shows its config's live job (``queued`` until
+ * that job appears); a finished step shows its latest run.
+ */
+export function stepRunView(n, wfStatus) {
+  if (!wfStatus) return runView(n);
+  if (wfStatus === "waiting" || wfStatus === "skipped") return { job: null, st: wfStatus, last: null };
+  const v = runView(n);
+  if ((wfStatus === "running" || wfStatus === "queued") && !v.job) return { job: null, st: "queued", last: null };
+  return v;
+}
+
+/*
  * The card clock: ticks while a job is live (frozen while paused), else
  * shows how long the latest run took; ``--:--`` before the first run.
  */
@@ -324,19 +340,35 @@ function locHealth(loc) {
   return k ? '<span class="atl-hb is-bad">✚ ' + k + " checks</span>" : '<span class="atl-hb">✚ healthy</span>';
 }
 
+/* The small IN / OUT kicker that, with the chip's colour, tells the two sides apart. */
+const LOC_KICKER = { input: "in", output: "out" };
+
+/*
+ * A saved location's text. With the account shown it is two lines — the
+ * icon, kicker and ``account:`` on top, the path below — so a long
+ * ``account: folder/path`` never runs as one wide line. Returns
+ * ``{html, twoLine}``.
+ */
+export function locTextHtml(loc, { icon = "", kicker = "", short = false } = {}) {
+  const kick = kicker ? '<span class="kk" aria-hidden="true">' + esc(kicker) + "</span>" : "";
+  if (loc.state === "ok" && loc.account && !short) {
+    return { twoLine: true, html: '<span class="l1">' + icon + kick + '<span class="k">' + esc(loc.account) + ':</span></span><span class="p">' + esc(loc.path) + "</span>" };
+  }
+  const p = loc.state === "ok" && loc.account ? loc.path : loc.text;
+  return { twoLine: false, html: icon + kick + '<span class="p">' + esc(p) + "</span>" };
+}
+
 /*
  * A location button (one end of a line). ``opts.short`` hides the account
  * prefix (workflow chains; it stays in the tooltip). ``role`` marks a
- * drop end.
+ * drop end and picks the chip's colour (input teal, output amber).
  */
 export function locButton(role, loc, opts = {}) {
   const drag = loc.id && loc.state !== "perrun" && state.caps.write ? ' draggable="true" data-drag-id="' + esc(loc.id) + '"' : "";
-  const text = loc.state === "ok" && loc.account
-    ? (opts.short ? "" : '<span class="k">' + esc(loc.account) + ":</span>") + '<span class="p">' + esc(loc.path) + "</span>"
-    : '<span class="p">' + esc(loc.text) + "</span>";
+  const t = locTextHtml(loc, { icon: loc.icon ? storageIconHtml(loc.icon) : "", kicker: LOC_KICKER[role] || "", short: opts.short });
   const title = loc.state === "ok" ? role + " · " + loc.text + (loc.title.includes("(") ? " " + loc.title.slice(loc.title.indexOf("(")) : "") : loc.title;
-  const inner = (loc.icon ? storageIconHtml(loc.icon) : "") + text + locHealth(loc);
-  const cls = "atl-loc is-" + role + " is-" + loc.state + (opts.cls ? " " + opts.cls : "");
+  const inner = t.html + locHealth(loc);
+  const cls = "atl-loc is-" + role + " is-" + loc.state + (t.twoLine ? " is-2l" : "") + (opts.cls ? " " + opts.cls : "");
   const attrs = ' data-role="' + esc(role) + '"' + (opts.step ? ' data-step="' + esc(opts.step) + '" data-config="' + esc(opts.config || "") + '"' : "");
   if (!loc.id) return '<span class="' + cls + '"' + attrs + ' title="' + esc(title) + '">' + inner + "</span>";
   return '<button type="button" class="' + cls + '" data-part-id="' + esc(loc.id) + '"' + attrs + drag + ' title="' + esc(title) + '">' + inner + "</button>";
@@ -370,12 +402,17 @@ export function wireHtml(a, b, cls) {
   return '<span class="atl-wire' + (cls ? " " + cls : "") + (flows ? " is-flow" : "") + '" aria-hidden="true"></span>';
 }
 
-/* The trigger chip at the left end of a line; ``ownerId`` is the node it opens. */
+/*
+ * The trigger chip at the left end of a line, on two lines: the "start"
+ * kicker and the next fire time, then the icon and the trigger text.
+ * ``ownerId`` is the node it opens.
+ */
 export function triggerHtml(meta, ownerId) {
   const t = triggerModel(meta, fmtWhen);
   return '<button type="button" class="atl-trig t-' + esc(t.type) + (t.off ? " is-off" : "") + '" data-trigger-of="' + esc(ownerId) + '" title="' + esc(t.title) + '" aria-label="' + esc(t.title) + '">' +
-    '<span class="atl-ico is-trig" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false">' + ICONS[t.icon] + "</svg></span>" +
-    '<span class="tt">' + esc(t.text) + "</span>" + (t.next ? '<span class="tn">' + esc(t.next) + "</span>" : "") + "</button>";
+    '<span class="tr1"><span class="tk" aria-hidden="true">start</span>' + (t.next ? '<span class="tn">next ' + esc(t.next) + "</span>" : "") + "</span>" +
+    '<span class="tr2"><span class="atl-ico is-trig" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false">' + ICONS[t.icon] + "</svg></span>" +
+    '<span class="tt">' + esc(t.text) + "</span></span></button>";
 }
 
 function jobCounts(job) {
@@ -478,10 +515,11 @@ function algoHtml(b, vis) {
  * The pipeline rectangle: name + algorithm + engine (left), clock +
  * transport over the table count (right). ``opts.label`` replaces the name
  * (a workflow step), ``opts.badges`` adds header badges, ``opts.step``
- * marks a workflow step.
+ * marks a workflow step and ``opts.wfStatus`` is its status in the live
+ * workflow run (see ``stepRunView``).
  */
 export function bodyHtml(n, beam, density = "normal", opts = {}) {
-  const v = runView(n);
+  const v = stepRunView(n, opts.wfStatus);
   const b = beamModel(n, beam);
   const vis = beamVisibility(state.layers);
   const name = opts.label || n.label;

@@ -6,28 +6,28 @@ audience: [user, admin]
 
 ## LLMs
 
-**Configure → LLMs** (`/llms`, needs `manage_config`) holds the
+**Connect → LLMs** (`/llms`, needs `manage_config`) holds the
 assistant's model connections and its routing: general model, System 1
 model, confidence threshold, and tools on or off. Full guide:
 [Assistant & agents](../07-assistant/index.md).
 
 ## Secrets
 
-**Configure → Secrets** (`/secrets`, needs `manage_secrets`) lists every
+**Connect → Secrets** (`/secrets`, needs `manage_secrets`) lists every
 file in `secrets.d/` with its keys, file mode and modification time. You
 can create, update or delete a secret. **Secret values are never
 displayed.** The page only shows key names. Forms are CSRF-protected.
 
 ## CDMs
 
-**Configure → CDMs** (`/cdms`) lists every registered data model as a
+**Admin → CDMs** (`/cdms`) lists every registered data model as a
 card: origin and number of tables. Open one to browse its tables, fields,
 types, keys and valuesets. Everyone can see this page. Researchers:
 [Data & data models](../05-data/index.md).
 
 ## Settings
 
-**Configure → Settings** (`/settings`, `admin_all`) edits
+**Admin → Settings** (`/settings`, `admin_all`) edits
 `$XDG_CONFIG_HOME/ovid2/settings.json`:
 
 | Section | Keys |
@@ -44,7 +44,7 @@ file. See [Configuration](../08-operations/configuration.md).
 
 ## Setup wizard
 
-**Configure → Setup wizard** (`/install`, `admin_all`) is a checklist for
+**Admin → Setup wizard** (`/install`, `admin_all`) is a checklist for
 a fresh server:
 
 1. Bootstrap the XDG tree (same as `ovid2 init`).

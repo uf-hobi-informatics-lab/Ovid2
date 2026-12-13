@@ -564,7 +564,7 @@ def test_viewer_cannot_save_views_or_pause(seeded: Path, monkeypatch: pytest.Mon
 _STATIC = Path(__file__).resolve().parents[3] / "src" / "ovid2" / "web" / "static"
 
 _LAYOUT_PROBE = r"""
-import { buildLanes, orderLanes, laneConfigs, fitLanes, visibleColumns, groupLanes, dagLayout, workflowSeps, WF_SEP, LANE_MIN, LANE_GAP, GROUP_GAP, GROUP_HEAD } from "__LAYOUT__";
+import { buildLanes, orderLanes, laneConfigs, fitLanes, visibleColumns, groupLanes, dagLayout, workflowSeps, WF_SEP, WF_PAD, DAG_ROW_GAP, LANE_MIN, LANE_GAP, GROUP_GAP, GROUP_HEAD } from "__LAYOUT__";
 const nodes = [], edges = [];
 const add = (kind, name, layer, meta = {}) => nodes.push({ id: kind + ":" + name, kind, name, layer, meta });
 add("engine", "spark", "compute"); add("engine", "duck", "compute"); add("engine", "idle", "compute");
@@ -629,6 +629,11 @@ console.log(JSON.stringify({
   nWorkflows: floated.filter((l) => l.kind === "workflow").length,
   fitSeps: fitLanes(lanes.map((l) => l.weight), 2000, { groups: groups.length, seps: 3 }),
   fitSeps0: fitLanes(lanes.map((l) => l.weight), 2000, { groups: groups.length, seps: 0 }),
+  fitRows: fitLanes([1, 3], 1000, { gap: 0 }),
+  fitPad: fitLanes([1, 3], 1000, { gap: 0, rowGap: 0, padded: 2 }),
+  wfPad: WF_PAD,
+  fitRows0: fitLanes([1, 3], 1000, { gap: 0, rowGap: 0 }),
+  rowGap: DAG_ROW_GAP,
   fillsExactly: fitBig.laneH * lanes.length + LANE_GAP * (lanes.length + 1) <= 2000 &&
     (fitBig.laneH + 1) * lanes.length + LANE_GAP * (lanes.length + 1) > 2000,
   colsNoCompute: visibleColumns(new Set(["algorithm", "storage"])).map((c) => c.key),
@@ -754,12 +759,28 @@ def test_layout_reserves_room_for_workflow_dividers(tmp_path: Path) -> None:
     )
 
 
+def test_layout_reserves_room_for_workflow_padding(tmp_path: Path) -> None:
+    """Each workflow slab is padded top and bottom by ``WF_PAD``; ``fitLanes``
+    takes that padding off the rows and the CSS grows the slab to match."""
+    r = _run_probe(tmp_path)
+    assert r["wfPad"] > 0
+    assert r["fitPad"]["laneH"] == (1000 - 2 * 2 * r["wfPad"]) // 4
+    css = (_STATIC / "ovid2.css").read_text(encoding="utf-8")
+    js = (_STATIC / "atlas" / "atlas.js").read_text(encoding="utf-8")
+    assert "padding: var(--wf-pad, 8px)" in css and "2 * var(--wf-pad, 8px)" in css
+    assert '"--wf-pad", WF_PAD' in js and "padded: shown.filter(" in js
+
+
 def test_layout_lanes_fill_the_height_then_scroll(tmp_path: Path) -> None:
-    """Lanes share the canvas height exactly; below one line they scroll."""
+    """Lanes share the canvas height exactly; below two lines they scroll.
+
+    A pipeline never drops to one line: the floor is a two-line card, so a
+    crowded board scrolls at ``normal`` density instead of going compact.
+    """
     r = _run_probe(tmp_path)
     assert r["fillsExactly"] is True and r["fitBig"]["scroll"] is False
     assert r["fitBig"]["density"] == "roomy"
-    assert r["fitSmall"] == {"laneH": r["min"], "scroll": True, "density": "compact"}
+    assert r["fitSmall"] == {"laneH": r["min"], "scroll": True, "density": "normal"}
 
 
 def test_atlas_palette_is_readable() -> None:
@@ -912,3 +933,11 @@ def test_navigator_routes(web_client, seeded: Path) -> None:  # type: ignore[no-
     visible = re.sub(r"\{#.*?#\}|<script[^>]*>.*?</script>|<[^>]+>", " ", page, flags=re.S)
     assert "Atlas" not in visible and "atlas" not in visible.lower().replace("atlas-", "")
     assert "<title>Navigator" in page and "data-atlas-fold-all" in page
+
+
+def test_layout_reserves_room_between_parallel_rows(tmp_path: Path) -> None:
+    """A workflow of ``w`` rows holds ``w - 1`` gaps between its parallel pipelines."""
+    r = _run_probe(tmp_path)
+    assert r["rowGap"] == 18
+    assert r["fitRows0"]["laneH"] == 1000 // 4
+    assert r["fitRows"]["laneH"] == (1000 - 2 * r["rowGap"]) // 4

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Warehouse {{ engine.name }} &mdash; Ovid2{% endblock %}
+{% block title %}Engine {{ engine.name }} &mdash; Ovid2{% endblock %}
 {% block content %}
 {% import "_help.html" as help %}
 <section class="page">
-  <p><a href="/warehouses">&larr; all warehouses</a></p>
-  <h1>Warehouse: <span class="mono">{{ engine.name }}</span></h1>
+  <p><a href="/engines">&larr; all engines</a></p>
+  <h1>Engine: <span class="mono">{{ engine.name }}</span></h1>
 
   {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
 
@@ -33,7 +33,7 @@
     </p>
   {% endif %}
 
-  <h2>Secrets {% call help.tip_block() %}Values are masked. Edit the warehouse to change them.{% endcall %}</h2>
+  <h2>Secrets {% call help.tip_block() %}Values are masked. Edit the engine to change them.{% endcall %}</h2>
   {% if engine.secrets %}
     <table class="kv-table">
       <thead><tr><th>Key</th><th>Value</th></tr></thead>
@@ -51,10 +51,10 @@
     <a href="/engines/{{ engine.name }}/edit" class="button primary">Edit</a>
     <form action="/engines/{{ engine.name }}/test" method="post" style="display: inline;">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="button">Test warehouse</button>
+      <button type="submit" class="button" data-busy-label="Testing…">Test engine</button>
     </form>
     <form action="/engines/{{ engine.name }}/delete" method="post" style="display: inline;"
-          onsubmit="return confirm('Delete warehouse {{ engine.name }}?')">
+          onsubmit="return confirm('Delete engine {{ engine.name }}?')">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="button danger">Delete</button>
     </form>

@@ -71,10 +71,10 @@ def test_new_form_has_no_package_dropdown(web_client) -> None:  # type: ignore[n
     assert 'name="pipeline"' not in body
     # watch is the default trigger.
     assert 'value="watch" selected' in body
-    # storage picker + browse.js reused.
-    assert 'data-storage-picker="input"' in body
-    assert 'data-storage-picker="output"' in body
-    assert "/static/browse.js" in body
+    # The shared location picker (rule U5).
+    assert 'data-location-picker="input"' in body
+    assert 'data-location-picker="output"' in body
+    assert "/static/location_picker.js" in body
 
 
 @pytest.mark.unit
@@ -521,7 +521,7 @@ def test_new_form_exposes_open_storage_radios(web_client) -> None:  # type: igno
     body = r.text
     assert body.count('name="input_open"') == 2
     assert body.count('name="output_open"') == 2
-    assert "Keep open" in body
+    assert "Choose at run time" in body
     assert 'data-storage-toggle="input"' in body
     assert 'data-storage-toggle="output"' in body
 
@@ -785,7 +785,10 @@ def test_pipelines_page_lists_storage_accounts_for_open_rows(
     body = r.text
     assert 'name="input_connection"' in body
     assert 'name="output_connection"' in body
-    assert "in_store" in body
+    assert 'data-location-picker="run-input"' in body
+    assert "in_store" in {
+        a["name"] for a in web_client.get("/api/v1/addresses:options").json()["accounts"]
+    }
 
 
 @pytest.mark.unit

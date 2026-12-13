@@ -2,26 +2,24 @@
 {% block title %}{{ 'New address' if mode == 'new' else 'Edit address ' + name }} &mdash; Ovid2{% endblock %}
 {% block content %}
 {% import "_help.html" as help %}
-<section class="page">
-  <p><a href="/addresses">&larr; all addresses</a></p>
-  <h1>
-    {% if mode == 'new' %}New address{% else %}Edit address: <span class="mono">{{ name }}</span>{% endif %} {% call help.tip_block() %}Sensitive keys (<code>password</code>, <code>token</code>, <code>private_key</code>, …) are masked as <code>***</code> in the display. Leave the value at <code>***</code> to preserve the on-disk secret, or replace it to set a new value. Writes always land in <code>$XDG_CONFIG_HOME/ovid2/configs/</code>.{% endcall %}
-  </h1>
+{% import "_form.html" as form with context %}
+<section class="page form-page">
+  {% set legacy_tip %}Sensitive keys (<code>password</code>, <code>token</code>, <code>private_key</code>, …) are masked as <code>***</code> in the display. Leave the value at <code>***</code> to preserve the on-disk secret, or replace it to set a new value. Writes always land in <code>$XDG_CONFIG_HOME/ovid2/configs/</code>.{% endset %}
+  {{ form.page_head(('New location' if mode == 'new' else 'Edit location: ' ~ name), back_url="/addresses",
+                    back_label="all locations", help_text=legacy_tip) }}
 
   {% if mode == 'edit' %}
     <div class="flash warning">
       <strong>Legacy address.</strong>
       This config predates the Connections resource: credentials and
       location live in the same file. New addresses must be built on
-      top of a <a href="/connections">connection</a>. To convert this
+      top of a <a href="/storage">storage account</a>. To convert this
       one, run <code>ovid2 tools migrate-addresses --write</code> on
-      the host or recreate it via <a href="/addresses/new">+ New address</a>.
+      the host or recreate it via <a href="/addresses/new">New location</a>.
     </div>
   {% endif %}
 
-  {% if error %}
-    <div class="flash error">{{ error }}</div>
-  {% endif %}
+  {% if error %}<p class="flash error">{{ error }}</p>{% endif %}
 
   <form method="post"
         action="{% if mode == 'new' %}/addresses{% else %}/addresses/{{ name }}{% endif %}"
@@ -48,7 +46,7 @@
       </select>
     </div>
 
-    <h2>Arguments</h2>
+    {% call form.section("Arguments", icon="sliders") %}
     <table class="kv-table edit">
       <thead>
         <tr><th>Key</th><th>Value</th></tr>
@@ -75,16 +73,9 @@
         {% endfor %}
       </tbody>
     </table>
+    {% endcall %}
 
-
-    <div class="form-row">
-      <button type="submit" class="button primary">Save</button>
-      {% if mode == 'edit' %}
-        <a href="/addresses/{{ name }}" class="button">Cancel</a>
-      {% else %}
-        <a href="/addresses" class="button">Cancel</a>
-      {% endif %}
-    </div>
+    {% call form.actions("Save", cancel_url=("/addresses/" ~ name) if mode == 'edit' else "/addresses") %}{% endcall %}
   </form>
 </section>
 {% endblock %}

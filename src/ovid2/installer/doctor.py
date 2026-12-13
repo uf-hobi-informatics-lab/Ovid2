@@ -394,11 +394,38 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         default=None,
         help="Docker image tag to look up (defaults to $OVID2_DOCKER_IMAGE).",
     )
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help=(
+            "Full system report: services, sign-in, engines and storage, the active "
+            "settings profile and the last true test. Exit code 0 fine, 1 warnings, 2 errors."
+        ),
+    )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="With --full: run the true test (`ovid2 selftest`) now and include it.",
+    )
+    parser.add_argument("--json", action="store_true", help="With --full: print JSON.")
     parser.set_defaults(_command="doctor", _entry=_entry)
 
 
 def _entry(args: argparse.Namespace) -> int:
     """Run every check, print the report, exit non-zero on failures."""
+    if args.full or args.self_test:
+        import json
+
+        from ovid2.installer import report as system_report
+
+        full = system_report.collect_report(self_test=args.self_test)
+        saved = system_report.save_report(full)
+        if args.json:
+            print(json.dumps(full.as_dict(), indent=2))
+        else:
+            print(system_report.format_report(full))
+            print(f"Saved: {saved}")
+        return full.exit_code
     results = run_all_checks(image_ref=args.image)
     print(format_report(results))
     worst = _highest_severity(results)

@@ -59,7 +59,7 @@ Callouts highlight things worth pausing for:
 ## Where the manual lives
 
 The manual is written once, as Markdown under
-`src/ovid2/resources/manual/`, and delivered in two forms:
+`src/ovid2/resources/manual/`, and delivered in three forms:
 
 - **Inside the web panel** at `/manual` (left navigation → *System →
   Manual*). It follows your appearance theme and is available to every
@@ -67,6 +67,37 @@ The manual is written once, as Markdown under
 - **As a static site** built with `ovid2 manual build --out site/`. The
   output is self-contained HTML that works offline, from `file://`, or on
   any static host.
+- **In the terminal** with `ovid2 help` — see below.
+
+## Reading it in the terminal
+
+On a server with no browser, the same pages open in the terminal:
+
+```bash
+ovid2 help                      # the first page
+ovid2 help profiles             # a page, by name or title
+ovid2 help break glass          # any words: the best-matching section
+ovid2 help --search engine      # only list what matches
+```
+
+`ovid2 manual read` is the same command. In a terminal the reader stays open
+and takes one command at a time:
+
+| Type | To |
+| --- | --- |
+| a number | follow that link, or open that search result or contents entry |
+| `/words` | search |
+| `t` | list the chapters and pages |
+| `a` | list the reading paths by audience |
+| `n` / `p` | go to the next / previous page |
+| `b` | go back |
+| `h` | list these commands |
+| `q` | quit |
+
+Every link in a page ends with a number in brackets; the targets are listed
+under the page. Long pages pause a screen at a time — press Enter to go on, or
+type a command. When the output is piped, or with `--plain`, the page is
+printed and the command ends. `NO_COLOR=1` or `--no-color` switches colour off.
 
 The [Reference](../10-reference/index.md) chapter is generated from the
 code itself, so it never drifts. To contribute a page, see

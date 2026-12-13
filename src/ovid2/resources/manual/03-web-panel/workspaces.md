@@ -50,7 +50,7 @@ name is shown instead of a menu.
 
 ## For administrators
 
-**Access → Workspaces** (`/workspaces`, system admins):
+**Admin → Workspaces** (`/workspaces`, system admins):
 
 1. **Create.** Give a name and a *slug*: 2–40 lowercase letters, digits,
    `-` or `_`. The slug can't change later, because it names the

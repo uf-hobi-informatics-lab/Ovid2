@@ -76,7 +76,7 @@ export function storageIcon(type) {
 export function locationModel(ids, byId, role = "input") {
   const list = (ids || []).filter(Boolean);
   if (!list.length) {
-    return { state: "perrun", id: null, account: "", path: "per run", icon: null, text: "per run", title: role + " chosen per run" };
+    return { state: "perrun", id: null, account: "", path: "at run time", icon: null, text: "at run time", title: role + ": choose at run time" };
   }
   const id = list.find((x) => byId.has(x)) || list[0];
   const n = byId.get(id);
@@ -209,10 +209,10 @@ export function stepBoxLabel({ kindLabel, stepId, engine }) {
  * wins, else the status of its config's own job.
  */
 const STEP_TO_STATUS = {
-  waiting: "queued", starting: "running", snapshotting: "running", queued: "queued", running: "running",
+  waiting: "waiting", starting: "running", snapshotting: "running", queued: "queued", running: "running",
   probing: "running", cleaning: "running", rolling_back: "running", done: "done", succeeded: "done",
   completed: "done", failed: "failed", error: "failed", rollback_failed: "failed", rolled_back: "cancelled",
-  cancelled: "cancelled", skipped: "idle", paused: "paused", idle: "idle",
+  cancelled: "cancelled", skipped: "skipped", paused: "paused", idle: "idle",
 };
 
 /* A workflow run's status → head pill status. */
@@ -287,3 +287,4 @@ export function endActive(end, act) {
 export function wireFlows(a, b, act) {
   return endActive(a, act) && endActive(b, act);
 }
+

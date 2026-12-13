@@ -1694,3 +1694,54 @@ tools:
                 type: string
                 enum: [set_report, add_section, update_section, move_section, remove_section, add_block, update_block, move_block, remove_block, set_visibility]
         note: {type: string, maxLength: 200, description: "One-line summary shown to the user."}
+
+  # ---- Operation router (adr-assistant-operation-router) ------------------
+  # Same events System 1 emits: the web tier re-validates the operation
+  # against resources/agent_tools/operations.yaml and the user's own role,
+  # persists the draft / plan, and the browser opens the pre-filled page.
+  # Nothing is saved until the human submits the page.
+  - name: open_operation_draft
+    description: >-
+      UI: open one Ovid2 operation (run_job, create_connection, create_address,
+      create_engine, create_pipeline, run_pipeline, run_workflow, create_report,
+      change_settings, add_llm) in DRAFT mode: the page opens pre-filled with
+      `slots` and the user confirms or completes it. Use slot names and option
+      values exactly as the operation catalogue / list tools give them; leave
+      unknown values out and name them in `missing`. Never put a secret in a slot.
+    ui_action: true
+    capability: use_llm
+    params:
+      type: object
+      additionalProperties: false
+      required: [operation]
+      properties:
+        operation: {type: string, pattern: "^[a-z][a-z0-9_]{1,63}$"}
+        slots: {type: object, description: "Slot name -> value (an object for args / location)."}
+        missing: {type: array, maxItems: 20, items: {type: string, pattern: "^[a-z][a-z0-9_]{0,63}$"}}
+  - name: propose_plan
+    description: >-
+      UI: propose a multi-step PLAN of Ovid2 operations in order (e.g.
+      create_connection -> create_address -> create_pipeline -> run_job ->
+      create_report). The user sees the plan; step 1 opens in draft mode and each
+      next step opens once the previous one is confirmed and verified. A later step
+      may reference an earlier result as "{steps.N.outputs.name}" or
+      "{steps.N.outputs.job_id}" (N is 1-based).
+    ui_action: true
+    capability: use_llm
+    params:
+      type: object
+      additionalProperties: false
+      required: [steps]
+      properties:
+        title: {type: string, maxLength: 160, pattern: "^[^<>]*$"}
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [operation]
+            properties:
+              operation: {type: string, pattern: "^[a-z][a-z0-9_]{1,63}$"}
+              slots: {type: object}

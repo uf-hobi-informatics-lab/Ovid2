@@ -78,8 +78,8 @@ def test_connections_list_renders_test_column_and_buttons(web_client, isolated_x
     # Test result cells wired for each connection
     assert 'data-test-cell="c_one"' in html
     assert 'data-test-cell="c_two"' in html
-    # JS references the REST endpoint
-    assert "/api/v1/connections/" in html
+    # The shared Test script (card_tests.js) calls the REST endpoint.
+    assert "/static/card_tests.js" in html
 
 
 @pytest.mark.unit

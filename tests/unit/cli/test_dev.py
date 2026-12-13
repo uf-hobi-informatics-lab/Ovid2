@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import socket
+import sys
 import threading
 from pathlib import Path
 
@@ -155,7 +156,8 @@ def test_stale_lease_is_reclaimed(dev_env: Path) -> None:
 
 
 @pytest.mark.unit
-def test_live_lease_blocks_explicit_port(dev_env: Path) -> None:
+def test_live_lease_blocks_explicit_port(dev_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(dev, "_is_ovid2_process", lambda _pid: True)
     lease = dev.acquire_lease(name="a", root=dev_env, host="127.0.0.1", port=18112)
     lease.pids = [os.getpid()]
     dev.update_lease(lease)
@@ -258,6 +260,157 @@ def test_parser_wires_dev_subcommands() -> None:
         ["dev", "logs", "x", "worker", "-f"],
         ["dev", "env"],
         ["dev", "restart"],
+        ["dev", "exec", "x", "--", "doctor", "--full"],
+        ["dev", "alias", "x", "--set", "ovid2-x"],
+        ["dev", "alias", "x", "--remove"],
     ):
         args = parser.parse_args(argv)
         assert args._command == "dev"
+    exec_args = parser.parse_args(["dev", "exec", "x", "--", "etl", "--help"])
+    assert exec_args.command[-2:] == ["etl", "--help"]
+
+
+# ---------------------------------------------------------------------------
+# Isolation hardening, commands (aliases) and `dev exec`
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_default_image_is_per_instance() -> None:
+    assert dev.default_image("a") != dev.default_image("b")
+    assert dev.default_image("a").startswith("ovid2:dev-")
+    assert dev.default_image("a").endswith("-a")
+
+
+@pytest.mark.unit
+def test_inherited_run_id_and_scratch_never_reach_an_instance(tmp_path: Path) -> None:
+    base = {
+        "OVID2_INSTANCE_ID": "20260101-000000-abcdef",
+        "OVID2_DUCKDB_SCRATCH_ROOT": "/elsewhere",
+        "OVID2_MCP_WORKSPACE": "theirs",
+        "OVID2_EXECUTION_MODE": "inprocess",
+    }
+    env = dev.instance_env(
+        tmp_path, name="a", host="127.0.0.1", port=1, mcp_port=2, image="i", base=base
+    )
+    assert not set(base) & set(env)
+
+
+@pytest.mark.unit
+def test_meta_env_decides_the_material_folder(tmp_path: Path) -> None:
+    base = {"OVID2_MATERIAL_DIR": "/shared"}
+    assert dev.meta_env(tmp_path, "a", {}, base=base)["OVID2_MATERIAL_DIR"] == "/shared"
+    assert "OVID2_MATERIAL_DIR" not in dev.meta_env(tmp_path, "a", {"material_dir": ""}, base=base)
+    own = dev.meta_env(tmp_path, "a", {"material_dir": "/mine"}, base=base)
+    assert own["OVID2_MATERIAL_DIR"] == "/mine"
+    assert own["OVID2_DOCKER_IMAGE"] == dev.default_image("a")
+
+
+@pytest.mark.unit
+def test_reused_pid_does_not_hold_a_lease(dev_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lease = dev.acquire_lease(name="a", root=dev_env, host="127.0.0.1", port=18114)
+    lease.pids = [os.getpid()]
+    dev.update_lease(lease)
+    monkeypatch.setattr(dev, "_is_ovid2_process", lambda _pid: False)
+    assert not lease.alive()
+    assert dev.acquire_lease(name="b", root=dev_env, host="127.0.0.1", port=18114).name == "b"
+
+
+@pytest.mark.unit
+def test_own_lease_is_kept_across_restarts(dev_env: Path) -> None:
+    root = dev_env / "home" / "a"
+    lease = dev.acquire_lease(name="a", root=root, host="127.0.0.1")
+    kept = dev.reclaim_own_lease(lease.port, name="a", root=root, host="127.0.0.1")
+    assert kept is not None and kept.port == lease.port
+    assert dev.reclaim_own_lease(lease.port, name="b", root=root, host="127.0.0.1") is None
+
+
+@pytest.mark.unit
+def test_up_refuses_production_ports(dev_env: Path) -> None:
+    assert dev._cmd_up(_up_args("a", port=8090)) == 2
+    assert dev._cmd_up(_up_args("a", port=8089)) == 2  # its MCP port would be 8090
+    assert dev.list_leases() == []
+
+
+@pytest.fixture()
+def bin_env(dev_env: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("OVID2_BIN_DIR", str(dev_env / "bin"))
+    for name in ("a", "b"):
+        root = dev.instance_root(name)
+        root.mkdir(parents=True)
+        dev.write_meta(root, {"name": name, "host": "127.0.0.1"})
+    return dev_env / "bin"
+
+
+@pytest.mark.unit
+def test_alias_set_change_and_remove(bin_env: Path) -> None:
+    assert dev._cmd_alias(argparse.Namespace(name="a", set="ovid2-a", remove=False)) == 0
+    assert (bin_env / "ovid2-a").is_file()
+    assert dev.read_meta(dev.instance_root("a"))["alias"] == "ovid2-a"
+    # Another instance cannot take it.
+    assert dev._cmd_alias(argparse.Namespace(name="b", set="ovid2-a", remove=False)) == 2
+    # Renaming removes the old wrapper.
+    assert dev._cmd_alias(argparse.Namespace(name="a", set="ovid2-x", remove=False)) == 0
+    assert not (bin_env / "ovid2-a").exists() and (bin_env / "ovid2-x").is_file()
+    assert dev._cmd_alias(argparse.Namespace(name="a", set=None, remove=True)) == 0
+    assert not (bin_env / "ovid2-x").exists()
+    assert dev.read_meta(dev.instance_root("a"))["alias"] is None
+
+
+@pytest.mark.unit
+def test_a_foreign_file_is_never_overwritten_or_deleted(bin_env: Path) -> None:
+    bin_env.mkdir(parents=True)
+    foreign = bin_env / "ovid2-a"
+    foreign.write_text("#!/bin/sh\necho mine\n")
+    assert "not an Ovid2 alias" in (dev.check_alias("ovid2-a", "a") or "")
+    assert not dev.remove_alias("ovid2-a", "a")
+    assert foreign.read_text() == "#!/bin/sh\necho mine\n"
+
+
+@pytest.mark.unit
+def test_purge_removes_the_instance_command(bin_env: Path) -> None:
+    dev.write_alias("ovid2-b", "b")
+    meta = dev.read_meta(dev.instance_root("b"))
+    meta["alias"] = "ovid2-b"
+    dev.write_meta(dev.instance_root("b"), meta)
+    assert dev._cmd_down(_up_args("b", purge=True)) == 0
+    assert not (bin_env / "ovid2-b").exists()
+    assert not dev.instance_root("b").exists()
+
+
+@pytest.mark.unit
+def test_exec_runs_the_recorded_python_in_the_instance(
+    bin_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = dev.instance_root("a")
+    dev.write_meta(
+        root,
+        {"name": "a", "host": "127.0.0.1", "port": 18100, "mcp_port": 18101,
+         "python": sys.executable, "material_dir": ""},
+    )  # fmt: skip
+    monkeypatch.setenv("OVID2_INSTANCE_ID", "20260101-000000-abcdef")
+    calls: list[tuple[str, list[str], dict[str, str]]] = []
+    monkeypatch.setattr(dev.os, "execve", lambda p, argv, env: calls.append((p, argv, env)))
+    args = argparse.Namespace(name="a", command=["--", "doctor", "--full"])
+    assert dev._cmd_exec(args) == 0
+    python, argv, env = calls[0]
+    assert python == sys.executable
+    assert argv[1:] == ["-m", "ovid2.cli", "doctor", "--full"]
+    assert env["XDG_CONFIG_HOME"] == str(root / "config")
+    assert env["OVID2_DEPLOYMENT"] == "dev"
+    assert "OVID2_INSTANCE_ID" not in env
+    assert dev._cmd_exec(argparse.Namespace(name="zz", command=[])) == 1
+
+
+@pytest.mark.unit
+def test_restart_keeps_the_same_port(dev_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(dev, "_spawn", lambda argv, **_kw: os.getpid())
+    monkeypatch.setattr(dev, "_wait_listening", lambda *a, **k: True)
+    monkeypatch.setattr(dev, "_ensure_image", lambda image: None)
+    monkeypatch.setattr(dev, "_is_ovid2_process", lambda pid: True)
+    monkeypatch.setattr(dev, "_stop_pids", lambda pids, timeout=40.0: None)
+    assert dev._cmd_up(_up_args("a")) == 0
+    first = dev.read_meta(dev.instance_root("a"))["port"]
+    assert dev._cmd_restart(_up_args("a")) == 0
+    assert dev.read_meta(dev.instance_root("a"))["port"] == first
+    assert [lease.port for lease in dev.list_leases()] == [first]

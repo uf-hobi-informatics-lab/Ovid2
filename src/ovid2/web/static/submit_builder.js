@@ -2,14 +2,14 @@
  * Ovid2 job builder — page controller for /submit.
  *
  * Wires the left navigator (collapsible sections, kind chips, pipeline
- * cards, Source / Target storage trees, Options) to the right-hand job
+ * cards, Input / Output location pickers, Options) to the right-hand job
  * graph, and gates the Submit button on completeness.
  *
  * State flows one way: user gestures → hidden form fields (the POST
  * contract is unchanged) → ``state`` → ``graph.render(state)``.
  *
  * Events consumed:
- *   ovid2:slot-change     {role, mode, label, type, …}  (storage_tree.js)
+ *   ovid2:slot-change     {role, mode, label, type, …}  (location_picker.js)
  *   ovid2:options-change                                (submit_plan.js)
  *   ovid2:graph-focus     {slot}                        (job_graph.js)
  * Events emitted:
@@ -20,7 +20,6 @@
  */
 
 import { hydrateLogos, logoForType } from "/static/logos.js";
-import { StorageTree } from "/static/storage_tree.js";
 import { JobGraph } from "/static/job_graph.js";
 
 /* Run-kind flags (``ovid2.web.kinds.kind_choices()``). UI rule U1:
@@ -48,10 +47,8 @@ class JobBuilder {
 
     hydrateLogos(document);
     this.graph = new JobGraph(document.getElementById("job-graph"));
-    this.trees = {};
-    for (const root of form.querySelectorAll("[data-tree-role]")) {
-      this.trees[root.getAttribute("data-tree-role")] = new StorageTree(root, form);
-    }
+    // Input / Output: the shared location picker (location_picker.js)
+    // mounts itself on [data-location-picker] and reports ovid2:slot-change.
     this.bind();
     this.applyKind(false);
     this.restorePipeline();
@@ -233,7 +230,7 @@ class JobBuilder {
   // --------------------------------------------------------- navigation
 
   openSlot(slot) {
-    // The batch id follows from the source — "batch" opens the Source.
+    // The batch id follows from the input — "batch" opens the Input.
     const map = { input: "input", output: "output", pipeline: "pipeline", batch: "input" };
     let secName = map[slot];
     let sub = null;
@@ -294,7 +291,7 @@ class JobBuilder {
       stages: stagesOk,
     };
     const labels = {
-      pipeline: "pipeline", input: "source", output: "target", batch: "batch id (choose a source)",
+      pipeline: "pipeline", input: "input", output: "output", batch: "batch id (choose an input)",
       tables: "at least one table", stages: "at least one stage",
     };
     const missing = Object.keys(done).filter((k) => !done[k]);
@@ -305,7 +302,7 @@ class JobBuilder {
 
     const nodes = [
       {
-        slot: "input", title: "Source", done: done.input,
+        slot: "input", title: "Input", done: done.input,
         value: src ? src.label : "", sub: src ? (src.type || src.mode) : "",
         logo: src ? (src.mode === "address" && !src.type ? "saved" : logoForType(src.type)) : "folder",
       },
@@ -315,7 +312,7 @@ class JobBuilder {
         logo: kind,
       },
       {
-        slot: "output", title: "Target", done: done.output,
+        slot: "output", title: "Output", done: done.output,
         value: dst ? dst.label : "", sub: dst ? (dst.type || dst.mode) : "",
         logo: dst ? (dst.mode === "address" && !dst.type ? "saved" : logoForType(dst.type)) : "folder",
       },
@@ -329,7 +326,7 @@ class JobBuilder {
     const chips = [
       {
         slot: "tables", label: "Tables", logo: "table", hidden: isHealth,
-        value: countLabel(tBoxes, tChecked, isCopy ? "from source" : "all"),
+        value: countLabel(tBoxes, tChecked, isCopy ? "from input" : "all"),
         custom: tBoxes.length > 0 && tChecked.length !== tBoxes.length,
         done: tablesOk,
       },

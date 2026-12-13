@@ -209,6 +209,37 @@ def _activation_file() -> Path:
     return config_dir() / "packs.yaml"
 
 
+def write_enabled(ids: list[str]) -> Path:
+    """Write the pack activation file (``packs.yaml``) and drop the discovery cache.
+
+    Args:
+        ids: The pack ids to enable, in order. Other keys of an existing file
+            are kept.
+
+    Returns:
+        The path written (mode 0644).
+    """
+    path = _activation_file()
+    raw: dict[str, Any] = {}
+    if path.is_file():
+        try:
+            loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            loaded = {}
+        if isinstance(loaded, dict):
+            raw = loaded
+    raw["enabled"] = [str(x) for x in ids]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "# Domain packs enabled on this host (ovid2 tools pack enable/disable).\n"
+        + yaml.safe_dump(raw, sort_keys=False),
+        encoding="utf-8",
+    )
+    os.chmod(path, 0o644)
+    clear_cache()
+    return path
+
+
 def _enabled_ids() -> tuple[set[str], bool]:
     """Return ``(enabled ids, all_enabled)`` from env + ``packs.yaml``."""
     ids: set[str] = set()

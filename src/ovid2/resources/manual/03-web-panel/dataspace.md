@@ -4,7 +4,7 @@ summary: Browse every storage account as folders, inspect any table's fields and
 audience: [user, researcher]
 ---
 
-**Explore → Data Space** (`/dataspace`) needs `view_pipeline_data`
+**Data → Data Space** (`/dataspace`) needs `view_pipeline_data`
 (pipeline operator or above). The concept is explained in
 [The Data Space](../02-concepts/dataspace.md).
 

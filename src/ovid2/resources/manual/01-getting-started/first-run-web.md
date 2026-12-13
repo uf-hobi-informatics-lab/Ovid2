@@ -24,7 +24,7 @@ On a server, run both as systemd services instead. See
 
 ## 2. Add a storage account
 
-1. Open **Configure → Storage accounts** and click **+ New**.
+1. Open **Connect → Storage** and click **+ New**.
 2. Pick a type (for example *disc* for a local folder or *snowflake* for a
    warehouse), give it a name, and fill in the endpoint fields.
 3. Enter the credential in the secret fields. It goes into `secrets.d/`
@@ -35,7 +35,7 @@ Connections are reusable: one account can back many addresses.
 
 ## 3. Submit a job
 
-Open **Operate → Submit**. The page has a navigator on the left and a live
+Open **Run → Run a pipeline**. The page has a navigator on the left and a live
 job graph on the right.
 
 1. **Job & pipeline:** pick a job type (ETL, Health, Copy …) and a
@@ -57,7 +57,7 @@ to its report. The **Jobs** page lists every run, with filters.
 
 ## 5. Save it for next time
 
-To repeat this job, or put it on a schedule, open **Operate → Pipelines →
+To repeat this job, or put it on a schedule, open **Build → Pipelines →
 + New pipeline**. That saves a *pipeline config*: kind, pipeline, input,
 output, options and trigger. See [Scheduling](../04-running-jobs/scheduling.md).
 

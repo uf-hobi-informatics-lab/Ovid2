@@ -165,6 +165,93 @@ def open_session(
     return llm_sessions_svc.create_session(principal.user_id).session_id, []
 
 
+#: Keys of a ``draft_form`` event kept in the saved turn view.
+_DRAFT_VIEW_KEYS = (
+    "id",
+    "draft_id",
+    "operation",
+    "label",
+    "handler",
+    "url",
+    "draft",
+    "missing_labels",
+)
+
+
+def _assistant_event(
+    event: dict[str, Any], principal: ChatPrincipal | None, session_id: str | None
+) -> dict[str, Any]:
+    """Persist a ``draft_form`` / ``plan`` event for the chatting user.
+
+    Re-validates against the operation catalogue and the user's *own*
+    role (never the executor's capped token). A refused operation turns
+    into a ``refusal`` event; a valid one gains its ``draft_id`` + ``url``
+    (or API ``draft``), a plan its ``plan_id`` + the step that opened.
+    Slot values never reach the audit row (operation ids only).
+    """
+    from ovid2.web.services import assistant_drafts_svc, assistant_plans_svc
+
+    if principal is None:
+        return {
+            "type": "refusal",
+            "code": "insufficient_role",
+            "message": "Sign in to let the assistant open pages for you.",
+        }
+    try:
+        if event.get("type") == "draft_form":
+            opened = assistant_drafts_svc.open_draft(
+                user_id=principal.user_id,
+                role=principal.role,
+                operation=str(event.get("operation") or ""),
+                slots=event.get("slots"),
+                missing=event.get("missing"),
+                session_id=session_id,
+            )
+            return {"type": "draft_form", "id": event.get("id"), **opened}
+        plan = assistant_plans_svc.create_plan(
+            user_id=principal.user_id,
+            role=principal.role,
+            title=str(event.get("title") or ""),
+            steps=event.get("steps"),
+            session_id=session_id,
+        )
+        return {"type": "plan", "id": event.get("id"), **plan}
+    except assistant_drafts_svc.DraftRefusedError as exc:
+        return {"type": "refusal", "code": exc.code, "message": exc.message}
+    except ValueError as exc:
+        return {"type": "refusal", "code": "unsupported_operation", "message": str(exc)}
+
+
+def _assistant_text(event: dict[str, Any]) -> str:
+    """Return the sentence that follows an opened draft / plan / refusal."""
+    kind = event.get("type")
+    if kind == "refusal":
+        return "\n\n" + str(event.get("message") or "")
+    if kind == "draft_form":
+        label = str(event.get("label") or "the page")
+        still = [str(x) for x in event.get("missing_labels") or []]
+        if not event.get("url") and not event.get("draft"):
+            return (
+                f"\n\nTo open **{label}** I still need: "
+                + ", ".join(still or ["more detail"])
+                + "."
+            )
+        text = f"\n\nOpening **{label}** in draft mode with what I understood."
+        if still:
+            text += " Still needed: " + ", ".join(still) + "."
+        return text + " Review it and confirm — nothing is saved until you do."
+    if kind == "plan":
+        lines = [f"\n\nHere is the plan — **{event.get('title') or 'Plan'}**:"]
+        for step in event.get("steps") or []:
+            lines.append(f"{step.get('no')}. {step.get('label')}")
+        lines.append(
+            "\nI'm opening step 1 in draft mode. When you confirm a step and it is "
+            "verified, the next one opens."
+        )
+        return "\n".join(lines)
+    return ""
+
+
 def _generate_title(session_id: str, connection: str | None, prompt: str, reply: str) -> None:
     """Ask the general model for a title; keep the fallback on any failure."""
     title, source = "", "fallback"
@@ -335,6 +422,7 @@ def sse_stream(
         if session_id is not None:
             yield _frame({"type": "session_open", "session_id": session_id})
         try:
+            follow_text = ""
             for event in llm_exec.chat_stream(
                 request,
                 timeout=float(llm.chat_timeout_seconds),
@@ -436,9 +524,50 @@ def sse_stream(
                             "state": "pending",
                         }
                     )
+                elif kind == "intent":
+                    meta["intent"] = {
+                        "route": event.get("route"),
+                        "operation": event.get("operation"),
+                        "accepted": bool(event.get("accepted")),
+                    }
+                    view["intent"] = event
+                elif kind == "refusal":
+                    meta["refusal"] = event.get("code")
+                    view["refusal"] = {
+                        "code": event.get("code"),
+                        "message": event.get("message"),
+                    }
+                elif kind in ("draft_form", "plan"):
+                    event = _assistant_event(event, principal, session_id)
+                    kind = str(event.get("type"))
+                    follow_text = _assistant_text(event)
+                    if kind == "refusal":
+                        meta["refusal"] = event.get("code")
+                        view["refusal"] = {
+                            "code": event.get("code"),
+                            "message": event.get("message"),
+                        }
+                    elif kind == "draft_form":
+                        meta.setdefault("operations", []).append(event.get("operation"))
+                        view.setdefault("drafts", []).append(
+                            {k: event.get(k) for k in _DRAFT_VIEW_KEYS}
+                        )
+                    elif kind == "plan":
+                        meta.setdefault("operations", []).extend(
+                            s.get("operation") for s in event.get("steps") or []
+                        )
+                        view["plan"] = {
+                            "plan_id": event.get("plan_id"),
+                            "title": event.get("title"),
+                            "steps": event.get("steps"),
+                        }
                 elif kind == "_tool_calls":
                     continue  # internal; never relayed
                 yield _frame(event)
+                if follow_text:
+                    reply_text.append(follow_text)
+                    yield _frame({"type": "delta", "text": follow_text})
+                    follow_text = ""
                 if kind == "done":
                     session_event = _persist(done=True)
                     if session_event is not None:

@@ -3,64 +3,66 @@
 {% block content %}
 {% import "_help.html" as help %}
 {% import "_field.html" as fld %}
-<section class="page">
-  <p><a href="/llms">&larr; all LLMs</a></p>
-  <h1>{% if mode == 'new' %}New LLM connection{% else %}Edit LLM: <span class="mono">{{ name }}</span>{% endif %}{% if spec.note %} {{ help.tip(spec.note) }}{% endif %}</h1>
-
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+{% import "_form.html" as form with context %}
+<section class="page form-page">
+  {{ form.page_head(('New LLM connection' if mode == 'new' else 'Edit LLM: ' ~ name),
+                    back_url="/llms", back_label="all LLMs", help_text=spec.note or "", error=error) }}
 
   {% if mode == 'new' %}
-  <form method="get" action="/llms/new" class="edit-form" style="margin-bottom: 1em;">
-    <div class="form-row">
-      <label for="provider_selector">Provider</label>
-      <select id="provider_selector" name="provider" onchange="this.form.submit()">
-        {% for p in providers %}
-          <option value="{{ p }}" {% if provider == p %}selected{% endif %}>{{ p }}</option>
-        {% endfor %}
-      </select>
-      {{ help.tip("Changing the provider shows that provider's fields.") }}
-    </div>
-  </form>
+    <form method="get" action="/llms/new" id="provider-form" hidden></form>
   {% endif %}
 
   <form method="post" action="{% if mode == 'new' %}/llms{% else %}/llms/{{ name }}{% endif %}" class="edit-form" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="provider" value="{{ provider }}">
-    {% if mode == 'new' %}
-      <div class="form-row">
-        <label for="name">Name</label>
-        <input type="text" id="name" name="name" required pattern="[A-Za-z0-9._-]+"
-               placeholder="{{ 'system1' if provider == 'jev' else 'general' }}">
-      </div>
-    {% endif %}
-    <div class="form-row">
-      <label for="role">Role</label>
-      <select id="role" name="role">
-        {% for r in spec.roles %}
-          <option value="{{ r }}" {% if role == r %}selected{% endif %}>{{ 'System 1 (decisions)' if r == 'system1' else 'General (open questions)' }}</option>
-        {% endfor %}
-      </select>
-    </div>
 
-    <h2>Settings</h2>
-    {{ fld.table(spec.args, args, "arg_", mode=mode) }}
+    {% call form.section("Basics", icon="llm") %}
+      {% if mode == 'new' %}
+        <div class="form-row">
+          <label for="provider_selector">Provider {{ help.tip("Changing the provider shows that provider's fields.") }}</label>
+          <select id="provider_selector" name="provider" form="provider-form" onchange="this.form.submit()">
+            {% for p in providers %}
+              <option value="{{ p }}" {% if provider == p %}selected{% endif %}>{{ p }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="name">Name</label>
+          <input type="text" id="name" name="name" required pattern="[A-Za-z0-9._-]+"
+                 placeholder="{{ 'system1' if provider == 'jev' else 'general' }}">
+        </div>
+      {% endif %}
+      <div class="form-row">
+        <label for="role">Role</label>
+        <select id="role" name="role">
+          {% for r in spec.roles %}
+            <option value="{{ r }}" {% if role == r %}selected{% endif %}>{{ 'System 1 (decisions)' if r == 'system1' else 'General (open questions)' }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    {% endcall %}
+
+    {% call form.section("Settings", icon="sliders") %}
+      {{ fld.table(spec.args, args, "arg_", mode=mode) }}
+    {% endcall %}
 
     {% if spec.secrets %}
-      <h2>Credentials {{ help.tip("Saved to $XDG_CONFIG_HOME/ovid2/secrets.d/llm_<name>.json (mode 0600)." ~ (" Leave a field as *** to keep the stored value." if mode == 'edit' else "")) }}</h2>
-      {{ fld.table(spec.secrets, secrets, "sec_", secret=true, mode=mode) }}
+      {% call form.section("Credentials", help_text="Saved to $XDG_CONFIG_HOME/ovid2/secrets.d/llm_<name>.json (mode 0600)." ~ (" Leave a field as *** to keep the stored value." if mode == 'edit' else ""), icon="secrets") %}
+        {{ fld.table(spec.secrets, secrets, "sec_", secret=true, mode=mode) }}
+      {% endcall %}
     {% endif %}
 
-    <div class="form-row">
-      <button type="submit" class="button primary">Save</button>
-      <a href="{% if mode == 'edit' %}/llms/{{ name }}{% else %}/llms{% endif %}" class="button">Cancel</a>
-    </div>
+    {% call form.actions("Save", cancel_url=("/llms/" ~ name) if mode == 'edit' else "/llms") %}
+      {% if mode == 'edit' %}
+        <button type="submit" form="delete-form" class="button danger">Delete</button>
+      {% endif %}
+    {% endcall %}
   </form>
 
   {% if mode == 'edit' %}
-    <form method="post" action="/llms/{{ name }}/delete" class="edit-form" style="margin-top: 1em;"
+    <form method="post" action="/llms/{{ name }}/delete" id="delete-form" hidden
           onsubmit="return confirm('Delete LLM connection {{ name }}?')">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="button danger">Delete</button>
     </form>
   {% endif %}
 </section>

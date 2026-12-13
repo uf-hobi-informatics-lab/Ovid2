@@ -416,28 +416,15 @@ def scaffold_pack(pack_id: str, out_dir: Path, *, domain: str = "", python: bool
 
 
 def _set_enabled(pack_id: str, enabled: bool) -> Path:
-    from ovid2.config.paths import config_dir
+    from ovid2.packs import discovery
+    from ovid2.profiles.capture import capture_packs
 
-    path = config_dir() / "packs.yaml"
-    raw: dict[str, Any] = {}
-    if path.is_file():
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        if isinstance(loaded, dict):
-            raw = loaded
-    ids = [str(x) for x in raw.get("enabled") or []]
+    ids = capture_packs()
     if enabled and pack_id not in ids:
         ids.append(pack_id)
     if not enabled:
         ids = [x for x in ids if x != pack_id]
-    raw["enabled"] = ids
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        "# Domain packs enabled on this host (ovid2 tools pack enable/disable).\n"
-        + yaml.safe_dump(raw, sort_keys=False),
-        encoding="utf-8",
-    )
-    os.chmod(path, 0o644)
-    return path
+    return discovery.write_enabled(ids)
 
 
 # ---------------------------------------------------------------------------

@@ -29,12 +29,14 @@
  * under node / bun.
  */
 
-export const LANE_MIN = 32; // one-line cards
+export const LANE_MIN = 54; // two-line cards: a pipeline never drops to one line
 export const LANE_GAP = 10; // between two lanes
 export const GROUP_GAP = 22; // extra space before a group header
 export const GROUP_HEAD = 18; // a group header's own height
 export const WF_SEP = 1; // the divider rule between two workflows
-export const COMPACT_BELOW = 54; // under this a card is a single line
+export const WF_PAD = 8; // a workflow slab's inner padding, top and bottom (ovid2.css --wf-pad)
+export const DAG_ROW_GAP = 18; // between two parallel pipelines in a workflow (ovid2.css --dag-gap)
+export const COMPACT_BELOW = 54; // under this a card is a single line (only a folded lane now)
 export const ROOMY_FROM = 96; // from this a config card shows its live chain
 
 /* Groups top → bottom (a group with no lane is not drawn). */
@@ -259,17 +261,21 @@ export function groupLanes(lanes) {
  * ``groupHead`` px plus ``groupGap`` before every header but the first.
  * ``seps`` workflow dividers (``workflowSeps``) each take ``sep`` px plus
  * one more ``gap``.
+ * A lane of ``w`` rows also holds ``w - 1`` gaps of ``rowGap`` px between
+ * its parallel pipelines. ``padded`` workflow slabs each add ``pad`` px of
+ * inner padding above and below their rows.
  * Returns ``{laneH, scroll, density}`` where ``laneH`` is the height of one
  * row: the lanes share the height exactly while each row stays at least
  * ``min`` tall; below that the lane list scrolls inside the canvas. The
  * canvas uses the same rule in CSS (``flex: <weight> 1 0`` +
  * ``min-height``); this picks the card density.
  */
-export function fitLanes(weights, height, { min = LANE_MIN, gap = LANE_GAP, groups = 0, groupGap = GROUP_GAP, groupHead = GROUP_HEAD, seps = 0, sep = WF_SEP } = {}) {
+export function fitLanes(weights, height, { min = LANE_MIN, gap = LANE_GAP, groups = 0, groupGap = GROUP_GAP, groupHead = GROUP_HEAD, seps = 0, sep = WF_SEP, rowGap = DAG_ROW_GAP, padded = 0, pad = WF_PAD } = {}) {
   const ws = Array.isArray(weights) ? weights.map((w) => Math.max(1, w || 1)) : Array.from({ length: Math.max(1, weights) }, () => 1);
   const n = Math.max(1, ws.length);
   const total = ws.reduce((a, w) => a + w, 0) || 1;
-  const fixed = gap * (n + groups + 1) + groups * groupHead + Math.max(0, groups - 1) * groupGap + Math.max(0, seps) * (sep + gap);
+  const fixed = gap * (n + groups + 1) + groups * groupHead + Math.max(0, groups - 1) * groupGap + Math.max(0, seps) * (sep + gap) +
+    ws.reduce((a, w) => a + (w - 1), 0) * rowGap + Math.max(0, padded) * 2 * pad;
   const raw = (height - fixed) / total;
   const laneH = Math.max(min, Math.floor(raw));
   const scroll = raw < min;

@@ -15,6 +15,7 @@ Environment=OVID2_DEPLOYMENT=production
 Environment=XDG_CONFIG_HOME=/etc
 Environment=XDG_STATE_HOME=/var/lib
 Environment=XDG_RUNTIME_DIR=/var/run
+Environment=XDG_CACHE_HOME=/var/cache
 # Kept in sync with ovid2-web.service so any tool call that shells out via
 # the web tier inherits the same effective mount sources.
 Environment=OVID2_DATA_DIR=/data
@@ -39,7 +40,7 @@ ProtectHome=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-ReadWritePaths=/var/log/ovid2 /var/run/ovid2 /var/lib/ovid2
+ReadWritePaths=/etc/ovid2 /var/log/ovid2 /var/run/ovid2 /var/lib/ovid2 /var/cache/ovid2
 
 [Install]
 WantedBy=multi-user.target

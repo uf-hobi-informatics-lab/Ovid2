@@ -15,7 +15,7 @@ Global flags: `--version` prints the installed version; `-v` / `--verbose` raise
 
 | Command | Purpose |
 | --- | --- |
-| [`ovid2 init`](#ovid2-init) | Interactive TUI installer / bootstrap XDG config tree. |
+| [`ovid2 init`](#ovid2-init) | Bootstrap the XDG config tree (non-interactive primitive). |
 | [`ovid2 doctor`](#ovid2-doctor) | Diagnose environment (docker, jars, snowflake, permissions). |
 | [`ovid2 image`](#ovid2-image) | Build/push the Ovid2 Docker image. |
 | [`ovid2 pipeline`](#ovid2-pipeline) | Manage pipelines (list, add, validate). |
@@ -33,7 +33,12 @@ Global flags: `--version` prints the installed version; `-v` / `--verbose` raise
 | [`ovid2 web-worker`](#ovid2-web-worker) | Dispatch ovid2 etl subprocesses from the web queue. |
 | [`ovid2 mcp`](#ovid2-mcp) | Run the MCP server that wraps the web REST API. |
 | [`ovid2 dev`](#ovid2-dev) | Run isolated per-developer instances on a shared host. |
-| [`ovid2 manual`](#ovid2-manual) | Build, check or preview the Ovid2 Manual. |
+| [`ovid2 profile`](#ovid2-profile) | Save, compare and apply whole-installation settings profiles. |
+| [`ovid2 install`](#ovid2-install) | Assisted installer and launcher (quick test, and more). |
+| [`ovid2 launch`](#ovid2-launch) | Start, stop or look at an installed Ovid2 (web panel and worker). |
+| [`ovid2 selftest`](#ovid2-selftest) | Run the sample pipeline for real and check its output (the true test). |
+| [`ovid2 manual`](#ovid2-manual) | Build, check, preview or read the Ovid2 Manual. |
+| [`ovid2 help`](#ovid2-help) | Look something up in the Ovid2 Manual, in the terminal. |
 
 ## `ovid2 init`
 
@@ -51,6 +56,9 @@ Diagnose environment (docker, jars, snowflake, permissions).
 | Argument | Description | Choices | Default |
 | --- | --- | --- | --- |
 | `--image` `IMAGE` | Docker image tag to look up (defaults to $OVID2_DOCKER_IMAGE). |  |  |
+| `--full` | Full system report: services, sign-in, engines and storage, the active settings profile and the last true test. Exit code 0 fine, 1 warnings, 2 errors. |  |  |
+| `--self-test` | With --full: run the true test (`ovid2 selftest`) now and include it. |  |  |
+| `--json` | With --full: print JSON. |  |  |
 
 ## `ovid2 image`
 
@@ -784,9 +792,180 @@ Print shell exports for an instance.
 | --- | --- | --- | --- |
 | `name` | Instance name. |  |  |
 
+### `ovid2 dev exec`
+
+ovid2 dev exec NAME -- doctor ≡ the instance's alias + doctor
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `name` | Instance name. |  |  |
+| `command` | ovid2 arguments, after --. |  |  |
+
+### `ovid2 dev alias`
+
+Show, set or remove the command (alias) that calls an instance.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `name` | Instance name. |  |  |
+| `--set` `COMMAND` | New command name. |  |  |
+| `--remove` | Remove the command. |  |  |
+
+## `ovid2 profile`
+
+`ovid2 profile` — save, inspect, compare and apply settings profiles.
+
+### `ovid2 profile list`
+
+List stored profiles.
+
+### `ovid2 profile show`
+
+Print a stored profile.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `name` |  |  |  |
+| `--format` `FORMAT` |  | `yaml`, `json` | `yaml` |
+
+### `ovid2 profile capture`
+
+Save the live installation as a profile.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `name` |  |  |  |
+| `--description` `DESCRIPTION` |  |  | `` |
+| `--no-runtime` | Leave out environment settings. |  |  |
+| `--force` | Replace an existing profile. |  |  |
+
+### `ovid2 profile validate`
+
+Check a stored profile or a YAML file.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `target` | A profile name or a path to a YAML file. |  |  |
+
+### `ovid2 profile diff`
+
+Show what applying a profile would change.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `target` | A profile name or a path to a YAML file. |  |  |
+| `--json` | Machine-readable output. |  |  |
+
+### `ovid2 profile apply`
+
+Apply a profile to this installation.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `target` | A profile name or a path to a YAML file. |  |  |
+| `--yes` | Do not ask for confirmation. |  |  |
+| `--allow-auth-off` | Allow a profile that switches sign-in off (still asks; refused with --yes). |  |  |
+
+### `ovid2 profile edit`
+
+Edit a stored profile full screen: a form drawn from the schema (lists where a value must come from a list) or the YAML text, with findings as you type. Ctrl+S saves, F1 opens the manual, Ctrl+Q leaves. Editing changes nothing on the installation: run `ovid2 profile apply` for that. Without a full-screen terminal, --editor opens $VISUAL / $EDITOR instead.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `name` |  |  |  |
+| `--editor` | Use $VISUAL / $EDITOR on the YAML text. |  |  |
+
+### `ovid2 profile delete`
+
+Delete a stored profile.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `name` |  |  |  |
+| `--yes` | Do not ask for confirmation. |  |  |
+
+### `ovid2 profile schema`
+
+Print the profile JSON schema.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `--write` | Regenerate the checked-in schema file. |  |  |
+| `--check` | Exit 1 when the file is stale. |  |  |
+
+## `ovid2 install`
+
+Set Ovid2 up with a short series of questions, then verify it. `ovid2 install trial …` manages quick-test installations.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `--deployment` `DEPLOYMENT` | Deployment type (asked otherwise). | `trial`, `user`, `system`, `dev` |  |
+| `--name` `NAME` | Name of the installation. |  |  |
+| `--root` `ROOT` | Folder to install into. |  |  |
+| `--from-trial` `NAME` | Start from quick test NAME (or its folder): bring its storage accounts, addresses and their secrets over. |  |  |
+| `--set` `QUESTION=ANSWER` | Answer a question in advance (repeatable), e.g. --set execution=inprocess. |  |  |
+| `--resume` | Keep the answers of an unfinished run. |  |  |
+| `--yes` | Take every default; ask nothing. |  |  |
+| `--skip-test` | Do not run the true test. |  |  |
+| `--dry-run` | Show the plan; change nothing. |  |  |
+| `--verify` | Only run the system report with the true test. |  |  |
+| `--plain` | Line mode instead of the full-screen interface. |  |  |
+| `--no-color` | No colour. |  |  |
+| `--no-motion` | No animation. |  |  |
+| `--print-sudo-plan` | System service: print the privileged steps as a shell script and stop. |  |  |
+
+### `ovid2 install apply-system`
+
+Carry out the plan `ovid2 install` wrote for a system service. Only the operations Ovid2 defines are accepted, only under its own paths, and only when the plan still matches --sha256.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `--plan` `PLAN` | The plan file. |  |  |
+| `--sha256` `SHA256` | Digest the installer printed. |  |  |
+| `--dry-run` | List the steps; change nothing. |  |  |
+
+### `ovid2 install trial`
+
+Manage quick-test installations.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `<action>` | up \| down \| status \| ls \| selftest \| report \| run | `up`, `down`, `status`, `ls`, `selftest`, `report`, `run` |  |
+| `name` | Installation name (default: trial). |  |  |
+| `command` | For `run`: the ovid2 command, after `--` (e.g. -- profile list). |  |  |
+| `--purge` | With `down`: delete the folder. |  |  |
+
+## `ovid2 launch`
+
+Start the web panel and the worker of an installation in the background, stop them, or show whether they run and answer. What is started is what the applied settings profile says; --profile applies a stored profile first. For a server that must survive reboots, use the system service instead.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `action` | Default: up. | `up`, `down`, `restart`, `status`, `run` |  |
+| `command` | For `run`: the ovid2 command, after `--` (e.g. -- doctor --full). |  |  |
+| `--root` `ROOT` | An installation in a folder of its own. |  |  |
+| `--trial` `NAME` | A quick test instead. |  |  |
+| `--profile` `NAME` | Apply this stored profile first. |  |  |
+| `--only` `ONLY` | Start just one of the two. | `web`, `worker` |  |
+| `--systemd` | Run as `systemctl --user` units (restarted on failure) instead of plain processes. |  |  |
+| `--yes` | Do not ask for confirmation. |  |  |
+| `--no-color` | No colour. |  |  |
+
+## `ovid2 selftest`
+
+Run the sample pipeline for real and check its output (the true test).
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `--via` `VIA` | auto: through the web panel when it answers, else the command line. | `auto`, `api`, `cli` | `auto` |
+| `--engine` `ENGINE` | Engine name (default: the default engine). |  |  |
+| `--keep` | Keep the output tables. |  |  |
+| `--timeout` `TIMEOUT` | Seconds to wait for the run. |  |  |
+| `--json` | Print the result as JSON. |  |  |
+
 ## `ovid2 manual`
 
-Build, check or preview the Ovid2 Manual. The same pages are served live by the web control panel at /manual.
+Build, check, preview or read the Ovid2 Manual. The same pages are served live by the web control panel at /manual.
 
 ### `ovid2 manual build`
 
@@ -818,6 +997,18 @@ Export the manual as a GitHub wiki tree.
 | `--out` `OUT` | Output directory (a wiki clone; *.md + assets/ replaced). |  | `wiki` |
 | `--no-strict` | Export even when links are broken. |  |  |
 
+### `ovid2 manual read`
+
+Read the Ovid2 Manual in the terminal. TOPIC is a page (08-operations/profiles), a title, or any words; with none the manual opens at its first page. In a terminal the reader stays open: type a link's number to follow it, /words to search, t for the contents, a for reading paths, n / p for the next / previous page, b to go back, q to quit. When the output is not a terminal, or with --plain, the page is printed and the command ends.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `topic` | Page, title or words to look up. |  |  |
+| `--plain` | Print the page and exit. |  |  |
+| `--search` | List the matching sections only. |  |  |
+| `--no-color` | No colour (NO_COLOR also works). |  |  |
+| `--width` `WIDTH` | Line width (default: the terminal). |  |  |
+
 ### `ovid2 manual serve`
 
 Build to a temp dir and serve it locally.
@@ -826,3 +1017,15 @@ Build to a temp dir and serve it locally.
 | --- | --- | --- | --- |
 | `--port` `PORT` | Port to listen on. |  | `8765` |
 | `--host` `HOST` | Interface to bind. |  | `127.0.0.1` |
+
+## `ovid2 help`
+
+Read the Ovid2 Manual in the terminal. TOPIC is a page (08-operations/profiles), a title, or any words; with none the manual opens at its first page. In a terminal the reader stays open: type a link's number to follow it, /words to search, t for the contents, a for reading paths, n / p for the next / previous page, b to go back, q to quit. When the output is not a terminal, or with --plain, the page is printed and the command ends.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `topic` | Page, title or words to look up. |  |  |
+| `--plain` | Print the page and exit. |  |  |
+| `--search` | List the matching sections only. |  |  |
+| `--no-color` | No colour (NO_COLOR also works). |  |  |
+| `--width` `WIDTH` | Line width (default: the terminal). |  |  |

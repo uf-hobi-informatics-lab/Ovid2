@@ -86,6 +86,11 @@ DESTRUCTIVE_ACTIONS: frozenset[str] = frozenset(
         # access to its pipelines, jobs, reports and credentials.
         "workspace.archive",
         "workspace.delete",
+        # Settings profiles (adr-settings-profiles.md): deleting a stored
+        # profile, and applying one that switches sign-in off — after which
+        # every visitor is a full administrator.
+        "settings.profile.delete",
+        "settings.profile.auth_off",
     }
 )
 

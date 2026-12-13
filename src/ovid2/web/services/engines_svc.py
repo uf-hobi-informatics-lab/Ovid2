@@ -715,3 +715,12 @@ def test_engine(name: str) -> EngineTestReport:
         message=str(parsed.get("message", "")),
         detail=dict(parsed.get("detail") or {}),
     )
+
+
+def validate_payload(type_name: str, args: dict[str, Any]) -> None:
+    """Check an engine's non-secret arguments without writing.
+
+    Raises:
+        EngineError: when the arguments do not fit the engine type.
+    """
+    _validate_args_against_spec(type_name, dict(args), {})

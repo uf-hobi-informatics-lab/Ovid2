@@ -280,7 +280,10 @@ def test_submit_form_renders_confirmation(setup: str, web_client, monkeypatch) -
 @pytest.mark.unit
 def test_submit_page_shows_derived_batch_for_saved_address(setup: str, web_client) -> None:  # type: ignore[no-untyped-def]
     body = web_client.get("/submit").text
-    assert 'data-batch="inbox/landing/2026_03"' in body
+    # Saved locations (with their batch / Data Space path) reach the shared
+    # location picker through the API (rule U5).
+    opts = web_client.get("/api/v1/addresses:options").json()
+    assert any(s["batch"] == "inbox/landing/2026_03" for s in opts["saved"])
     assert 'id="batch-field" readonly' in body
     assert 'name="sf_schema"' not in body and 'name="sf_database"' not in body
 

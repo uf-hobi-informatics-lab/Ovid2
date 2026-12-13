@@ -2426,6 +2426,18 @@ class LlmSessionWrite(BaseModel):
     title: str = Field("", max_length=80)
 
 
+class AssistantDraftComplete(BaseModel):
+    """Body of ``POST /api/v1/assistant/drafts/{id}:complete``.
+
+    What an *API draft* (draft run, draft report) created, reported by the
+    browser after it ran the draft request; a plan verifies it server-side
+    (the job / report must exist in the caller's workspace) before moving on.
+    """
+
+    job_id: str | None = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    report_id: str | None = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 class LlmMessageMetaWrite(BaseModel):
     """Body of ``PUT /api/v1/llm/sessions/{id}/messages/{seq}/meta``.
 
@@ -3054,3 +3066,40 @@ class ActiveWorkspaceRequest(BaseModel):
     """Body of ``PUT /api/v1/me/active-workspace``."""
 
     workspace_id: str = Field(..., min_length=1, max_length=40)
+
+
+# ---------------------------------------------------------------------------
+# Settings profiles (adr-settings-profiles.md)
+# ---------------------------------------------------------------------------
+
+
+class ProfileText(BaseModel):
+    """YAML text to check."""
+
+    yaml: str = Field(..., description="The profile as YAML text.")
+
+
+class ProfileSave(BaseModel):
+    """Body of ``PUT /settings/profiles/{name}``: the profile in one of two forms."""
+
+    yaml: str | None = Field(None, description="The profile as YAML text (YAML editor).")
+    doc: dict[str, Any] | None = Field(
+        None, description="The profile as a document (form editor); patched into the stored text."
+    )
+
+
+class ProfileCapture(BaseModel):
+    """Body of ``POST /settings/profiles/{name}:capture``."""
+
+    description: str = Field("", description="Optional one-line description.")
+
+
+class ProfileApply(BaseModel):
+    """Body of ``POST /settings/profiles/{name}:apply``."""
+
+    sha: str | None = Field(
+        None, description="`sha` of the preview the operator saw; a stale one is refused (409)."
+    )
+    confirm_auth_off: bool = Field(
+        False, description="Explicit confirmation that this profile may switch sign-in off."
+    )

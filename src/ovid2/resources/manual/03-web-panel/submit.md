@@ -1,17 +1,17 @@
 ---
 title: Submit — the job builder
-summary: Build a job visually — pick a type and pipeline, a source and a target, set options, and submit.
+summary: Build a job visually — pick a type and pipeline, an input and an output, set options, and submit.
 audience: [user]
 ---
 
-**Operate → Submit** (`/submit`) is a graphical job builder. You need the
+**Run → Run a pipeline** (`/submit`) is a graphical job builder. You need the
 `submit_jobs` capability (pipeline operator or above).
 
 ## Layout
 
 - **Navigator (left).** Four sections, one open at a time. A section closes
   once you fill it in, and the next one opens.
-- **Job graph (right).** *Source → Pipeline → Target*. Nodes are grey and
+- **Job graph (right).** *Input → Pipeline → Output*. Nodes are grey and
   dashed until you assign them, then turn green. Click a node to reopen
   its section.
 
@@ -27,23 +27,20 @@ Health types also list the generic EDC labels, such as `pcornet_edc`.
 Copy and Move take a free-form job name. Changing the job type always
 clears the chosen pipeline.
 
-## 2 · Source and 3 · Target
+## 2 · Input and 3 · Output
 
-Each section is a lazy tree of **saved addresses** and **storage
-accounts**. Accounts expand into folders, or into databases and schemas,
-and then into files or tables.
+Both sections use the shared **location picker** (the same one as the
+pipeline editor, the new-pipeline wizard and the Run dialog):
 
-> [!IMPORTANT]
-> **To select an item, click its icon.** The icon gets a green ring and a
-> check badge. Clicking a **name** only opens or closes the node.
-> (Files, tables and saved addresses can't be opened, so clicking their
-> name selects them.)
+- choose a **saved location** from the list, or
+- open a **storage account** in the tree and press **use** next to the
+  exact place: a folder (folder stores, the account root included), a
+  `DATABASE/SCHEMA` (warehouses: a database only opens, tables are not
+  listed), or a database file (Access).
 
-Keyboard: <kbd>↑</kbd>/<kbd>↓</kbd> move, <kbd>→</kbd> expand,
-<kbd>←</kbd> collapse, <kbd>Enter</kbd> select.
-
-You can't select a warehouse account root. Clicking its icon opens the
-account and asks you to pick a database or schema.
+The picker only offers valid exact locations. Read-only storage is not
+offered for the Output. The chosen place shows as a chip at the top of the
+section.
 
 ## 4 · Options (optional)
 
@@ -66,7 +63,7 @@ and highlight any you changed from the defaults.
 ## Batch id and submit
 
 The read-only **Batch id** under the graph fills in from the chosen
-source: its full Data Space path. **Submit job** stays disabled until every
+input: its full Data Space path. **Submit job** stays disabled until every
 node is green.
 
 If the target already holds tables, you are asked to confirm the

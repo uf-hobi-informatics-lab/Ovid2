@@ -14,6 +14,7 @@ Environment=OVID2_DEPLOYMENT=production
 Environment=XDG_CONFIG_HOME=/etc
 Environment=XDG_STATE_HOME=/var/lib
 Environment=XDG_RUNTIME_DIR=/var/run
+Environment=XDG_CACHE_HOME=/var/cache
 # Pin the compose-file mount sources so the docker containers see the host's
 # real data and credential directories. Without these, DATA_DIR falls back to
 # ``$XDG_DATA_HOME/ovid2/data`` (see ``ovid2.config.settings._resolve_path``)
@@ -36,7 +37,7 @@ ProtectHome=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-ReadWritePaths=/var/log/ovid2 /var/run/ovid2 /var/lib/ovid2
+ReadWritePaths=/etc/ovid2 /var/log/ovid2 /var/run/ovid2 /var/lib/ovid2 /var/cache/ovid2
 
 [Install]
 WantedBy=multi-user.target

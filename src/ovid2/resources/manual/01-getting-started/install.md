@@ -4,6 +4,10 @@ summary: Install the package with the extras you need, bootstrap the config tree
 audience: [user, developer, admin]
 ---
 
+> [!TIP]
+> In a hurry? [`./install.sh`](quick-test.md) asks a few questions and gives
+> you a working Ovid2 in one folder, without Docker.
+
 ## 1. Install the package
 
 Ovid2 is a standard Python package. Choose one method:

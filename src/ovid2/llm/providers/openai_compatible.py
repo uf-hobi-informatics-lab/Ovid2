@@ -297,6 +297,36 @@ class OpenAiCompatibleProvider(Provider):
                 "completion_tokens": _int(usage.get("completion_tokens"), 0),
             }
 
+    def _complete(self, body: dict[str, Any]) -> str:
+        """POST one non-streamed completion and return the message text."""
+        try:
+            with self._client() as client:
+                resp = client.post(
+                    f"{self.base_url}/chat/completions", headers=self._headers(), json=body
+                )
+                self._raise_for_status(resp.status_code, resp.text)
+                payload = resp.json()
+        except Exception as exc:
+            raise self._translate(exc) from exc
+        try:
+            return str(payload["choices"][0]["message"].get("content") or "")
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise ProviderError("protocol", "Malformed chat completion.") from exc
+
+    def route(self, messages: list[ChatMessage], system_prompt: str) -> str:
+        """Ask the model for the operation router's JSON (System 1).
+
+        Uses ``router_temperature`` (default 0) and ``router_max_tokens``
+        so the same connection can serve as the general LLM too.
+        """
+        if not self.base_url or not self.model:
+            raise ProviderError("config", "base_url and model must be set.")
+        prepared = [{"role": "system", "content": system_prompt}, *self._prepare(messages)]
+        body = self._body(prepared, stream=False)
+        body["temperature"] = _float(self.args.get("router_temperature"), 0.0)
+        body["max_tokens"] = _int(self.args.get("router_max_tokens"), 4096)
+        return self._complete(body)
+
     def decide(self, messages: list[ChatMessage]) -> Decision:
         """Ask the model for a strict-JSON decision (System 1 stop-gap)."""
         prepared = [{"role": "system", "content": _DECISION_INSTRUCTIONS}, *self._prepare(messages)]

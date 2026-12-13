@@ -1,14 +1,15 @@
 ---
-title: Storage accounts & warehouses
-summary: Create and test connections, see the addresses built on them, and configure compute engines.
+title: Storage & engines
+summary: Create and test storage accounts, see the saved input / output locations inside them, and configure compute engines.
 audience: [user, admin]
 ---
 
 ## Storage accounts
 
-**Configure → Storage accounts** (`/storage`) lists every connection as a
-card: type mark, name, endpoint summary, and **Test**, **Edit** and
-**Delete** actions.
+**Connect → Storage** (`/storage`) has two tabs. **Storage accounts**
+lists every connection as a card: type mark, name, a flow strip
+(type → secret → config file), and **Test**, **Edit** and **Delete**
+actions. **Locations** lists the saved input / output locations.
 
 ### Add a storage account
 
@@ -36,18 +37,22 @@ card: type mark, name, endpoint summary, and **Test**, **Edit** and
 > Use `mount_mode: ro` for disc folders that hold raw feeds. Jobs can then
 > read them but never modify them.
 
-### Addresses
+### Locations
 
-Addresses are created automatically when you pick a location in the
-Submit or Pipelines pages, and named `<connection>__<location>`. They are
-listed under the storage account they belong to (`/addresses`). You can
-also create one by hand: pick a connection, then a location.
+A **location** (an address) is a storage account plus the exact folder,
+or `DATABASE/SCHEMA`, a run reads from or writes to. Locations are created
+automatically when you pick a place in the location picker (Submit, the
+new-pipeline wizard, the Run dialog, the pipeline editor), and named
+`<connection>__<location>`. The **Locations** tab (`/addresses`) shows each
+one as a card: storage account → Data Space path, with **Test**, **Edit**
+and **Delete**. You can also create one by hand with **+ New location**.
 
 Deleting a connection that addresses still use is refused.
 
-## Warehouses (engines)
+## Engines
 
-**Configure → Warehouses** (`/warehouses`) lists compute **engine**
+**Connect → Engines** (`/engines`; the old `/warehouses` address
+redirects) lists compute **engine**
 configs. Each has a type (`pyspark`, `databricks_spark`, `snowpark` or
 `duckdb`) and type-specific arguments:
 

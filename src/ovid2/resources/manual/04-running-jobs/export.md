@@ -6,7 +6,7 @@ audience: [user, researcher]
 
 ## From the Data Space
 
-Open a table in **Explore → Data Space** and click **Export…**.
+Open a table in **Data → Data Space** and click **Export…**.
 
 | Choice | Result |
 | --- | --- |

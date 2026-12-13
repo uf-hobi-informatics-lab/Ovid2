@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Pipeline {{ pipeline.name }} &mdash; Ovid2{% endblock %}
+{% block title %}Package {{ pipeline.name }} &mdash; Ovid2{% endblock %}
 {% block content %}
 {% import "_help.html" as help %}
 <section class="page">
-  <p><a href="/pipeline-packages">&larr; all pipelines</a></p>
-  <h1>Pipeline: {{ pipeline.name }}
+  <p class="form-back"><a href="/pipeline-packages">&larr; all packages</a></p>
+  <h1>Package: {{ pipeline.name }}
     <a href="/pipeline-packages/{{ pipeline.name }}/builder" class="button primary small">Customize &rarr;</a>
     <a href="/navigator?p={{ pipeline.name | urlencode }}" class="button small">Open in navigator</a>
     {% if can_write and not is_template_source %}
@@ -18,7 +18,7 @@
   <p class="mono small">{{ pipeline.path }}</p>
 
   {% if pipeline_config %}
-    <section class="card" style="margin-bottom: 1rem;">
+    <section class="card form-section">
       <h2>Pipeline definition
         <a href="/pipelines/{{ pipeline_config.name }}" class="button small">edit definition &rarr;</a>
       </h2>
@@ -42,7 +42,7 @@
   {% endif %}
 
   <div class="grid two-col">
-    <section class="card">
+    <section class="card form-section">
       <h2>pipeline_settings.py</h2>
       {% if pipeline.settings %}
         <table class="kv-table">
@@ -63,7 +63,7 @@
       {% endif %}
     </section>
 
-    <section class="card">
+    <section class="card form-section">
       <h2>Python sources {% call help.tip_block() %}Fixer chains and literal settings are editable in the <a href="/pipeline-packages/{{ pipeline.name }}/builder">pipeline builder</a> (fixer chains are saved as <code>fixer_configs.yaml</code>). Other Python sources are read-only in the UI &mdash; edit on disk (git) or via pull request.{% endcall %}</h2>
       <ul class="check-list compact">
         {% for src in [pipeline.dictionaries_file, pipeline.fixer_configs_file] if src %}
@@ -79,7 +79,7 @@
     </section>
   </div>
 
-  <section class="card" style="margin-top: 1rem;">
+  <section class="card form-section">
     <h2>Formatters
       <a href="/pipeline-packages/{{ pipeline.name }}/formatters/new"
          class="button primary small">+ New</a>
@@ -118,7 +118,7 @@
     {% endif %}
   </section>
 
-  <section class="card" style="margin-top: 1rem;">
+  <section class="card form-section">
     <h2>Mappers
       <a href="/pipeline-packages/{{ pipeline.name }}/mappers/new"
          class="button primary small">+ New</a>

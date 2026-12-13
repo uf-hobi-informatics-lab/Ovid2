@@ -30,7 +30,45 @@ or `/etc/ovid2/mcp.env`. The units are hardened (`NoNewPrivileges`,
 and may write only to `/var/log/ovid2`, `/var/run/ovid2` and
 `/var/lib/ovid2`.
 
-## Install
+## Install with the installer
+
+`ovid2 install` prepares a system service without ever becoming root. Choose
+**System service**; it asks for the service account, who reaches the panel,
+the port, how jobs run and which packs to enable, then:
+
+1. builds the [settings profile](profiles.md) from the answers;
+2. writes a **plan** — the exact steps that need root — and shows every one:
+   create the service account, create `/etc/ovid2`, `/var/lib/ovid2`,
+   `/var/log/ovid2`, `/var/cache/ovid2` and `/var/run/ovid2`, write `web.env`, the profile and the
+   unit files, run `ovid2 init` and `ovid2 profile apply` as the service
+   account, then enable and start the units;
+3. prints the one command an administrator runs:
+
+```bash
+sudo /opt/ovid2/bin/ovid2 install apply-system --plan <file> --sha256 <digest>
+```
+
+`apply-system` accepts only the operations Ovid2 defines, only under Ovid2's
+own paths, and only while the plan still matches the digest — an edited plan
+is refused. Add `--dry-run` to list the steps without changing anything.
+
+```bash
+ovid2 install --deployment system --dry-run --yes    # the plan and the profile, nothing written
+ovid2 install --deployment system --print-sudo-plan --yes > ovid2-system.sh   # the same steps as a shell script to review
+```
+
+> [!IMPORTANT]
+> Sign-in is on. `apply-system` prints the first-admin (break-glass) password
+> **once**, on the terminal of whoever runs it, and stores it nowhere.
+
+> [!NOTE]
+> Install the package where the service account can read it (for example a
+> virtual environment under `/opt`). If jobs run in containers, add the
+> account to the `docker` group and build the image (`ovid2 image build`).
+
+The sections below describe the same installation done by hand.
+
+## Install by hand
 
 ```bash
 # 1. Install the package system-wide (as root or into a dedicated venv)

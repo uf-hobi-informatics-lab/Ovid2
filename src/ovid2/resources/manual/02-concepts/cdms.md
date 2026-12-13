@@ -19,7 +19,7 @@ Ovid2 bundles these CDMs:
 | `omop_5_3` | 5.3 | OHDSI OMOP Common Data Model |
 | `ovid2_pipeline_nursing_v1`, `_tumor_v1`, `_veritas_v1` | 1.0 | lightweight models for specialised source families |
 
-Browse them in the panel under **Configure → CDMs**, or read the generated
+Browse them in the panel under **Admin → CDMs**, or read the generated
 [CDM reference](../10-reference/cdms.md). Researchers should start at
 [Data & data models](../05-data/index.md).
 

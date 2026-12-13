@@ -2,7 +2,7 @@
  * Ovid2 job graph — the right-hand "pipeline under construction" view on
  * /submit.
  *
- * Draws Source → Pipeline → Target as three SVG nodes joined by edges.
+ * Draws Input → Pipeline → Output as three SVG nodes joined by edges.
  * Each node is grey + dashed until its slot is assigned, then turns green
  * (``is-done``). An edge turns green once both of its ends are done.
  * Optional chips (Tables / Stages / Checks / Engine) render under the

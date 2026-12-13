@@ -91,6 +91,7 @@
   <script src="/static/field_visibility.js" defer></script>
   <script src="/static/workspace_switcher.js" defer></script>
   <script src="/static/fullscreen.js" defer></script>
+  <script src="/static/busy_button.js" defer></script>
   {# D3 v7 self-hosted; used by /static/live.js and the display bus.
      Loaded before live.js so window.d3 is available when the module
      bootstraps. #}
@@ -115,7 +116,7 @@
   {% elif path.startswith('/dataspace') %}{% set nav_active = 'dataspace' %}
   {% elif path.startswith('/reports') %}{% set nav_active = 'reports' %}
   {% elif path.startswith('/storage') or path.startswith('/connections') or path.startswith('/addresses') %}{% set nav_active = 'storage' %}
-  {% elif path.startswith('/warehouses') or path.startswith('/engines') %}{% set nav_active = 'warehouses' %}
+  {% elif path.startswith('/warehouses') or path.startswith('/engines') %}{% set nav_active = 'engines' %}
   {% elif path.startswith('/llms') %}{% set nav_active = 'llms' %}
   {% elif path.startswith('/secrets') %}{% set nav_active = 'secrets' %}
   {% elif path.startswith('/users') %}{% set nav_active = 'users' %}
@@ -215,43 +216,47 @@
       </button>
     </div>
     <nav class="drawer-nav">
-      <div class="side-group">Operate</div>
+      {#- Task-shaped groups (2026-12-09, ADR adr-ui-uniform-pages):
+          Run · Build · Data · Connect · Admin · Help. -#}
+      <div class="side-group">Run</div>
       <a href="/" class="nav-item {% if nav_active == 'dashboard' %}active{% endif %}" data-nav="dashboard">
         {{ icons.icon("dashboard", size=18, cls="nav-icon") }}<span class="nav-label">Dashboard</span>
       </a>
       {% if has_cap(request, 'submit_jobs') %}
-      <a href="/submit" class="nav-item {% if nav_active == 'submit' %}active{% endif %}" data-nav="submit">
-        {{ icons.icon("submit", size=18, cls="nav-icon") }}<span class="nav-label">Submit</span>
+      <a href="/submit" class="nav-item {% if nav_active == 'submit' %}active{% endif %}" data-nav="submit" title="Run a pipeline, copy or move: pick the input, the pipeline and the output">
+        {{ icons.icon("submit", size=18, cls="nav-icon") }}<span class="nav-label">Run a pipeline</span>
       </a>
       {% endif %}
+      {% if has_cap(request, 'view_runs') %}
+      <a href="/runs" class="nav-item {% if nav_active == 'runs' %}active{% endif %}" data-nav="runs" title="Every job: queued, running and finished, with its live console">
+        {{ icons.icon("runs", size=18, cls="nav-icon") }}<span class="nav-label">Runs</span>
+      </a>
+      {% endif %}
+
       {% if has_cap(request, 'view_pipeline_data') %}
-      <a href="/pipelines" class="nav-item {% if nav_active == 'pipelines' %}active{% endif %}" data-nav="pipelines">
+      <div class="side-group">Build</div>
+      <a href="/pipelines" class="nav-item {% if nav_active == 'pipelines' %}active{% endif %}" data-nav="pipelines" title="Saved pipelines: input → engine → output, with a package and a trigger">
         {{ icons.icon("workflow", size=18, cls="nav-icon") }}<span class="nav-label">Pipelines</span>
       </a>
       <a href="/workflows" class="nav-item {% if nav_active == 'workflows' %}active{% endif %}" data-nav="workflows" title="Chain pipelines into workflows that run one after another">
         {{ icons.icon("dag", size=18, cls="nav-icon") }}<span class="nav-label">Workflows</span>
       </a>
-      <a href="/pipeline-packages" class="nav-item {% if nav_active == 'packages' %}active{% endif %}" data-nav="packages" title="Installed ovid2_pipelines.* code packages">
+      <a href="/pipeline-packages" class="nav-item {% if nav_active == 'packages' %}active{% endif %}" data-nav="packages" title="The code behind pipelines: formatters, mappers and fixer chains">
         {{ icons.icon("package", size=18, cls="nav-icon") }}<span class="nav-label">Packages</span>
-      </a>
-      <a href="/navigator" class="nav-item {% if nav_active == 'navigator' %}active{% endif %}" data-nav="navigator" title="Every pipeline → table → field → function, with the YAML behind each step">
-        {{ icons.icon("navigator", size=18, cls="nav-icon") }}<span class="nav-label">Navigator</span>
       </a>
       <a href="/transforms" class="nav-item {% if nav_active == 'transforms' %}active{% endif %}" data-nav="transforms" title="Reusable transform chains (UDFs) you can assign to pipelines">
         {{ icons.icon("zap", size=18, cls="nav-icon") }}<span class="nav-label">Transforms</span>
       </a>
-      {% endif %}
-      {% if has_cap(request, 'view_runs') %}
-      <a href="/runs" class="nav-item {% if nav_active == 'runs' %}active{% endif %}" data-nav="runs">
-        {{ icons.icon("runs", size=18, cls="nav-icon") }}<span class="nav-label">Jobs</span>
+      <a href="/navigator" class="nav-item {% if nav_active == 'navigator' %}active{% endif %}" data-nav="navigator" title="Every pipeline → table → field → function, with the YAML behind each step">
+        {{ icons.icon("navigator", size=18, cls="nav-icon") }}<span class="nav-label">Navigator</span>
       </a>
       {% endif %}
 
       {% if has_cap(request, 'view_pipeline_data') or has_cap(request, 'view_runs') %}
-      <div class="side-group">Explore</div>
+      <div class="side-group">Data</div>
       {% endif %}
       {% if has_cap(request, 'view_pipeline_data') %}
-      <a href="/dataspace" class="nav-item {% if nav_active == 'dataspace' %}active{% endif %}" data-nav="dataspace">
+      <a href="/dataspace" class="nav-item {% if nav_active == 'dataspace' %}active{% endif %}" data-nav="dataspace" title="Browse every storage account as one tree; preview and export tables">
         {{ icons.icon("folder-open", size=18, cls="nav-icon") }}<span class="nav-label">Data Space</span>
       </a>
       {% endif %}
@@ -261,42 +266,29 @@
       </a>
       {% endif %}
 
-      <div class="side-group">Configure</div>
+      {% if has_cap(request, 'view_pipeline_data') or has_cap(request, 'manage_config') or has_cap(request, 'manage_secrets') %}
+      <div class="side-group">Connect</div>
+      {% endif %}
       {% if has_cap(request, 'view_pipeline_data') %}
-      <a href="/storage" class="nav-item {% if nav_active == 'storage' %}active{% endif %}" data-nav="storage">
-        {{ icons.icon("bucket", size=18, cls="nav-icon") }}<span class="nav-label">Storage accounts</span>
+      <a href="/storage" class="nav-item {% if nav_active == 'storage' %}active{% endif %}" data-nav="storage" title="Storage accounts and the saved input / output locations inside them">
+        {{ icons.icon("bucket", size=18, cls="nav-icon") }}<span class="nav-label">Storage</span>
       </a>
-      <a href="/warehouses" class="nav-item {% if nav_active == 'warehouses' %}active{% endif %}" data-nav="warehouses">
-        {{ icons.icon("engines", size=18, cls="nav-icon") }}<span class="nav-label">Warehouses</span>
+      <a href="/engines" class="nav-item {% if nav_active == 'engines' %}active{% endif %}" data-nav="engines" title="Compute engines: Spark, Databricks, Snowpark, DuckDB">
+        {{ icons.icon("engines", size=18, cls="nav-icon") }}<span class="nav-label">Engines</span>
       </a>
       {% endif %}
       {% if has_cap(request, 'manage_config') %}
-      <a href="/llms" class="nav-item {% if nav_active == 'llms' %}active{% endif %}" data-nav="llms">
+      <a href="/llms" class="nav-item {% if nav_active == 'llms' %}active{% endif %}" data-nav="llms" title="Language models behind Agent Ovid">
         {{ icons.icon("llm", size=18, cls="nav-icon") }}<span class="nav-label">LLMs</span>
       </a>
       {% endif %}
       {% if has_cap(request, 'manage_secrets') %}
-      <a href="/secrets" class="nav-item {% if nav_active == 'secrets' %}active{% endif %}" data-nav="secrets">
+      <a href="/secrets" class="nav-item {% if nav_active == 'secrets' %}active{% endif %}" data-nav="secrets" title="Credential files used by storage accounts, engines and LLMs">
         {{ icons.icon("secrets", size=18, cls="nav-icon") }}<span class="nav-label">Secrets</span>
       </a>
       {% endif %}
-      <a href="/cdms" class="nav-item {% if nav_active == 'cdms' %}active{% endif %}" data-nav="cdms">
-        {{ icons.icon("cdms", size=18, cls="nav-icon") }}<span class="nav-label">CDMs</span>
-      </a>
-      <a href="/packs" class="nav-item {% if nav_active == 'packs' %}active{% endif %}" data-nav="packs">
-        {{ icons.icon("layers", size=18, cls="nav-icon") }}<span class="nav-label">Domain packs</span>
-      </a>
-      {% if has_cap(request, 'admin_all') %}
-      <a href="/settings" class="nav-item {% if nav_active == 'settings' %}active{% endif %}" data-nav="settings">
-        {{ icons.icon("settings", size=18, cls="nav-icon") }}<span class="nav-label">Settings</span>
-      </a>
-      <a href="/install" class="nav-item {% if nav_active == 'install' %}active{% endif %}" data-nav="install">
-        {{ icons.icon("wand", size=18, cls="nav-icon") }}<span class="nav-label">Setup wizard</span>
-      </a>
-      {% endif %}
 
-      {% if has_cap(request, 'manage_users') or _ws.can_manage %}
-      <div class="side-group">Access</div>
+      <div class="side-group">Admin</div>
       {% if has_cap(request, 'manage_users') %}
       <a href="/users" class="nav-item {% if nav_active == 'users' %}active{% endif %}" data-nav="users">
         {{ icons.icon("users", size=18, cls="nav-icon") }}<span class="nav-label">Users</span>
@@ -311,12 +303,27 @@
         {{ icons.icon("folder", size=18, cls="nav-icon") }}<span class="nav-label">Workspace members</span>
       </a>
       {% endif %}
+      {% if has_cap(request, 'admin_all') %}
+      <a href="/settings" class="nav-item {% if nav_active == 'settings' %}active{% endif %}" data-nav="settings">
+        {{ icons.icon("settings", size=18, cls="nav-icon") }}<span class="nav-label">Settings</span>
+      </a>
       {% endif %}
-
-      <div class="side-group">System</div>
+      <a href="/cdms" class="nav-item {% if nav_active == 'cdms' %}active{% endif %}" data-nav="cdms">
+        {{ icons.icon("cdms", size=18, cls="nav-icon") }}<span class="nav-label">CDMs</span>
+      </a>
+      <a href="/packs" class="nav-item {% if nav_active == 'packs' %}active{% endif %}" data-nav="packs">
+        {{ icons.icon("layers", size=18, cls="nav-icon") }}<span class="nav-label">Domain packs</span>
+      </a>
+      {% if has_cap(request, 'admin_all') %}
+      <a href="/install" class="nav-item {% if nav_active == 'install' %}active{% endif %}" data-nav="install">
+        {{ icons.icon("wand", size=18, cls="nav-icon") }}<span class="nav-label">Setup wizard</span>
+      </a>
+      {% endif %}
       <a href="/health" class="nav-item {% if nav_active == 'health' %}active{% endif %}" data-nav="health">
         {{ icons.icon("health", size=18, cls="nav-icon") }}<span class="nav-label">Health</span>
       </a>
+
+      <div class="side-group">Help</div>
       <a href="/manual" class="nav-item {% if nav_active == 'manual' %}active{% endif %}" data-nav="manual">
         {{ icons.icon("book", size=18, cls="nav-icon") }}<span class="nav-label">Manual</span>
       </a>
@@ -340,6 +347,10 @@
   </aside>
 
   <main id="main" class="main" tabindex="-1">
+    {% set _ap = assistant_active_plan(request) %}
+    {% if _ap %}{% include "_assistant_plan.html" %}{% endif %}
+    {% set _ad = assistant_draft(request) %}
+    {% if _ad %}{% include "_assistant_draft.html" %}{% endif %}
     {% block content %}{% endblock %}
   </main>
 
@@ -439,6 +450,8 @@
   </aside>
   <script src="/static/llm_proposal_form.js" defer></script>
   <script src="/static/llm_panel.js" defer></script>
+  <script src="/static/assistant_draft.js" defer></script>
+  <script src="/static/assistant_plan.js" defer></script>
   {% endif %}
 
   {# Search panel (Ctrl-K): a client-only fuzzy launcher over the nav

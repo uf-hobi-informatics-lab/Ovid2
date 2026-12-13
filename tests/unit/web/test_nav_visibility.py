@@ -127,7 +127,7 @@ def test_guest_nav_omits_privileged_links(
     assert 'href="/settings"' not in nav
     assert 'href="/submit"' not in nav
     assert 'href="/install"' not in nav
-    assert 'href="/warehouses"' not in nav
+    assert 'href="/engines"' not in nav
     assert 'href="/storage"' not in nav
     # Public pages remain reachable.
     assert 'href="/cdms"' in nav
@@ -163,7 +163,7 @@ def test_admin_nav_shows_all_groups(
         'href="/pipelines"',
         'href="/dataspace"',
         'href="/storage"',
-        'href="/warehouses"',
+        'href="/engines"',
         'href="/secrets"',
         'href="/settings"',
         'href="/install"',
@@ -213,7 +213,7 @@ def test_disabled_auth_shows_all_nav(
         'href="/secrets"',
         'href="/settings"',
         'href="/install"',
-        'href="/warehouses"',
+        'href="/engines"',
     ):
         assert link in nav, f"open-auth nav missing {link}"
     # The user chip / Logout are hidden when auth is disabled.

@@ -37,6 +37,9 @@ _API_URL_EXPRESSIONS: frozenset[tuple[str, str]] = frozenset(
         ("llm_panel.js", "sessionUrl(r.session_id)"),
         # Agent-tool proposals: paths come from the /api/v1 tool catalogue.
         ("llm_panel.js", "p.path"),
+        # Assistant API drafts: d.path is matched against ASSISTANT_DRAFT_PATHS
+        # (all /api/v1, pinned by test_assistant_operations_catalogue.py).
+        ("assistant_plan.js", "d.path"),
         # PREFS_URL = "/api/v1/me/appearance"
         ("theme.js", "PREFS_URL"),
     }

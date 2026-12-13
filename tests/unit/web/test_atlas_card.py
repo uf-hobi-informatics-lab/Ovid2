@@ -76,6 +76,7 @@ console.log(JSON.stringify({
     B.stepStatus("load", null, "paused"),
     B.stepStatus("load", null, undefined),
     B.stepStatus("load", { steps: [{ id: "load", status: "zzz" }] }, "idle"),
+    B.stepStatus("load", { steps: [{ id: "load", status: "skipped" }] }, "done"),
   ],
   runSt: [B.runStatus({ status: "rolling_back" }), B.runStatus({ status: "succeeded" }), B.runStatus(null)],
   trig: [
@@ -189,7 +190,7 @@ def test_engine_type_picks_the_fill(probe: dict[str, Any]) -> None:
 def test_locations_per_run_and_missing(probe: dict[str, Any]) -> None:
     """Empty = "per run" (no node to open); missing = dimmed, unknown icon."""
     assert probe["perrun"]["state"] == "perrun" and probe["perrun"]["id"] is None
-    assert probe["perrun"]["text"] == "per run"
+    assert probe["perrun"]["text"] == "at run time"
     ok = probe["ok"]
     assert (ok["state"], ok["account"], ok["path"], ok["icon"], ok["text"]) == (
         "ok",
@@ -204,6 +205,7 @@ def test_locations_per_run_and_missing(probe: dict[str, Any]) -> None:
     assert probe["icons"] == ["bucket", "folder", "snowflake", "table", "unknown"]
 
 
+@pytest.mark.unit
 def test_layer_toggles_hide_beam_parts(probe: dict[str, Any]) -> None:
     """Storage off hides the ends; compute off drops the fill; algorithms
     off drops the shape (the box stays as an engine pill while compute is
@@ -252,7 +254,17 @@ def test_step_box_carries_the_engine_in_its_name(probe: dict[str, Any]) -> None:
 
 def test_step_and_run_status_mapping(probe: dict[str, Any]) -> None:
     """Runner step / run statuses map onto the card statuses (closed set)."""
-    assert probe["stepSt"] == ["running", "queued", "done", "failed", "paused", "idle", "idle"]
+    # A step that has not started is "waiting" (drawn inactive), never "queued".
+    assert probe["stepSt"] == [
+        "running",
+        "waiting",
+        "done",
+        "failed",
+        "paused",
+        "idle",
+        "idle",
+        "skipped",
+    ]
     assert probe["runSt"] == ["running", "idle", "idle"]
 
 
@@ -333,6 +345,7 @@ _TEXT = [
     "l-cmp",
     "l-sto",
     "clock",
+    "trig",
     "st-idle",
     "st-queued",
     "st-running",
@@ -364,6 +377,33 @@ def test_token_pairs_meet_wcag_aa() -> None:
     assert not bad, f"palette below 4.5:1: {bad}"
 
 
+def test_pipeline_slab_text_meets_wcag_aa() -> None:
+    """Every text colour stays >= 4.5:1 on both stops of the blue pipeline slab.
+
+    Inside ``.atl-body`` the dimmest tokens are re-pointed to the
+    ``--atl-pipe-*`` lifts, so check the colours as the box renders them.
+    """
+    css = _CSS.read_text(encoding="utf-8")
+    tok = _block(css, "/* Navigator design tokens")
+    body = css[css.index("\n.atl-body {") :]
+    body = body[: body.index("}")]
+    for key in ("text-mute", "st-idle", "trig"):
+        assert f"--atl-{key}: var(--atl-pipe-" in body, f".atl-body must lift --atl-{key}"
+    seen = {
+        **tok,
+        "text-mute": tok["pipe-mute"],
+        "st-idle": tok["pipe-mute"],
+        "trig": tok["pipe-trig"],
+    }
+    bad = [
+        (fg, bg, round(_ratio(seen[fg], tok[bg]), 2))
+        for fg in _TEXT
+        for bg in ("pipe-top", "pipe-bot")
+        if _ratio(seen[fg], tok[bg]) < 4.5
+    ]
+    assert not bad, f"pipeline slab below 4.5:1: {bad}"
+
+
 def test_navigator_is_always_dark() -> None:
     """No light palette: no theme selector re-declares the --atl-* surfaces,
     and the app tokens are re-pointed at the dark palette inside the page."""
@@ -387,3 +427,35 @@ def test_reduced_motion_stops_line_animations() -> None:
     rm = css[start : css.index("}\n}", start)]
     for sel in (".atl-wire", ".atl-pdot", ".atl-dot", ".atl-c-step.s-run .atl-c-sdot"):
         assert sel in rm, sel
+
+
+def test_input_output_chips_meet_wcag_aa() -> None:
+    """Input (teal) and output (amber) chips: their text and the board text stay >= 4.5:1."""
+    tok = _block(_CSS.read_text(encoding="utf-8"), "/* Navigator design tokens")
+    bad = [
+        (fg, bg, round(_ratio(tok[fg], tok[bg]), 2))
+        for side in ("in", "out")
+        for fg in (f"{side}-text", "text")
+        for bg in (f"{side}-top", f"{side}-bot")
+        if _ratio(tok[fg], tok[bg]) < 4.5
+    ]
+    assert not bad, f"input / output chips below 4.5:1: {bad}"
+
+
+def test_io_chips_two_lines_spacing_and_start_arrows() -> None:
+    """Chips stack account over path, parallel steps sit apart, and every first step gets a start arrow."""
+    css = _CSS.read_text(encoding="utf-8")
+    assert ".atl-loc.is-input {" in css and ".atl-loc.is-output {" in css
+    assert ".atl-loc.is-2l {" in css
+    dag = css[css.index("\n.atl-dag {") :]
+    dag = dag[: dag.index("}")]
+    assert "row-gap: var(--dag-gap" in dag and "padding-left" in dag
+    layout = (_STATIC / "atlas" / "layout.js").read_text(encoding="utf-8")
+    assert "export const DAG_ROW_GAP = 18;" in layout
+    lane = css[css.index("\n.atl-lane {") :]
+    assert "var(--dag-gap, 18px) * (var(--w, 1) - 1)" in lane[: lane.index("}")]
+    cards = (_STATIC / "atlas" / "cards.js").read_text(encoding="utf-8")
+    assert "export function locTextHtml(" in cards and '<span class="l1">' in cards
+    atlas = (_STATIC / "atlas" / "atlas.js").read_text(encoding="utf-8")
+    assert "function startArrows(" in atlas
+    assert '<span class="atl-wire is-trig" aria-hidden="true"></span>\' : ""' not in atlas

@@ -25,7 +25,7 @@ connection:
 { "type": "snowpark", "args": { "connection": "warehouse" } }
 ```
 
-Manage engines in the panel under **Configure → Warehouses → Engines**.
+Manage engines in the panel under **Connect → Engines → Engines**.
 
 ## How to choose
 
@@ -94,7 +94,7 @@ tables share is built only once.
 ## DuckDB tuning
 
 The defaults suit most batches. Set these as engine JSON `args` (a named
-engine under **Configure → Warehouses → Engines**) or as environment
+engine under **Connect → Engines → Engines**) or as environment
 variables on the host that runs `ovid2 etl`.
 
 | Arg | Environment variable | Default | Effect |

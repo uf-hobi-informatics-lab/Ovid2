@@ -4,7 +4,7 @@ summary: Saved pipeline configs, schedules and open sides — plus the pipeline 
 audience: [user, developer]
 ---
 
-**Operate → Pipelines** (`/pipelines`) has two parts: saved **pipeline
+**Build → Pipelines** (`/pipelines`) has two parts: saved **pipeline
 configs** (jobs you can run or schedule) and the installed **pipeline
 packages** (the rules those jobs use).
 
@@ -51,10 +51,11 @@ Map → Fix → Engine → Output*) redraws as you go.
    key), pre-filled with name-derived defaults, plus the
    cross-configuration checks (salt keys, dictionaries, fixer references,
    class paths).
-4. **Source** — input storage. For ETL, each table's file pattern is
-   matched against the chosen folder.
+4. **Input** — where the pipeline reads from, chosen with the location
+   picker. For ETL, each table's file pattern is matched against the
+   chosen folder.
 5. **Engine** — any configured engine; every engine runs every package.
-6. **Destination**, 7. **Automation**, 8. **Review**.
+6. **Output**, 7. **Automation**, 8. **Review**.
 
 What step 2 asks depends on the kind:
 
@@ -67,8 +68,8 @@ What step 2 asks depends on the kind:
 
 Then choose:
 
-- the **input** and **output**: a bound storage location, or *Keep open —
-  choose at run time*;
+- the **Input** and **Output**: an exact location picked with the location
+  picker, or *Choose at run time*;
 - the engine, workers, tables and stages;
 - a **trigger**. See [Scheduling](../04-running-jobs/scheduling.md).
 

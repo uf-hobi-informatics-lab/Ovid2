@@ -19,7 +19,7 @@ group- or world-readable files, and `ovid2 doctor` reports them.
 | `auth_*.json` | SSO, sessions, break-glass, service tokens |
 | `snowflake.json` | the default Snowflake key-pair (from `ovid2 init`) |
 
-Use **Configure → Secrets** to create and update secrets. Values are
+Use **Connect → Secrets** to create and update secrets. Values are
 never displayed.
 
 ## Scoped executors

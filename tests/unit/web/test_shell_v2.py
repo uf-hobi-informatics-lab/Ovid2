@@ -121,7 +121,7 @@ def test_brand_mark_polls_only_with_view_runs(web_client: object) -> None:
         ("/runs", "/runs"),
         ("/pipelines", "/pipelines"),
         ("/storage", "/storage"),
-        ("/warehouses", "/warehouses"),
+        ("/engines", "/engines"),
         ("/addresses", "/storage"),
         ("/pipelines", "/pipelines"),
         ("/routes", "/pipelines"),
@@ -149,15 +149,13 @@ def test_nav_active_marker_matches_route(web_client: object, url: str, expected_
 
 
 @pytest.mark.unit
-def test_dashboard_uses_card_grid(web_client: object) -> None:
-    """The dashboard partial wraps KPI cards in ``.card-grid``."""
+def test_dashboard_uses_stats_strip(web_client: object) -> None:
+    """The dashboard partial uses the shared stats strip and cards (rule U4)."""
     response = web_client.get("/partials/dashboard")  # type: ignore[attr-defined]
     assert response.status_code == 200
     body = response.text
-    assert 'class="card-grid"' in body
-    # KPI rendering.
-    assert 'class="kpi"' in body
-    assert 'class="kpi-value"' in body
+    assert 'class="pl-stats"' in body
+    assert 'class="pl-stat-value"' in body
 
 
 @pytest.mark.unit
@@ -165,9 +163,9 @@ def test_dashboard_kpis_include_health(web_client: object) -> None:
     """The environment KPI card labels its status."""
     response = web_client.get("/partials/dashboard")  # type: ignore[attr-defined]
     body = response.text
-    assert "Environment" in body
-    assert "Queued" in body
-    assert "Runs tracked" in body
+    assert "environment" in body
+    assert "queued" in body
+    assert "batches tracked" in body
 
 
 # ---------------------------------------------------------------------------

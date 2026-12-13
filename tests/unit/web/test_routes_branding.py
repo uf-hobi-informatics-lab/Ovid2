@@ -127,8 +127,8 @@ def test_dashboard_has_drawer_and_theme_toggle(web_client: object) -> None:
     assert "/static/nav.js" in body
     # Drawer section labels.
     assert 'class="side-group"' in body
-    assert "Operate" in body
-    assert "Configure" in body
+    assert "Build" in body
+    assert "Connect" in body
 
 
 @pytest.mark.unit

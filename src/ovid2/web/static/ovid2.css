@@ -9695,7 +9695,47 @@ html[data-theme="data-factory"] .login-header h1 {
 .wf-node.status-failed .wf-node-body, .wf-node.status-rollback_failed .wf-node-body { stroke: var(--err); stroke-width: 2; }
 .wf-node.status-running .wf-node-body, .wf-node.status-queued .wf-node-body { stroke: var(--accent); stroke-width: 2; }
 .wf-node.status-rolled_back .wf-node-body, .wf-node.status-rolling_back .wf-node-body { stroke: var(--warn); stroke-width: 2; }
-.wf-node.status-skipped, .wf-node.status-waiting { opacity: 0.62; }
+/* Run view life cycle: a step that has not run yet is inactive (grey,
+   dashed, flat); a step that is working animates (marching border and a
+   breathing glow); a finished step gets its full colour. */
+.wf-node.status-waiting, .wf-node.status-skipped { filter: grayscale(1); opacity: 0.5; }
+.wf-node.status-skipped { opacity: 0.38; }
+.wf-node.status-waiting .wf-node-body, .wf-node.status-skipped .wf-node-body {
+  fill: color-mix(in srgb, var(--fg) 3%, var(--card-bg));
+  stroke: var(--fg-subtle); stroke-width: 1.25; stroke-dasharray: 6 5; filter: none;
+}
+.wf-edge.from-waiting, .wf-edge.from-skipped { stroke: var(--fg-subtle); opacity: 0.45; }
+.wf-node:is(.status-queued, .status-snapshotting, .status-running, .status-probing, .status-cleaning) .wf-node-body {
+  stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 14 8;
+  fill: color-mix(in srgb, var(--accent) 6%, var(--card-bg));
+  animation: wf-node-march 1s linear infinite, wf-node-glow 1.8s var(--ease) infinite;
+}
+.wf-node.status-queued .wf-node-body { animation-duration: 2.4s, 2.4s; }
+.wf-node:is(.status-queued, .status-snapshotting, .status-running, .status-probing, .status-cleaning) .wf-node-accent {
+  animation: wf-blink 1.2s var(--ease) infinite;
+}
+.wf-node.status-rolling_back .wf-node-body {
+  stroke-dasharray: 14 8; animation: wf-node-march 1.4s linear infinite reverse;
+}
+@keyframes wf-node-march { to { stroke-dashoffset: -44; } }
+@keyframes wf-node-glow {
+  0%, 100% { filter: drop-shadow(0 0 2px color-mix(in srgb, var(--accent) 25%, transparent)); }
+  50% { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 65%, transparent)); }
+}
+.wf-node.status-done .wf-node-body {
+  fill: color-mix(in srgb, var(--pk) 9%, var(--card-bg));
+  stroke: var(--ok); stroke-width: 2;
+}
+.wf-node.status-done .wf-node-kind rect { fill: color-mix(in srgb, var(--pk) 24%, var(--card-bg)); }
+.wf-run-step.status-waiting, .wf-run-step.status-skipped { opacity: 0.55; }
+.wf-run-step:is(.status-queued, .status-snapshotting, .status-running, .status-probing, .status-cleaning, .status-rolling_back) .wf-run-step-dot {
+  animation: wf-blink 1.2s var(--ease) infinite;
+}
+.wf-legend-dot.status-waiting { background: transparent; border: 1.5px dashed var(--fg-subtle); }
+@media (prefers-reduced-motion: reduce) {
+  .wf-node .wf-node-body, .wf-node .wf-node-accent, .wf-node-status .wf-pulse,
+  .wf-run-step .wf-run-step-dot { animation: none !important; }
+}
 
 /* ---- inspector ---- */
 .wf-insp-pane { display: flex; flex-direction: column; gap: 0.55rem; }
@@ -9848,6 +9888,7 @@ body:has(.atlas-page) .main { min-height: 0; }
   --atl-l-sto: #83b4e6;
   --atl-clock: #ffb36b;
   --atl-focus: #ffd166;
+  --atl-trig: #a59bcc;
   --atl-av: #2b3f52;
   --atl-st-idle: #8199aa;
   --atl-st-queued: #b9a4ff;
@@ -9862,6 +9903,31 @@ body:has(.atlas-page) .main { min-height: 0; }
   --atl-e-databricks: #ec90b5;
   --atl-e-none: #9aa7b3;
   --atl-on-eng: #0b0f14;
+  /* The pipeline rectangle: a raised blue slab, so pipelines stand apart
+     from the grey workflow heads / chains. Inside it the three dimmest text
+     tokens are lifted to the --atl-pipe-* values (pinned >= 4.5:1). */
+  --atl-pipe-top: #1d3862;
+  --atl-pipe-bot: #152a4b;
+  --atl-pipe-edge: #4f7fc4;
+  --atl-pipe-edge-low: #22406e;
+  --atl-pipe-ledge: #0c1a31;
+  --atl-pipe-mute: #a3b8cc;
+  --atl-pipe-trig: #c2bbe6;
+  --atl-wire: #6f8aa3;
+  /* Input / output chips: raised keys in their own colours — input teal,
+     output amber (kept clear of the running orange). Text pinned >= 4.5:1. */
+  --atl-in-top: #16403e;
+  --atl-in-bot: #102f2e;
+  --atl-in-edge: #3aa39b;
+  --atl-in-edge-low: #0f3b38;
+  --atl-in-ledge: #06201e;
+  --atl-in-text: #7fd6cc;
+  --atl-out-top: #43311a;
+  --atl-out-bot: #33250f;
+  --atl-out-edge: #d19a3c;
+  --atl-out-edge-low: #4a3510;
+  --atl-out-ledge: #241806;
+  --atl-out-text: #f0c479;
   /* scale */
   --atl-sp-1: 4px; --atl-sp-2: 8px; --atl-sp-3: 12px; --atl-sp-4: 16px; --atl-sp-5: 24px; --atl-sp-6: 32px;
   --atl-r-xs: 4px; --atl-r-sm: 6px; --atl-r-md: 8px; --atl-r-lg: 12px; --atl-r-pill: 999px;
@@ -10017,15 +10083,16 @@ html:has(.atlas-page), body:has(.atlas-page), body:has(.atlas-page) .main { back
 .atl-group-head[data-group="pipelines"] { color: #cfe3d6; }
 .atl-group-count { font-weight: 400; letter-spacing: 0; opacity: 0.8; }
 /* Lanes share the height by weight (a workflow weighs its DAG rows); never
-   below one line per row. */
+   below one line per row plus the gap between parallel rows (--dag-gap,
+   layout.DAG_ROW_GAP). */
 .atl-lane {
-  flex: var(--w, 1) 1 0; min-height: calc(var(--lane-min, 32px) * var(--w, 1)); min-width: max-content;
+  flex: var(--w, 1) 1 0; min-height: calc(var(--lane-min, 32px) * var(--w, 1) + var(--dag-gap, 18px) * (var(--w, 1) - 1)); min-width: max-content;
   display: grid; grid-template-columns: minmax(var(--lane-head-w), max-content) minmax(max-content, 1fr); align-items: stretch;
   border: 1px solid var(--atl-line); border-radius: 7px; background: rgba(255, 255, 255, 0.018);
   overflow-x: visible; overflow-y: clip;
 }
 .atl-lane.is-pipeline { grid-template-columns: minmax(0, 1fr); border: 0; background: transparent; }
-.atlas-lanes.is-scrolling .atl-lane { flex: 0 0 calc(var(--lane-min, 32px) * var(--w, 1)); }
+.atlas-lanes.is-scrolling .atl-lane { flex: 0 0 calc(var(--lane-min, 32px) * var(--w, 1) + var(--dag-gap, 18px) * (var(--w, 1) - 1)); }
 .atl-lane.is-workflow { border-color: rgba(159, 214, 174, 0.38); }
 .atl-lane.is-accounts, .atl-lane.is-unused { border-style: dashed; background: transparent; }
 .atl-lane.is-live { border-color: rgba(250, 178, 131, 0.75); background: linear-gradient(90deg, rgba(250, 178, 131, 0.09), rgba(255, 255, 255, 0.015) 40%); box-shadow: inset 3px 0 0 var(--timer-orange); }
@@ -10065,25 +10132,56 @@ html:has(.atlas-page), body:has(.atlas-page), body:has(.atlas-page) .main { back
 
 /* The rectangle. */
 .atl-body {
+  /* Lifted dim tokens: the blue slab is lighter than the board surfaces. */
+  --atl-text-mute: var(--atl-pipe-mute); --atl-st-idle: var(--atl-pipe-mute); --atl-trig: var(--atl-pipe-trig);
   position: relative; min-width: max-content; align-self: stretch; box-sizing: border-box; overflow: hidden;
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 14px;
-  padding: 6px 10px 6px 12px; border: 1px solid var(--atl-line-soft); border-radius: 8px;
-  background: var(--atl-surface-2); transition: border-color 160ms ease;
+  padding: 6px 10px 6px 12px; border: 1px solid var(--atl-pipe-edge); border-bottom-color: var(--atl-pipe-edge-low); border-radius: 8px;
+  background: linear-gradient(180deg, var(--atl-pipe-top), var(--atl-pipe-bot));
+  --atl-pipe-lift: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 0 var(--atl-pipe-ledge), 0 4px 10px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--atl-pipe-lift);
+  transition: border-color 160ms ease, transform 160ms ease;
   --sc: var(--atl-st-idle);
 }
-.atl-line.d-compact .atl-body, .atl-wf-chain .atl-body { padding: 0 8px 0 10px; flex-wrap: nowrap; }
-.atl-body:hover { border-color: var(--atl-line-strong); }
-.atl-body.st-running { border-color: color-mix(in srgb, var(--atl-st-running) 55%, var(--atl-line-soft)); }
-.atl-body.st-paused { border-color: color-mix(in srgb, var(--atl-st-paused) 45%, var(--atl-line-soft)); }
-.atl-body.st-queued { border-color: color-mix(in srgb, var(--atl-st-queued) 40%, var(--atl-line-soft)); }
-.atl-body.st-failed { border-color: color-mix(in srgb, var(--atl-st-failed) 50%, var(--atl-line-soft)); background: color-mix(in srgb, var(--atl-st-failed) 5%, var(--atl-surface-2)); }
-.atl-card.atl-pipe.is-selected .atl-body, .atl-wf-head.is-selected { border-color: var(--atl-l-alg); box-shadow: inset 0 0 0 1px var(--atl-l-alg); }
-.atl-card.atl-pipe.is-pinned .atl-body, .atl-wf-head.is-pinned { box-shadow: inset 0 -2px 0 var(--atl-st-queued); }
+.atl-line.d-compact .atl-body { padding: 0 8px 0 10px; flex-wrap: nowrap; }
+.atl-wf-chain .atl-body { padding: 5px 8px 5px 10px; flex-wrap: nowrap; }
+.atl-body:hover { border-color: color-mix(in srgb, #ffffff 20%, var(--atl-pipe-edge)); transform: translateY(-1px); }
+.atl-body.st-running { border-color: color-mix(in srgb, var(--atl-st-running) 65%, var(--atl-pipe-edge)); }
+.atl-body.st-paused { border-color: color-mix(in srgb, var(--atl-st-paused) 60%, var(--atl-pipe-edge)); }
+.atl-body.st-queued { border-color: color-mix(in srgb, var(--atl-st-queued) 60%, var(--atl-pipe-edge)); }
+.atl-body.st-failed { border-color: color-mix(in srgb, var(--atl-st-failed) 70%, var(--atl-pipe-edge)); }
+/* A workflow step during a live run: not started yet = inactive (grey,
+   dashed, flat); working = animated (pulsing glow and a sweep); finished =
+   full colour with a done edge. */
+.atlas-page .st-waiting, .atlas-page .st-skipped { --sc: var(--atl-st-idle); }
+.atl-body:is(.st-waiting, .st-skipped) {
+  filter: grayscale(1); opacity: 0.45; border-style: dashed; border-color: var(--atl-st-idle); box-shadow: none;
+}
+.atl-body.st-skipped { opacity: 0.3; }
+.atl-wf .atl-body:is(.st-running, .st-queued) {
+  border-color: var(--atl-st-running);
+  animation: atl-step-glow 1.6s ease-in-out infinite;
+}
+.atl-wf .atl-body.st-queued { border-color: var(--atl-st-queued); animation-duration: 2.6s; }
+.atl-wf .atl-body.st-running::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--atl-st-running) 28%, transparent) 50%, transparent 70%);
+  background-size: 250% 100%; animation: atl-step-sweep 1.8s linear infinite;
+}
+@keyframes atl-step-glow {
+  0%, 100% { box-shadow: var(--atl-pipe-lift), 0 0 0 1px color-mix(in srgb, var(--sc) 40%, transparent); }
+  50% { box-shadow: var(--atl-pipe-lift), 0 0 0 2px var(--sc), 0 0 16px color-mix(in srgb, var(--sc) 60%, transparent); }
+}
+@keyframes atl-step-sweep { from { background-position: 150% 0; } to { background-position: -100% 0; } }
+.atl-wf .atl-body.st-done { border-color: color-mix(in srgb, var(--atl-st-done) 75%, var(--atl-pipe-edge)); }
+.atl-link:is(.st-waiting, .st-skipped) { opacity: 0.35; }
+.atl-card.atl-pipe.is-selected .atl-body, .atl-wf-head.is-selected { border-color: var(--atl-l-alg); box-shadow: inset 0 0 0 1px var(--atl-l-alg), var(--atl-pipe-lift, 0 0 transparent); }
+.atl-card.atl-pipe.is-pinned .atl-body, .atl-wf-head.is-pinned { box-shadow: inset 0 -2px 0 var(--atl-st-queued), var(--atl-pipe-lift, 0 0 transparent); }
 .atl-card.atl-pipe.is-match .atl-body, .atl-wf-head.is-match { outline: 2px solid var(--atl-clock); outline-offset: 1px; }
 .atl-card.atl-pipe.is-impact .atl-body, .atl-wf-head.is-impact { border-color: var(--atl-st-queued); }
-.atl-card.atl-pipe.is-impact-root .atl-body { box-shadow: inset 0 0 0 2px var(--atl-st-queued); }
-.atl-card.atl-pipe.is-droptarget .atl-body { border-color: var(--atl-l-alg); box-shadow: inset 0 0 0 2px var(--atl-l-alg); }
-.atl-card.atl-pipe.is-refused .atl-body { border-color: var(--atl-st-failed); box-shadow: inset 0 0 0 2px var(--atl-st-failed); }
+.atl-card.atl-pipe.is-impact-root .atl-body { box-shadow: inset 0 0 0 2px var(--atl-st-queued), var(--atl-pipe-lift, 0 0 transparent); }
+.atl-card.atl-pipe.is-droptarget .atl-body { border-color: var(--atl-l-alg); box-shadow: inset 0 0 0 2px var(--atl-l-alg), var(--atl-pipe-lift, 0 0 transparent); }
+.atl-card.atl-pipe.is-refused .atl-body { border-color: var(--atl-st-failed); box-shadow: inset 0 0 0 2px var(--atl-st-failed), var(--atl-pipe-lift, 0 0 transparent); }
 .atlas-page.has-search .atl-wf-head:not(.is-match), .atlas-page.has-impact .atl-wf-head:not(.is-impact) { opacity: 0.45; }
 .atl-b-l, .atl-b-r { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; }
 .atl-b-l { flex: 1 0 auto; }
@@ -10168,15 +10266,56 @@ button.atl-bpart:hover { border-color: var(--atl-line-strong); background: var(-
   padding: 0 7px; border: 1px solid var(--atl-line-soft); border-radius: 6px; background: var(--atl-surface-1);
   color: var(--atl-text); font: 400 12px/normal var(--atl-font); white-space: nowrap; cursor: pointer; text-align: left;
 }
-.atl-trig .tn { flex: none; color: var(--atl-text-mute); font-size: 11px; }
-.atl-trig.is-off { opacity: 0.6; text-decoration: line-through; }
-.atl-ico.is-trig { color: var(--atl-l-cmp); background: color-mix(in srgb, var(--atl-l-cmp) 16%, transparent); }
-.atl-trig.t-manual .atl-ico.is-trig { color: var(--atl-text-dim); background: color-mix(in srgb, var(--atl-text-dim) 14%, transparent); }
-button.atl-loc:hover, .atl-trig:hover { border-color: var(--atl-line-strong); background: var(--atl-surface-3); }
+/* The trigger reads as the start of the line, not another step: a quiet
+   lavender-rimmed block on two lines — "START" + next fire time, then the
+   icon and the trigger text (steps and locations are grey rectangles). */
+.atl-trig {
+  flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  height: auto; min-height: 40px; padding: 4px 10px 4px 8px; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--atl-trig) 45%, var(--atl-line-soft));
+  background: color-mix(in srgb, var(--atl-trig) 5%, var(--atl-surface-1));
+  font-weight: 500;
+}
+.atl-trig .tr1, .atl-trig .tr2 { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.atl-trig .tr2 { gap: 4px; }
+.atl-trig .tk {
+  flex: none; color: var(--atl-trig);
+  font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.atl-trig .tn { flex: none; color: var(--atl-text-mute); font-size: 11px; font-weight: 400; }
+.atl-trig.is-off { opacity: 0.6; border-style: dashed; }
+.atl-trig.is-off .tt { text-decoration: line-through; }
+.atl-ico.is-trig { color: var(--atl-trig); background: transparent; }
+.atl-trig.t-manual .atl-ico.is-trig { color: var(--atl-trig); background: transparent; }
+button.atl-loc:hover { border-color: var(--atl-line-strong); background: var(--atl-surface-3); }
+.atl-trig:hover { background: color-mix(in srgb, var(--atl-trig) 12%, var(--atl-surface-1)); }
 .atl-loc[draggable="true"] { cursor: grab; }
 .atl-loc.is-perrun { color: var(--atl-text-dim); font-style: italic; cursor: default; border-style: dashed; }
 .atl-loc.is-missing { opacity: 0.55; }
 .atl-loc.is-droptarget, .atl-jn-l.is-droptarget { border-color: var(--atl-l-alg); background: color-mix(in srgb, var(--atl-l-alg) 14%, transparent); }
+/* Input and output are raised keys like the pipeline slab, each in its own
+   colour (teal in, amber out) with a small IN / OUT kicker. A location
+   chosen at run time stays flat and dashed: it is not a place yet. */
+.atl-loc {
+  --lt: var(--atl-surface-2); --lb: var(--atl-surface-1); --le: var(--atl-line-strong); --ll: var(--atl-line-soft); --lg: #05080b; --lk: var(--atl-text-mute);
+  --atl-loc-lift: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 0 var(--lg), 0 3px 7px rgba(0, 0, 0, 0.45);
+  border-color: var(--le); border-bottom-color: var(--ll);
+  background: linear-gradient(180deg, var(--lt), var(--lb));
+  box-shadow: var(--atl-loc-lift);
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+.atl-loc.is-input { --lt: var(--atl-in-top); --lb: var(--atl-in-bot); --le: var(--atl-in-edge); --ll: var(--atl-in-edge-low); --lg: var(--atl-in-ledge); --lk: var(--atl-in-text); }
+.atl-loc.is-output { --lt: var(--atl-out-top); --lb: var(--atl-out-bot); --le: var(--atl-out-edge); --ll: var(--atl-out-edge-low); --lg: var(--atl-out-ledge); --lk: var(--atl-out-text); }
+.atl-loc .k, .atl-loc .kk { color: var(--lk); }
+.atl-loc .kk { flex: none; font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+button.atl-loc:hover { border-color: color-mix(in srgb, #ffffff 22%, var(--le)); background: linear-gradient(180deg, var(--lt), var(--lb)); transform: translateY(-1px); }
+.atl-loc.is-perrun { background: var(--atl-surface-1); box-shadow: none; border-color: var(--atl-line-soft); }
+.atl-loc.is-perrun .kk { color: var(--atl-text-dim); }
+:is(.atl-loc).is-selected { box-shadow: inset 0 0 0 1px var(--atl-l-alg), var(--atl-loc-lift); }
+/* Two lines: icon, kicker and "account:" on top, the path below. */
+.atl-loc.is-2l { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; height: auto; min-height: 36px; padding: 3px 9px; line-height: 1.25; }
+.atl-loc.is-2l .l1 { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.atl-loc.is-2l .k { font-size: 11px; }
 .atl-ico {
   flex: none; width: 18px; height: 18px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center;
   color: var(--atl-l-sto); background: color-mix(in srgb, var(--atl-l-sto) 16%, transparent);
@@ -10186,19 +10325,28 @@ button.atl-loc:hover, .atl-trig:hover { border-color: var(--atl-line-strong); ba
 .atl-hb.is-bad { color: var(--atl-st-failed); }
 
 /* Wires: idle dashes; flowing to the right while both ends are active. */
+/* Every wire is a line ending in an arrowhead; --wc is its colour (the
+   trigger lavender, a flowing wire teal, a failed run's output red). */
 .atl-wire {
-  flex: 0 0 auto; width: 26px; height: 2px; align-self: center;
-  background: repeating-linear-gradient(90deg, var(--atl-line-strong) 0 5px, transparent 5px 9px);
+  --wc: var(--atl-wire);
+  position: relative; flex: 0 0 auto; width: 24px; height: 2px; align-self: center; margin-right: 7px;
+  background: var(--wc);
 }
-.atl-wire.is-trig { width: 18px; }
+.atl-wire::after {
+  content: ""; position: absolute; right: -7px; top: 50%; transform: translateY(-50%);
+  border-left: 7px solid var(--wc); border-top: 4px solid transparent; border-bottom: 4px solid transparent;
+}
+/* The trigger is where a run starts, not a step: a muted lavender wire. */
+.atl-wire.is-trig { width: 20px; --wc: color-mix(in srgb, var(--atl-trig) 60%, var(--atl-line-strong)); }
 .atl-wire.is-flow {
+  --wc: var(--atl-st-running);
   height: 3px; border-radius: 2px;
   background: repeating-linear-gradient(90deg, var(--atl-st-running) 0 8px, color-mix(in srgb, var(--atl-st-running) 22%, transparent) 8px 14px);
   background-size: 28px 100%; animation: atl-wire-flow 0.9s linear infinite;
   box-shadow: 0 0 6px color-mix(in srgb, var(--atl-st-running) 45%, transparent);
 }
 @keyframes atl-wire-flow { from { background-position: 0 0; } to { background-position: 28px 0; } }
-.st-failed .atl-wire.to { background: repeating-linear-gradient(90deg, var(--atl-st-failed) 0 5px, transparent 5px 9px); }
+.st-failed .atl-wire.to { --wc: var(--atl-st-failed); background: var(--wc); }
 
 /* The run-kind shape (now a chip in the body). */
 .atl-sw { display: inline-flex; flex: none; min-width: 0; }
@@ -10285,10 +10433,15 @@ button.atl-loc:hover, .atl-trig:hover { border-color: var(--atl-line-strong); ba
   color: var(--atl-text); font: 400 12px/normal var(--atl-font); letter-spacing: normal;
 }
 .atl-wf-chain > * { flex-shrink: 0; }
-.atl-wf-chain > .atl-body { flex: 0 0 auto; align-self: center; height: 34px; min-width: 14rem; }
+.atl-wf-chain > .atl-body { flex: 0 0 auto; align-self: center; min-height: 44px; min-width: 14rem; }
 .atl-jn-l .k { font-weight: 400; }
 .atl-after { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 11px; color: var(--atl-text-mute); white-space: nowrap; }
 .atl-after::before, .atl-after::after { content: ""; width: 14px; border-top: 2px dotted var(--atl-text-mute); }
+/* The "after" connector points forward too: its right dotted run ends in a head. */
+.atl-after::after {
+  width: 20px; height: 8px; border-top: 0; background: var(--atl-text-mute);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 8'%3E%3Cpath d='M0 4h13' stroke='%23000' stroke-width='2' stroke-dasharray='2 2'/%3E%3Cpath d='M13 0l7 4-7 4z'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 8'%3E%3Cpath d='M0 4h13' stroke='%23000' stroke-width='2' stroke-dasharray='2 2'/%3E%3Cpath d='M13 0l7 4-7 4z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
 .atl-wf-dagwrap { flex: 1 0 auto; min-width: max-content; display: flex; align-items: center; gap: 0; }
 .atl-wf-dagwrap > .atl-trig { align-self: center; }
 .atl-wf.d-compact .atl-wf-chain { padding: 0 6px; }
@@ -10298,14 +10451,21 @@ button.atl-loc:hover, .atl-trig:hover { border-color: var(--atl-line-strong); ba
   .atl-wf-head { min-width: 180px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .atl-loc { transition: none; }
+  button.atl-loc:hover { transform: none; }
+  .atl-link.is-start.is-flow { animation: none; }
   .atl-wire, .atl-pdot, .atl-dot, .atl-c-step.s-run .atl-c-sdot, .atl-hrow.is-live .atl-dot { animation: none !important; }
+  .atl-body { transition: none; }
+  .atl-body:hover { transform: none; }
+  .atl-wf .atl-body, .atl-wf .atl-body::after { animation: none !important; }
 }
 
 /* A workflow lane: its pipeline components on the DAG grid + SVG links. */
 .atl-dag {
   position: relative; flex: 0 0 auto; align-self: stretch; min-width: max-content; min-height: 0; display: grid;
   grid-template-columns: repeat(var(--cols, 1), max-content); grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr));
-  column-gap: 2.4rem; row-gap: 6px;
+  /* Parallel pipelines sit well apart; the left gutter holds the start arrows. */
+  column-gap: 2.4rem; row-gap: var(--dag-gap, 18px); padding-left: 2.4rem;
 }
 .atl-dag > .atl-pipe { position: relative; z-index: 1; }
 .atl-links { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 0; }
@@ -10317,6 +10477,12 @@ button.atl-loc:hover, .atl-trig:hover { border-color: var(--atl-line-strong); ba
 .atl-link.on-failure.is-head { fill: var(--err); }
 .atl-link.st-running, .atl-link.st-queued { stroke: var(--timer-orange); }
 .atl-link.st-running.is-head, .atl-link.st-queued.is-head { fill: var(--timer-orange); }
+/* One start arrow per first step, in the trigger lavender (teal while flowing). */
+.atl-link.is-start { stroke: color-mix(in srgb, var(--atl-trig) 60%, var(--atl-line-strong)); }
+.atl-link.is-start.is-head { fill: color-mix(in srgb, var(--atl-trig) 60%, var(--atl-line-strong)); stroke: none; }
+.atl-link.is-start.is-flow { stroke: var(--atl-st-running); stroke-width: 2.2; stroke-dasharray: 8 6; animation: atl-start-flow 0.9s linear infinite; }
+.atl-link.is-start.is-flow.is-head { fill: var(--atl-st-running); stroke: none; animation: none; }
+@keyframes atl-start-flow { to { stroke-dashoffset: -14; } }
 .atl-link-label { font: 700 10px var(--mono); fill: var(--atl-dim); }
 .atl-link-label.on-failure { fill: var(--err); }
 .atl-pool { display: flex; flex-wrap: nowrap; gap: 0.3rem; min-width: max-content; align-items: center; }
@@ -10596,4 +10762,327 @@ html.fs-framed .fullscreen-toggle .fs-icon-exit { display: inline-flex; }
 .topbar .fullscreen-toggle { margin-left: 0.25rem; }
 @media print {
   .fullscreen-toggle { display: none !important; }
+}
+
+/* ---------------------------------------------------------------------------
+   Assistant operation router — draft banner + plan strip
+   (adr-assistant-operation-router.md)
+   ------------------------------------------------------------------------- */
+.assistant-draft-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em;
+  margin-bottom: 1em;
+}
+.assistant-draft-missing {
+  color: var(--warn);
+  font-size: var(--fs-sm);
+}
+[data-assistant-missing] > input,
+[data-assistant-missing] > select,
+[data-assistant-missing] > textarea,
+input[data-assistant-missing],
+select[data-assistant-missing],
+textarea[data-assistant-missing] {
+  outline: 2px solid var(--warn);
+  outline-offset: 1px;
+}
+.assistant-plan {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  padding: 0.5em 0.75em;
+  margin-bottom: 1em;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5em 1em;
+}
+.assistant-plan.is-done { border-left-color: var(--ok); }
+.assistant-plan-details { flex: 1 1 22em; min-width: 0; }
+.assistant-plan-details > summary {
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em;
+}
+.assistant-plan-tag {
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  font-weight: 600;
+}
+.assistant-plan-title { font-weight: 600; overflow-wrap: anywhere; }
+.assistant-plan-pos { color: var(--fg-muted); font-size: var(--fs-sm); }
+.assistant-plan-steps { margin: 0.5em 0 0 1.25em; padding: 0; }
+.assistant-plan-step { margin: 0.15em 0; }
+.assistant-plan-state { color: var(--fg-muted); font-size: var(--fs-xs); }
+.assistant-plan-step.is-done .assistant-plan-state { color: var(--ok); }
+.assistant-plan-step.is-failed .assistant-plan-state { color: var(--err); }
+.assistant-plan-step.is-running .assistant-plan-state,
+.assistant-plan-step.is-drafted .assistant-plan-state,
+.assistant-plan-step.is-submitted .assistant-plan-state { color: var(--accent); }
+.assistant-plan-actions { display: flex; flex-wrap: wrap; gap: 0.4em; }
+.assistant-plan-notice { flex: 1 1 100%; margin: 0; }
+.llm-intent { font-size: var(--fs-xs); color: var(--fg-muted); margin-bottom: 0.35em; }
+.llm-intent.deferred { color: var(--fg-subtle); }
+.llm-draft, .llm-plan { border-left: 3px solid var(--accent); }
+.llm-plan ol { margin: 0.35em 0 0.5em 1.25em; padding: 0; }
+.llm-refusal { border-left: 3px solid var(--warn); }
+
+/* ------------------------------------------------------------------ */
+/* U4 — uniform pages (2026-12-09). Shared by _cards.html / _form.html. */
+/* ------------------------------------------------------------------ */
+.pl-stat-warn { --sc: var(--warn); }
+.pl-stat-err  { --sc: var(--err); }
+.pl-stat-info { --sc: var(--info); }
+
+/* Small items (secrets, users, workspaces, checks) sit in a multi-column
+   tile grid; each tile stacks head / flow / foot inside. */
+.pl-grid--tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 0.75rem;
+}
+.pl-grid--tiles > .pl-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.55rem;
+  padding: 0.75rem 0.9rem 0.7rem 1.05rem;
+}
+.pl-grid--tiles > .pl-card > .pl-card-head { flex: none; }
+.pl-grid--tiles > .pl-card > .pl-flow { flex: none; flex-wrap: wrap; gap: 0.3rem; }
+.pl-grid--tiles > .pl-card > .pl-flow > .pl-node { flex: 0 1 auto; }
+.pl-grid--tiles > .pl-card > .pl-card-foot { margin-top: auto; }
+a.pl-node { color: inherit; text-decoration: none; }
+a.pl-node:hover { border-color: var(--accent); color: var(--accent); }
+.pl-card.is-ok   { --pk: var(--ok); }
+.pl-card.is-warn { --pk: var(--warn); }
+.pl-card.is-err  { --pk: var(--err); }
+.pl-card.is-off  { --pk: var(--fg-muted); }
+.pl-pill.is-ok   { color: var(--ok);   border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
+.pl-pill.is-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--border)); }
+.pl-pill.is-err  { color: var(--err);  border-color: color-mix(in srgb, var(--err) 40%, var(--border)); }
+.pl-card-note { margin: 0; font-size: var(--fs-sm); color: var(--fg-muted); }
+.pl-section-title { display: flex; align-items: center; gap: 0.5rem; margin: 1.4rem 0 0.4rem; font-size: var(--fs-md); }
+
+/* Form skeleton: back link, header, sections, advanced, action bar. */
+.form-page { max-width: 980px; }
+.form-back { margin: 0 0 0.25rem; font-size: var(--fs-sm); }
+.form-back a { display: inline-flex; align-items: center; gap: 0.2rem; color: var(--fg-muted); text-decoration: none; }
+.form-back a:hover { color: var(--accent); }
+.form-header h1 { display: flex; align-items: center; gap: 0.2rem; margin: 0; }
+.form-section {
+  margin: 0 0 1rem;
+  padding: 0.6rem 1.1rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-1);
+  min-width: 0;
+}
+.form-section > legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--card-bg);
+  font-weight: 650;
+  font-size: var(--fs-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--fg);
+}
+.form-section > legend .icon { color: var(--accent); }
+.form-section table.kv-table { width: 100%; }
+.form-advanced {
+  margin: 0 0 1rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--fg) 2%, transparent);
+}
+.form-advanced > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.6rem 1rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.form-advanced[open] > summary { border-bottom: 1px dashed var(--border); }
+.form-advanced-body { padding: 0.3rem 1.1rem 0.8rem; }
+.form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 1rem 0 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--card-bg) 92%, transparent);
+  backdrop-filter: blur(6px);
+  box-shadow: var(--shadow-2);
+}
+.form-actions-extra { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; margin-left: auto; }
+.form-actions-extra form { display: inline; margin: 0; }
+/* Page-level tabs (Storage: accounts | locations). */
+.page-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.6rem 0 0.2rem; border-bottom: 1px solid var(--border); }
+.page-tab {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  padding: 0.45rem 0.9rem; border-bottom: 2px solid transparent;
+  color: var(--fg-muted); font: 600 var(--fs-sm) var(--btn-ff); text-decoration: none;
+}
+.page-tab:hover { color: var(--fg); }
+.page-tab[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
+.dash-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 1.2rem; }
+.dash-columns > section { min-width: 0; }
+@media (max-width: 520px) { .dash-columns { grid-template-columns: 1fr; } }
+
+/* U5 — the shared location picker (static/location_picker.js). The tree
+   reuses the navigator's .atl-t* styles; map their tokens to the theme. */
+.loc-picker {
+  --atl-surface-3: var(--accent-subtle);
+  --atl-line-strong: var(--border-strong);
+  --atl-l-alg: var(--accent);
+  --atl-on-eng: var(--accent-fg);
+  --atl-font: var(--btn-ff);
+  --atl-text: var(--fg);
+  --atl-text-dim: var(--fg-muted);
+  --atl-text-mute: var(--fg-muted);
+  --atl-l-sto: var(--fg-muted);
+  --atl-st-failed: var(--err);
+  display: flex; flex-direction: column; gap: 0.45rem;
+  padding: 0.6rem 0.7rem; border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg);
+}
+.loc-current { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
+.loc-role {
+  padding: 0.1rem 0.5rem; border-radius: var(--radius-pill);
+  background: var(--accent-subtle); color: var(--accent);
+  font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+}
+.loc-chip { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.2rem 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card-bg); font-family: var(--mono); font-size: var(--fs-sm); }
+.loc-chip.is-open { border-style: dashed; border-color: var(--warn); background: var(--overlay-warn); color: var(--warn); font-family: inherit; }
+.loc-empty { color: var(--fg-muted); font-style: italic; font-size: var(--fs-sm); }
+.loc-shortcuts { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
+.loc-shortcuts select { max-width: 100%; }
+.loc-open { display: inline-flex; align-items: center; gap: 0.35rem; font-size: var(--fs-sm); }
+.loc-saved { display: inline-flex; align-items: center; gap: 0.4rem; }
+.loc-tree .atl-tree { max-height: 18rem; }
+.loc-tree .atl-tname { font-size: var(--fs-sm); }
+.loc-status.is-err { color: var(--err); }
+
+/* ------------------------------------------------------------------ */
+/* Navigator: each workflow is a bevelled key (2026-12-09).            */
+/* Every workflow wears the same slate top face; depth comes only from */
+/* light: a lit top edge, a dark inner lip at the bottom and a solid   */
+/* base shadow, plus a soft drop shadow. One accent rail on the left   */
+/* (the same colour on every row) marks it as a workflow. Nothing here */
+/* takes space — the rail is an inset shadow on ::before and the rim   */
+/* an outline — so fitLanes and the no-clipping rule are untouched.    */
+/* ------------------------------------------------------------------ */
+.atlas-page {
+  --atl-key-top: #1d2a37;
+  --atl-key-bottom: #141d26;
+  --atl-key-base: #070b0f;
+  --atl-key-rim: #0a1016;
+  --atl-rail: #3fb6dc;
+}
+.atl-lane.atl-wf.atl-slab {
+  position: relative;
+  outline: 1px solid var(--atl-key-rim);
+  outline-offset: 0;
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--atl-key-top), var(--atl-key-bottom));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
+    0 3px 0 var(--atl-key-base),
+    0 6px 10px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+  /* Room between the key's rim and its head / chain plates (layout.js::WF_PAD);
+     the minimum height grows by the same amount so the rows keep their size. */
+  padding: var(--wf-pad, 8px) 10px var(--wf-pad, 8px) 12px;
+  min-height: calc(var(--lane-min, 32px) * var(--w, 1) + var(--dag-gap, 18px) * (var(--w, 1) - 1) + 2 * var(--wf-pad, 8px));
+}
+.atlas-lanes.is-scrolling .atl-lane.atl-wf.atl-slab {
+  flex-basis: calc(var(--lane-min, 32px) * var(--w, 1) + var(--dag-gap, 18px) * (var(--w, 1) - 1) + 2 * var(--wf-pad, 8px));
+}
+.atl-lane.atl-wf.atl-slab.is-folded {
+  flex: 0 0 calc(var(--lane-min, 32px) + 2 * var(--wf-pad, 8px)) !important;
+  min-height: calc(var(--lane-min, 32px) + 2 * var(--wf-pad, 8px));
+}
+/* The accent rail, drawn above the children so the head cannot cover it. */
+.atl-lane.atl-wf.atl-slab::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 3px 0 0 var(--atl-rail);
+  pointer-events: none;
+  z-index: 2;
+}
+/* Head and chain sit on the key's face as slightly raised plates. */
+.atl-lane.atl-wf.atl-slab .atl-wf-head {
+  background: color-mix(in srgb, var(--atl-key-top) 70%, var(--atl-surface-2));
+  border-color: var(--atl-line-soft);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 0 var(--atl-key-base), 0 2px 4px rgba(0, 0, 0, 0.35);
+}
+.atl-lane.atl-wf.atl-slab .atl-wf-chain {
+  box-shadow: 0 1px 0 var(--atl-key-base), 0 2px 5px rgba(0, 0, 0, 0.3);
+}
+.atl-lane.atl-wf.atl-slab .atl-wf-chain { border-color: var(--atl-line-soft); }
+/* Hover presses the key in; selection keeps it pressed with a lit rim. */
+.atl-lane.atl-wf.atl-slab:hover,
+.atl-lane.atl-wf.atl-slab:has(.is-selected) {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
+    0 2px 0 var(--atl-key-base),
+    0 4px 8px rgba(0, 0, 0, 0.45);
+}
+.atl-lane.atl-wf.atl-slab:has(.is-selected) { outline-color: var(--atl-rail); }
+/* A running workflow: rail and rim turn the running orange. */
+.atl-lane.atl-wf.atl-slab.is-live { outline-color: var(--timer-orange); }
+.atl-lane.atl-wf.atl-slab.is-live::before { box-shadow: inset 3px 0 0 var(--timer-orange); }
+/* The 1px rule between workflows is redundant once each is an object. */
+.atl-wf-sep { background: transparent; }
+@media (prefers-reduced-motion: reduce) {
+  .atl-lane.atl-wf.atl-slab { transition: none; }
+  .atl-lane.atl-wf.atl-slab:hover, .atl-lane.atl-wf.atl-slab:has(.is-selected) { transform: none; }
+}
+
+/* Busy buttons — card "Test" icons (card_tests.js) and data-busy-label
+ * submit buttons (busy_button.js) while their request is in flight. */
+.busy-spinner {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 0.4em;
+  vertical-align: -0.1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: busy-spin 0.7s linear infinite;
+}
+.badge.is-testing { display: inline-flex; align-items: center; }
+.badge.is-testing .busy-spinner { width: 0.75em; height: 0.75em; border-width: 1.5px; margin-right: 0.35em; }
+.button.is-busy { cursor: progress; opacity: 0.85; }
+.icon-button.is-busy { cursor: progress; color: var(--accent); }
+.icon-button.is-busy svg { animation: busy-spin 0.9s linear infinite; }
+@keyframes busy-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .busy-spinner, .icon-button.is-busy svg { animation-duration: 2.4s; }
 }

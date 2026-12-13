@@ -442,6 +442,50 @@ _WEB_LLM_SESSIONS_DDL: tuple[str, ...] = (
 )
 
 
+# Assistant operation router (adr-assistant-operation-router.md). A *draft*
+# is one operation the assistant opened pre-filled (page or API draft); it
+# never holds a secret and expires after a day. A *plan* is an ordered list
+# of operations whose steps open one after another once each is verified.
+# Owner-scoped (user_id + workspace_id); values may echo user text, so they
+# never go to ``web_audit`` (operation ids only).
+_WEB_ASSISTANT_DDL: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS web_assistant_drafts (
+        draft_id      TEXT PRIMARY KEY,
+        user_id       TEXT NOT NULL,
+        session_id    TEXT,
+        plan_id       TEXT,
+        step_no       INTEGER,
+        operation     TEXT NOT NULL,
+        values_json   TEXT NOT NULL DEFAULT '{}',
+        missing_json  TEXT NOT NULL DEFAULT '[]',
+        status        TEXT NOT NULL DEFAULT 'open',
+        outputs_json  TEXT NOT NULL DEFAULT '{}',
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL,
+        expires_at    TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_web_assistant_drafts_user "
+    "ON web_assistant_drafts(user_id, created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS web_assistant_plans (
+        plan_id      TEXT PRIMARY KEY,
+        user_id      TEXT NOT NULL,
+        session_id   TEXT,
+        title        TEXT NOT NULL DEFAULT '',
+        steps_json   TEXT NOT NULL DEFAULT '[]',
+        current      INTEGER NOT NULL DEFAULT 0,
+        status       TEXT NOT NULL DEFAULT 'active',
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_web_assistant_plans_user "
+    "ON web_assistant_plans(user_id, status, updated_at DESC)",
+)
+
+
 # Ovid Atlas (adr-atlas.md): shared, workspace-wide saved views of the
 # /navigator canvas (layer toggles, pinned / expanded nodes, positions) and
 # the presence heartbeats behind "who is looking at / editing what" plus the
@@ -519,6 +563,8 @@ WORKSPACE_SCOPED_TABLES: tuple[str, ...] = (
     "web_run_items",
     "web_atlas_layouts",
     "web_atlas_presence",
+    "web_assistant_drafts",
+    "web_assistant_plans",
 )
 
 
@@ -634,6 +680,8 @@ def ensure_schema() -> None:
         for stmt in _WEB_LLM_SESSIONS_DDL:
             conn.execute(stmt)
         for stmt in _WEB_ATLAS_DDL:
+            conn.execute(stmt)
+        for stmt in _WEB_ASSISTANT_DDL:
             conn.execute(stmt)
         _ensure_workspace_schema(conn)
     finally:

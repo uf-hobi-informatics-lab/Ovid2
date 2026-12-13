@@ -460,8 +460,8 @@ function renderInspector() {
     const pipe = PIPES[step.pipeline] || {};
     const ov = step.overrides || {};
     $("#st-label").value = step.label || "";
-    fillAddressSelect($("#st-input"), ov.input_address, `Pipeline default${pipe.input_address ? " — " + pipe.input_address : " (open)"}`);
-    fillAddressSelect($("#st-output"), ov.output_address, `Pipeline default${pipe.output_address ? " — " + pipe.output_address : " (open)"}`);
+    fillAddressSelect($("#st-input"), ov.input_address, `Pipeline default${pipe.input_address ? " — " + pipe.input_address : " (choose at run time)"}`);
+    fillAddressSelect($("#st-output"), ov.output_address, `Pipeline default${pipe.output_address ? " — " + pipe.output_address : " (choose at run time)"}`);
     const parent = dataParent(step.id);
     $("[data-step-has-data]").value = parent ? "1" : "0";
     if (parent) {
@@ -483,7 +483,7 @@ function renderInspector() {
     $("[data-step-pipeline-card]").innerHTML = pipe.name
       ? `<a href="/pipelines/${encodeURIComponent(pipe.name)}" target="_blank" rel="noopener">Open pipeline <span class="mono">${esc(pipe.name)}</span></a>` +
         ` <span class="small">engine <span class="mono">${esc(pipe.engine || "")}</span></span>` +
-        (outInfo && outInfo.rollback === false ? `<div class="flash error">Output storage (${esc(outInfo.type)}) cannot be rolled back.</div>` : "")
+        (outInfo && outInfo.rollback === false ? `<div class="flash error">This output (${esc(outInfo.type)}) cannot be rolled back.</div>` : "")
       : `<div class="flash error">Pipeline '${esc(step.pipeline)}' no longer exists.</div>`;
     const errs = errors[step.id] || [];
     const ul = $("[data-step-errors]");

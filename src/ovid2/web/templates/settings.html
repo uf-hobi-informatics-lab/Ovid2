@@ -2,15 +2,16 @@
 {% block title %}Settings &mdash; Ovid2{% endblock %}
 {% block content %}
 {% import "_help.html" as help %}
-<section class="page">
-  <div class="page-header"><h1>Global settings {{ help.tip("Runtime preferences stored at $XDG_CONFIG_HOME/ovid2/settings.json. Consumers pick up changes within one worker poll cycle.") }}</h1></div>
-
-  {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+{% import "_icons.html" as icons %}
+{% import "_form.html" as form with context %}
+<section class="page form-page">
+  {% call form.page_head("Settings", help_text="Runtime preferences stored at $XDG_CONFIG_HOME/ovid2/settings.json. Consumers pick up changes within one worker poll cycle.", error=error, notice=flash) %}
+    <a href="/settings/profiles" class="button small">{{ icons.icon("layers", size=15) }} Settings profiles</a>
+  {% endcall %}
 
   <form method="post" action="/settings" class="edit-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <h2>Defaults</h2>
+    {% call form.section("Defaults", icon="engines") %}
     <div class="form-row">
       <label for="defaults_engine">Engine</label>
       {% set cur = settings.defaults.engine %}{% set names = engines | map(attribute='name') | list %}
@@ -23,8 +24,9 @@
       <input type="number" id="defaults_workers" name="defaults_workers"
              min="1" max="200" value="{{ settings.defaults.workers }}">
     </div>
+    {% endcall %}
 
-    <h2>Worker</h2>
+    {% call form.section("Worker", icon="cpu") %}
     <div class="form-row">
       <label for="worker_poll">Poll interval (s)</label>
       <input type="number" step="0.1" id="worker_poll" name="worker_poll"
@@ -35,8 +37,9 @@
         Route dispatch enabled
       </label>
     </div>
+    {% endcall %}
 
-    <h2>UI</h2>
+    {% call form.section("UI", icon="sliders") %}
     <div class="form-row">
       <label for="ui_dash">Dashboard poll (ms)</label>
       <input type="number" id="ui_dash" name="ui_dash"
@@ -53,8 +56,9 @@
         {% for t in timezones %}<option value="{{ t }}" {% if t == tz %}selected{% endif %}>{{ t }}</option>{% endfor %}
       </select>
     </div>
+    {% endcall %}
 
-    <h2>Notifications</h2>
+    {% call form.section("Notifications", icon="message-plus") %}
     <div class="form-row">
       <label for="smtp_host">SMTP host</label>
       <input type="text" id="smtp_host" name="smtp_host"
@@ -80,8 +84,9 @@
         {% if sr and sr not in secret_refs %}<option value="{{ sr }}" selected>{{ sr }} (missing)</option>{% endif %}
       </select>
     </div>
+    {% endcall %}
 
-    <h2>Retention</h2>
+    {% call form.section("Retention", icon="history") %}
     <div class="form-row">
       <label for="event_log_days">Event log (days)</label>
       <input type="number" id="event_log_days" name="event_log_days"
@@ -90,8 +95,9 @@
       <input type="number" id="web_jobs_days" name="web_jobs_days"
              min="1" max="3650" value="{{ settings.retention.web_jobs_days }}">
     </div>
+    {% endcall %}
 
-    <h2>Admin storage account</h2>
+    {% call form.section("Admin storage account", icon="database") %}
     <div class="form-row">
       <label for="admin_storage_account">Storage account {{ help.tip("Backs Ovid2's own scheduler / job / audit / watch / run state. Leave on the default to use the local scheduler.db.") }}</label>
       <select id="admin_storage_account" name="admin_storage_account">
@@ -106,10 +112,9 @@
         {% endfor %}
       </select>
     </div>
+    {% endcall %}
 
-    <div class="form-row">
-      <button type="submit" class="button primary">Save</button>
-    </div>
+    {% call form.actions("Save") %}{% endcall %}
   </form>
 </section>
 {% endblock %}

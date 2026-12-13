@@ -9,6 +9,7 @@
 {% set f = form or {} %}
 {% set is_resubmit = form is not none and not is_preset %}
 {% import "_help.html" as help %}
+{% import "_io.html" as io %}
 {#
   New-pipeline wizard — pl-* visual language (Pipelines / Storage / CDMs).
 
@@ -20,15 +21,15 @@
     3 Identity     (scaffolded kinds) every name the clone must match elsewhere —
                    HARVEST network/datamart, databases, Datavant key, CDM —
                    pre-filled from the template, live-checked
-    4 Source       input storage (+ formatter input patterns matched
+    4 Input        input location (+ formatter input patterns matched
                    against the chosen folder)
     5 Engine       compute engine (incompatible families disabled)
-    6 Destination  output storage
+    6 Output       output location
     7 Automation   trigger
     8 Review       full flow graph + name-match summary
 
   Right pane — the live flow graph (flow_graph.js, theme-aware):
-  Source → Format → Transform → Map → Fix → Output for ETL, Source → kind
+  Input → Format → Transform → Map → Fix → Output for ETL, Input → kind
   → Output otherwise; the requirement checklist and the Save button.
 
   Progressive enhancement: without JS every step renders stacked and the
@@ -42,9 +43,9 @@
   ("type", "Type", "layers", ""),
   ("template", "Template", "book", ""),
   ("identity", "Identity", "sliders", "create_flow=scaffold_package"),
-  ("source", "Source", "folder", ""),
+  ("source", "Input", "folder", ""),
   ("engine", "Engine", "cpu", ""),
-  ("destination", "Destination", "database", ""),
+  ("destination", "Output", "database", ""),
   ("automation", "Automation", "clock", ""),
   ("review", "Review", "check", ""),
 ] %}
@@ -296,7 +297,7 @@
                      data-builder="tables_open"
                      data-tables-toggle
                      {% if tables_open %}checked{% endif %}>
-              <span>{{ icons.icon("clock", size=15) }} Keep open</span>
+              <span>{{ icons.icon("clock", size=15) }} Choose at run time</span>
             </label>
           </div>
           <div class="form-row" id="tables-field-row" data-show-when="tables_open!=1"
@@ -342,22 +343,22 @@
         </div>
       </section>
 
-      {# ================= 4 — Source ================= #}
+      {# ================= 4 — Input ================= #}
       <section class="wz-step builder-card" id="wz-step-source" data-step="source" aria-labelledby="wz-h-source">
         <header class="wz-step-head">
           <span class="wz-step-icon">{{ icons.icon("folder", size=20) }}</span>
           <div>
-            <h2 id="wz-h-source">Input storage
+            <h2 id="wz-h-source">Input
               {% call help.tip_block() %}
-                Where the pipeline reads from. Point at the folder that <em>contains</em> the batch subfolders
-                (usually the account root) &mdash; or keep it <strong>open</strong> to
-                choose the input at run time (required on the Submit form each run).
+                Where the pipeline reads from: the exact folder that <em>holds</em> the
+                tables, or <code>DATABASE/SCHEMA</code> in a warehouse &mdash; or choose
+                it at run time (asked on every run).
               {% endcall %}
             </h2>
           </div>
         </header>
         {% set input_open = (f.get('input_open') in ('1', 'true', 'on')) %}
-        <div class="wz-segment" role="radiogroup" aria-label="Input storage binding">
+        <div class="wz-segment" role="radiogroup" aria-label="Input binding">
           <label class="wz-segment-opt" title="Fixed input for every run.">
             <input type="radio" name="input_open" value="0"
                    data-builder="input_open"
@@ -365,36 +366,16 @@
                    {% if not input_open %}checked{% endif %}>
             <span>{{ icons.icon("folder", size=15) }} Bind now</span>
           </label>
-          <label class="wz-segment-opt" title="Input is required on the Submit form each run.">
+          <label class="wz-segment-opt" title="The input is asked on every run.">
             <input type="radio" name="input_open" value="1"
                    data-builder="input_open"
                    data-storage-toggle="input"
                    {% if input_open %}checked{% endif %}>
-            <span>{{ icons.icon("clock", size=15) }} Keep open &mdash; choose at run time</span>
+            <span>{{ icons.icon("clock", size=15) }} Choose at run time</span>
           </label>
         </div>
-        <div class="storage-picker wz-picker"
-             data-storage-picker="input"
-             data-connection-field="input_connection"
-             data-location-field="input_location"
-             data-initial-connection="{{ f.get('input_connection', '') }}"
-             data-initial-location="{{ f.get('input_location', '') }}">
-          <select id="input_account" data-role="storage-select" aria-label="Input storage account">
-            <option value="">(choose a storage account)</option>
-            {% for s in storage_accounts %}
-              <option value="{{ s.name }}" data-type="{{ s.type }}"
-                      {% if s.name == f.get('input_connection') %}selected{% endif %}>{{ s.name }} &mdash; {{ s.type }}</option>
-            {% endfor %}
-          </select>
-          <div data-role="crumbs" class="crumbs small"></div>
-          <div data-role="listing" class="storage-listing">
-            <p class="empty">Pick a storage account.</p>
-          </div>
-          <p data-role="chosen" class="chosen-chip" hidden></p>
-          <input type="hidden" name="input_connection" value="{{ f.get('input_connection', '') }}"
-                 data-builder="input_connection">
-          <input type="hidden" name="input_location" value="{{ f.get('input_location', '') }}"
-                 data-builder="input_location">
+        <div class="wz-picker" data-storage-picker="input">
+          {{ io.browse("input", "input", connection=f.get("input_connection", ""), location=f.get("input_location", "")) }}
         </div>
         <div class="nw-match" id="source-match" hidden>
           <h3 class="wz-sub-title">Source files the formatters expect
@@ -409,7 +390,7 @@
         <header class="wz-step-head">
           <span class="wz-step-icon">{{ icons.icon("cpu", size=20) }}</span>
           <div>
-            <h2 id="wz-h-engine">Warehouse (engine)
+            <h2 id="wz-h-engine">Engine
               {{ help.tip("Where the pipeline computes. Engines whose family the template cannot run on are hidden (e.g. legacy_ovid ports and Spark-only custom formatters need a Spark engine).") }}
             </h2>
           </div>
@@ -463,21 +444,21 @@
         </div>
       </section>
 
-      {# ================= 6 — Destination ================= #}
+      {# ================= 6 — Output ================= #}
       <section class="wz-step builder-card" id="wz-step-destination" data-step="destination" aria-labelledby="wz-h-destination">
         <header class="wz-step-head">
           <span class="wz-step-icon">{{ icons.icon("database", size=20) }}</span>
           <div>
-            <h2 id="wz-h-destination">Output storage
+            <h2 id="wz-h-destination">Output
               {% call help.tip_block() %}
-                Where the results land &mdash; or keep it <strong>open</strong> to
-                choose the destination at run time (required on the Submit form each run).
+                Where the results land: an exact folder or <code>DATABASE/SCHEMA</code>;
+                a re-run replaces it &mdash; or choose it at run time (asked on every run).
               {% endcall %}
             </h2>
           </div>
         </header>
         {% set output_open = (f.get('output_open') in ('1', 'true', 'on')) %}
-        <div class="wz-segment" role="radiogroup" aria-label="Output storage binding">
+        <div class="wz-segment" role="radiogroup" aria-label="Output binding">
           <label class="wz-segment-opt" title="Fixed output for every run.">
             <input type="radio" name="output_open" value="0"
                    data-builder="output_open"
@@ -485,36 +466,16 @@
                    {% if not output_open %}checked{% endif %}>
             <span>{{ icons.icon("database", size=15) }} Bind now</span>
           </label>
-          <label class="wz-segment-opt" title="Output is required on the Submit form each run.">
+          <label class="wz-segment-opt" title="The output is asked on every run.">
             <input type="radio" name="output_open" value="1"
                    data-builder="output_open"
                    data-storage-toggle="output"
                    {% if output_open %}checked{% endif %}>
-            <span>{{ icons.icon("clock", size=15) }} Keep open &mdash; choose at run time</span>
+            <span>{{ icons.icon("clock", size=15) }} Choose at run time</span>
           </label>
         </div>
-        <div class="storage-picker wz-picker"
-             data-storage-picker="output"
-             data-connection-field="output_connection"
-             data-location-field="output_location"
-             data-initial-connection="{{ f.get('output_connection', '') }}"
-             data-initial-location="{{ f.get('output_location', '') }}">
-          <select id="output_account" data-role="storage-select" aria-label="Output storage account">
-            <option value="">(choose a storage account)</option>
-            {% for s in storage_accounts %}
-              <option value="{{ s.name }}" data-type="{{ s.type }}"
-                      {% if s.name == f.get('output_connection') %}selected{% endif %}>{{ s.name }} &mdash; {{ s.type }}</option>
-            {% endfor %}
-          </select>
-          <div data-role="crumbs" class="crumbs small"></div>
-          <div data-role="listing" class="storage-listing">
-            <p class="empty">Pick a storage account.</p>
-          </div>
-          <p data-role="chosen" class="chosen-chip" hidden></p>
-          <input type="hidden" name="output_connection" value="{{ f.get('output_connection', '') }}"
-                 data-builder="output_connection">
-          <input type="hidden" name="output_location" value="{{ f.get('output_location', '') }}"
-                 data-builder="output_location">
+        <div class="wz-picker" data-storage-picker="output">
+          {{ io.browse("output", "output", connection=f.get("output_connection", ""), location=f.get("output_location", "")) }}
         </div>
       </section>
 
@@ -606,7 +567,7 @@
   </aside>
 </section>
 
-<script src="/static/browse.js" defer></script>
+<script src="/static/location_picker.js" type="module"></script>
 <script type="module" src="/static/pipeline_builder.js"></script>
 <script type="application/json" id="kind-flags">{{ kind_choices | tojson }}</script>
 {% endblock %}

@@ -1,0 +1,34 @@
+{#
+  Assistant plan strip (adr-assistant-operation-router.md).
+
+  Rendered by base.html while the caller has an active / paused plan.
+  ``assistant_plan.js`` polls ``GET /api/v1/assistant/plans/<id>`` (which
+  verifies the current step), redraws the step list, and when a step is
+  verified opens the next step's draft after a short, cancellable notice.
+#}
+{% import "_help.html" as help %}
+<section class="assistant-plan" id="assistant-plan" data-plan-id="{{ _ap.plan_id }}"
+         aria-label="Assistant plan">
+  <details class="assistant-plan-details">
+    <summary>
+      <span class="assistant-plan-tag">Plan</span>
+      <span class="assistant-plan-title">{{ _ap.title }}</span>
+      <span class="assistant-plan-pos" data-plan-pos>
+        {% if _ap.current %}step {{ _ap.current }} of {{ _ap.total }}{% endif %}
+      </span>
+      {{ help.tip("The assistant opens each step pre-filled. When you confirm a step and Ovid2 verifies it (the item exists, the job finished, the report is saved) the next step opens.") }}
+    </summary>
+    <ol class="assistant-plan-steps" data-plan-steps>
+      {% for s in _ap.steps %}
+        <li class="assistant-plan-step is-{{ s.status }}">{{ s.label }} <span class="assistant-plan-state">{{ s.status }}</span></li>
+      {% endfor %}
+    </ol>
+  </details>
+  <div class="assistant-plan-actions">
+    <a class="button small" data-plan-open hidden href="#">Open step</a>
+    <button type="button" class="button small secondary" data-plan-action="retry" hidden>Retry step</button>
+    <button type="button" class="button small secondary" data-plan-action="skip">Skip step</button>
+    <button type="button" class="button small secondary" data-plan-action="cancel">Cancel plan</button>
+  </div>
+  <div class="flash ok assistant-plan-notice" role="status" data-plan-notice hidden></div>
+</section>

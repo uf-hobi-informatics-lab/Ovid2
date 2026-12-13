@@ -28,7 +28,7 @@ from ovid2.config.pipeline_packages import ensure_pipeline_packages_on_path
 # prints a "not implemented yet" message.
 
 _SUBCOMMANDS: list[tuple[str, str, str | None]] = [
-    ("init", "Interactive TUI installer / bootstrap XDG config tree.", "ovid2.installer.init"),
+    ("init", "Bootstrap the XDG config tree (non-interactive primitive).", "ovid2.installer.init"),
     (
         "doctor",
         "Diagnose environment (docker, jars, snowflake, permissions).",
@@ -54,7 +54,28 @@ _SUBCOMMANDS: list[tuple[str, str, str | None]] = [
     ("web-worker", "Dispatch ovid2 etl subprocesses from the web queue.", "ovid2.web.worker"),
     ("mcp", "Run the MCP server that wraps the web REST API.", "ovid2.mcp.cli"),
     ("dev", "Run isolated per-developer instances on a shared host.", "ovid2.cli.dev"),
-    ("manual", "Build, check or preview the Ovid2 Manual.", "ovid2.cli.manual"),
+    (
+        "profile",
+        "Save, compare and apply whole-installation settings profiles.",
+        "ovid2.cli.profile",
+    ),
+    (
+        "install",
+        "Assisted installer and launcher (quick test, and more).",
+        "ovid2.installer.install",
+    ),
+    (
+        "launch",
+        "Start, stop or look at an installed Ovid2 (web panel and worker).",
+        "ovid2.installer.launch",
+    ),
+    (
+        "selftest",
+        "Run the sample pipeline for real and check its output (the true test).",
+        "ovid2.installer.selftest",
+    ),
+    ("manual", "Build, check, preview or read the Ovid2 Manual.", "ovid2.cli.manual"),
+    ("help", "Look something up in the Ovid2 Manual, in the terminal.", "ovid2.cli.help"),
 ]
 
 

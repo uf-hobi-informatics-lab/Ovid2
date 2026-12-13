@@ -1,0 +1,20 @@
+{#
+  Assistant draft banner (adr-assistant-operation-router.md).
+
+  Rendered by base.html when the URL carries ``?assistant_draft=<id>`` for
+  the caller's own open draft (``assistant_draft(request)`` Jinja global).
+  ``assistant_draft.js`` reads the JSON island, fills the page's form,
+  marks what is still missing and adds the hidden ``assistant_draft``
+  field so the page's own POST records what was created. Nothing is saved
+  until the human submits; credentials are never pre-filled.
+#}
+{% import "_help.html" as help %}
+<div class="flash ok assistant-draft-banner" role="status" id="assistant-draft-banner"
+     data-assistant-draft="{{ _ad.draft_id }}">
+  <strong>Draft by the assistant</strong> &mdash; review and confirm.
+  {{ help.tip("The assistant opened this page with what it understood from your request. Check every field, fill in anything missing, then submit. Nothing is saved until you do; passwords and keys are never filled in for you.") }}
+  {% if _ad.missing_labels %}
+    <span class="assistant-draft-missing">Still needed: {{ _ad.missing_labels | join(", ") }}</span>
+  {% endif %}
+</div>
+<script type="application/json" id="assistant-draft-data">{{ _ad | tojson }}</script>

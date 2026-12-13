@@ -144,7 +144,7 @@ The meter makes it visible:
 > **New session** and paste the summary as your first message.
 
 **Where the window comes from.** It is the `context_window` field of
-the LLM connection the general route uses (**Configure → LLMs →
+the LLM connection the general route uses (**Connect → LLMs →
 edit**). The default is `128000`. Set it to your model's real window so
 the meter, and the trimming of very long conversations, are accurate.
 The token counts are the ones your endpoint reports. If it doesn't

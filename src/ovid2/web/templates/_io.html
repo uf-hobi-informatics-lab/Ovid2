@@ -1,0 +1,32 @@
+{#
+  The one Input / Output chooser (rule U5). Mounts static/location_picker.js
+  on a hidden-field contract; include the script once per page:
+
+      <script src="/static/location_picker.js" type="module"></script>
+
+  Two modes:
+    * address(role, name, value)  — the field holds a saved location
+      (address) name; a tree pick is resolved to one (POST /addresses:resolve).
+    * browse(role, prefix, connection, location) — the form posts
+      <prefix>_connection / <prefix>_location and the server resolves them.
+  ``allow_open`` adds "Choose at run time" (an empty value).
+#}
+{%- macro address(role, name, value="", allow_open=False) -%}
+<input type="hidden" name="{{ name }}" value="{{ value or '' }}">
+<div class="loc-host" data-location-picker="{{ role }}" data-address-field="{{ name }}" data-resolve="true"
+     data-allow-open="{{ 'true' if allow_open else 'false' }}"
+     data-initial-open="{{ 'true' if allow_open and not value else 'false' }}"></div>
+{%- endmacro -%}
+
+{%- macro browse(role, prefix, connection="", location="", mode_field="", address_field="", address_value="", allow_open=False) -%}
+<input type="hidden" name="{{ prefix }}_connection" value="{{ connection or '' }}" data-builder="{{ prefix }}_connection">
+<input type="hidden" name="{{ prefix }}_location" value="{{ location or '' }}" data-builder="{{ prefix }}_location">
+{%- if mode_field %}<input type="hidden" name="{{ mode_field }}" value="{{ 'browse' if connection else 'address' }}">{% endif %}
+{%- if address_field %}<input type="hidden" name="{{ address_field }}" value="{{ address_value or '' }}">{% endif %}
+<div class="loc-host" data-location-picker="{{ role }}"
+     data-connection-field="{{ prefix }}_connection" data-location-field="{{ prefix }}_location"
+     data-initial-connection="{{ connection or '' }}" data-initial-location="{{ location or '' }}"
+     {%- if mode_field %} data-mode-field="{{ mode_field }}"{% endif %}
+     {%- if address_field %} data-address-field="{{ address_field }}"{% endif %}
+     data-allow-open="{{ 'true' if allow_open else 'false' }}"></div>
+{%- endmacro -%}

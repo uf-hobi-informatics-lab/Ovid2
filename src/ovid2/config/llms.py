@@ -115,6 +115,20 @@ _FIELD_SPECS: dict[str, dict[str, Any]] = {
                 "required": False,
                 "help": "Optional path to a CA bundle for TLS-intercepting proxies.",
             },
+            {
+                "name": "router_temperature",
+                "required": False,
+                "default": "0",
+                "help": "Sampling temperature when this connection acts as System 1 "
+                "(the operation router). Keep 0 so routing is repeatable.",
+            },
+            {
+                "name": "router_max_tokens",
+                "required": False,
+                "default": "4096",
+                "help": "Token budget for the router's reply when acting as System 1 "
+                "(reasoning models spend part of it thinking before the JSON).",
+            },
         ],
         "secrets": [
             {

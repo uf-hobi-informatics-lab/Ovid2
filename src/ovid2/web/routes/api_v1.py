@@ -29,6 +29,7 @@ from ovid2.web.models import (
     ApprovalDecision,
     ApprovalListResponse,
     ApprovalSummary,
+    AssistantDraftComplete,
     AutomationStatus,
     BootstrapRequest,
     BootstrapResponse,
@@ -100,6 +101,10 @@ from ovid2.web.models import (
     PipelineTemplateSummary,
     PipelineVerifyResponse,
     PipelineWrite,
+    ProfileApply,
+    ProfileCapture,
+    ProfileSave,
+    ProfileText,
     ReportCreateRequest,
     ReportDuplicateRequest,
     ReportExportRequest,
@@ -156,6 +161,8 @@ from ovid2.web.routes._route_policy import owner_scoped
 from ovid2.web.services import (
     addresses_svc,
     approvals_svc,
+    assistant_drafts_svc,
+    assistant_plans_svc,
     builder_svc,
     cdms_svc,
     connections_svc,
@@ -180,6 +187,7 @@ from ovid2.web.services import (
     pipelines_meta_svc,
     pipelines_svc,
     prefs_svc,
+    profiles_svc,
     report_sources_svc,
     reports_svc,
     runs_svc,
@@ -338,6 +346,18 @@ def api_resolve_address(payload: AddressPickRequest) -> AddressPickResult:
         )
     except addresses_svc.AddressError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get(
+    "/addresses:options",
+    summary="Storage accounts and saved locations for the location picker",
+    dependencies=[Depends(require_capability(Capability.VIEW_PIPELINE_DATA))],
+)
+def api_location_pick_options() -> dict[str, Any]:
+    """Return the shared location picker's accounts (with pick rules) and saved locations."""
+    from ovid2.web.services import atlas_svc
+
+    return atlas_svc.pick_options()
 
 
 @router.get(
@@ -2759,6 +2779,188 @@ def api_put_settings(payload: GlobalSettings) -> GlobalSettings:
 
 
 # ---------------------------------------------------------------------------
+# Settings profiles (adr-settings-profiles.md)
+# ---------------------------------------------------------------------------
+#
+# A profile is one YAML document for the whole installation. Everything here
+# is admin-only and under ``/settings`` (never offered to agents). The panel
+# applies every section except ``runtime``: environment files are written by
+# ``ovid2 profile apply`` in a terminal, never by the web tier.
+
+
+def _profile_error(exc: Exception) -> HTTPException:
+    status = 404 if isinstance(exc, profiles_svc.ProfileNotFound) else 400
+    return HTTPException(status_code=status, detail=str(exc))
+
+
+_PROFILE_ADMIN = [Depends(require_capability(Capability.ADMIN_ALL))]
+_PROFILE_WRITE = [*_PROFILE_ADMIN, Depends(require_json_content_type)]
+
+
+@router.get(
+    "/settings/profiles",
+    summary="List stored settings profiles and the active one",
+    dependencies=_PROFILE_ADMIN,
+)
+def api_list_profiles() -> dict[str, Any]:
+    """Return every stored profile, the active one, and whether the installation drifted."""
+    return profiles_svc.list_profiles()
+
+
+@router.get(
+    "/settings/profiles/schema",
+    summary="JSON schema of a settings profile",
+    dependencies=_PROFILE_ADMIN,
+)
+def api_profile_schema() -> dict[str, Any]:
+    """Return the schema both profile editors are drawn from."""
+    return profiles_svc.schema()
+
+
+@router.get(
+    "/settings/profiles/current",
+    summary="The live installation as a profile document",
+    dependencies=_PROFILE_ADMIN,
+)
+def api_profile_current() -> dict[str, Any]:
+    """Capture the live installation (not stored). Secrets appear as file names only."""
+    return profiles_svc.current()
+
+
+@router.post(
+    "/settings/profiles:validate",
+    summary="Check profile YAML without storing it",
+    dependencies=_PROFILE_WRITE,
+)
+def api_validate_profile(payload: ProfileText) -> dict[str, Any]:
+    """Return the syntax, schema and safety findings for YAML text."""
+    return profiles_svc.validate_text(payload.yaml)
+
+
+@router.get(
+    "/settings/profiles/{name}",
+    summary="Get one stored profile",
+    dependencies=_PROFILE_ADMIN,
+)
+def api_get_profile(name: str) -> dict[str, Any]:
+    """Return a stored profile as text, as a document, and its findings."""
+    try:
+        return profiles_svc.get_profile(name)
+    except ValueError as exc:
+        raise _profile_error(exc) from exc
+
+
+@router.put(
+    "/settings/profiles/{name}",
+    summary="Create or replace a stored profile",
+    dependencies=_PROFILE_WRITE,
+)
+def api_put_profile(
+    name: str,
+    payload: ProfileSave,
+    ctx: AuthContext = Depends(require_capability(Capability.ADMIN_ALL)),
+) -> dict[str, Any]:
+    """Store a profile. Storing changes nothing in the installation; applying does."""
+    try:
+        return profiles_svc.save_profile(
+            name, text=payload.yaml, doc=payload.doc, actor=_actor(ctx)
+        )
+    except ValueError as exc:
+        raise _profile_error(exc) from exc
+
+
+@router.post(
+    "/settings/profiles/{name}:capture",
+    summary="Store the live installation as a profile",
+    dependencies=_PROFILE_WRITE,
+)
+def api_capture_profile(
+    name: str,
+    payload: ProfileCapture,
+    ctx: AuthContext = Depends(require_capability(Capability.ADMIN_ALL)),
+) -> dict[str, Any]:
+    """Capture the live settings under ``name`` (replaces a profile of that name)."""
+    try:
+        return profiles_svc.capture_as(name, description=payload.description, actor=_actor(ctx))
+    except ValueError as exc:
+        raise _profile_error(exc) from exc
+
+
+@router.post(
+    "/settings/profiles/{name}:preview",
+    summary="What applying a profile would change",
+    dependencies=_PROFILE_WRITE,
+)
+def api_preview_profile(name: str) -> dict[str, Any]:
+    """Return the changes, findings and the preview ``sha``. Writes nothing."""
+    try:
+        return profiles_svc.preview(name)
+    except ValueError as exc:
+        raise _profile_error(exc) from exc
+
+
+@router.post(
+    "/settings/profiles/{name}:apply",
+    summary="Apply a stored profile to the installation",
+    dependencies=_PROFILE_WRITE,
+)
+def api_apply_profile(
+    name: str,
+    payload: ProfileApply,
+    ctx: AuthContext = Depends(require_capability(Capability.ADMIN_ALL)),
+) -> dict[str, Any]:
+    """Apply every section except ``runtime``.
+
+    ``400`` while any error or blocker stands, ``409`` when the installation
+    changed since the preview, ``202`` when the profile switches sign-in off
+    (a second administrator action approves it), ``500`` when a write failed
+    (the previous state is re-applied).
+    """
+    try:
+        if payload.confirm_auth_off and profiles_svc.turns_auth_off(name):
+            _gate("settings.profile.auth_off", name, requested_by=_actor(ctx))
+        result = profiles_svc.apply_profile(
+            name, sha=payload.sha, confirm_auth_off=payload.confirm_auth_off, actor=_actor(ctx)
+        )
+    except ValueError as exc:
+        raise _profile_error(exc) from exc
+    body = {
+        "applied": result.applied,
+        "changes": [c.as_dict() for c in result.changes],
+        "issues": [i.as_dict() for i in result.issues],
+        "written": result.written,
+        "snapshot": result.snapshot,
+        "restart": list(result.restart),
+        "rolled_back": result.rolled_back,
+        "error": result.error,
+    }
+    if result.applied:
+        return body
+    if result.error:
+        raise HTTPException(status_code=500, detail=body)
+    stale = any("changed since this preview" in i.message for i in result.issues)
+    raise HTTPException(status_code=409 if stale else 400, detail=body)
+
+
+@router.delete(
+    "/settings/profiles/{name}",
+    summary="Delete a stored profile",
+    dependencies=_PROFILE_ADMIN,
+)
+def api_delete_profile(
+    name: str,
+    ctx: AuthContext = Depends(require_capability(Capability.ADMIN_ALL)),
+) -> dict[str, Any]:
+    """Delete a stored profile (approval-gated; the active profile is refused)."""
+    _gate("settings.profile.delete", name, requested_by=_actor(ctx))
+    try:
+        profiles_svc.delete_profile(name, actor=_actor(ctx))
+    except ValueError as exc:
+        raise _profile_error(exc) from exc
+    return {"deleted": name}
+
+
+# ---------------------------------------------------------------------------
 # Engines (E1)
 # ---------------------------------------------------------------------------
 
@@ -3320,6 +3522,140 @@ def _session_id(session_id: str) -> str:
     if not llm_sessions_svc.valid_id(session_id):
         raise HTTPException(status_code=404, detail="Session not found.")
     return session_id
+
+
+# ---------------------------------------------------------------------------
+# Assistant operation router: drafts + plans (adr-assistant-operation-router)
+# ---------------------------------------------------------------------------
+
+
+def _assistant_id(value: str, what: str) -> str:
+    if not (0 < len(value) <= 64 and value.isalnum()):
+        raise HTTPException(status_code=404, detail=f"{what} not found.")
+    return value
+
+
+@router.get(
+    "/assistant/operations",
+    response_model=list,
+    summary="List the operations the assistant can open in draft mode",
+    dependencies=[Depends(require_capability(Capability.USE_LLM))],
+)
+def api_assistant_operations() -> list[dict[str, Any]]:
+    """Return the closed operation catalogue (ids, slots, pages, verify rules)."""
+    from ovid2.agent_tools.operations import load_operations
+
+    return [op.to_dict() for op in load_operations().operations]
+
+
+@router.get(
+    "/assistant/drafts/{draft_id}",
+    response_model=dict,
+    summary="Get one of the current user's assistant drafts",
+)
+def api_get_assistant_draft(
+    draft_id: str,
+    ctx: AuthContext = Depends(require_capability(Capability.USE_LLM)),
+) -> dict[str, Any]:
+    """Return the draft's operation, values, missing slots and status (404 if not yours)."""
+    try:
+        draft = assistant_drafts_svc.get_draft(
+            _session_owner(ctx), _assistant_id(draft_id, "Draft")
+        )
+    except assistant_drafts_svc.DraftError as exc:
+        raise HTTPException(status_code=404, detail="Draft not found.") from exc
+    return {
+        "draft_id": draft.draft_id,
+        "operation": draft.operation,
+        "values": draft.values,
+        "missing": draft.missing,
+        "status": draft.status,
+        "outputs": draft.outputs,
+        "plan_id": draft.plan_id,
+        "step_no": draft.step_no,
+        "expires_at": draft.expires_at,
+    }
+
+
+@router.post(
+    "/assistant/drafts/{draft_id}:complete",
+    response_model=dict,
+    summary="Record what an assistant API draft created (draft run / report)",
+    dependencies=[Depends(require_json_content_type)],
+)
+def api_complete_assistant_draft(
+    draft_id: str,
+    payload: AssistantDraftComplete,
+    ctx: AuthContext = Depends(require_capability(Capability.USE_LLM)),
+) -> dict[str, Any]:
+    """Mark the caller's draft submitted; a plan verifies the result itself."""
+    try:
+        draft = assistant_drafts_svc.complete(
+            _session_owner(ctx),
+            _assistant_id(draft_id, "Draft"),
+            payload.model_dump(exclude_none=True),
+        )
+    except assistant_drafts_svc.DraftError as exc:
+        raise HTTPException(status_code=404, detail="Draft not found.") from exc
+    return {"draft_id": draft.draft_id, "status": draft.status, "plan_id": draft.plan_id}
+
+
+@router.get(
+    "/assistant/plans",
+    response_model=list,
+    summary="List the current user's active assistant plans",
+)
+def api_list_assistant_plans(
+    ctx: AuthContext = Depends(require_capability(Capability.USE_LLM)),
+) -> list[dict[str, Any]]:
+    """Return active / paused plans, newest first (at most 5)."""
+    return assistant_plans_svc.list_active(_session_owner(ctx))
+
+
+@router.get(
+    "/assistant/plans/{plan_id}",
+    response_model=dict,
+    summary="Verify the current step of an assistant plan and return its state",
+)
+def api_get_assistant_plan(
+    plan_id: str,
+    ctx: AuthContext = Depends(require_capability(Capability.USE_LLM)),
+) -> dict[str, Any]:
+    """Run the current step's verify rule; ``open`` names the next draft when it opened."""
+    try:
+        return assistant_plans_svc.advance(
+            _session_owner(ctx), ctx.role, _assistant_id(plan_id, "Plan")
+        )
+    except assistant_plans_svc.PlanError as exc:
+        raise HTTPException(status_code=404, detail="Plan not found.") from exc
+
+
+@router.post(
+    "/assistant/plans/{plan_id}:{action}",
+    response_model=dict,
+    summary="Skip, retry or cancel the current step of an assistant plan",
+)
+def api_act_assistant_plan(
+    plan_id: str,
+    action: str,
+    ctx: AuthContext = Depends(require_capability(Capability.USE_LLM)),
+) -> dict[str, Any]:
+    """``skip`` opens the next step, ``retry`` re-opens this one, ``cancel`` stops the plan.
+
+    Cancelling undoes nothing that was already created.
+    """
+    owner = _session_owner(ctx)
+    pid = _assistant_id(plan_id, "Plan")
+    try:
+        if action == "skip":
+            return assistant_plans_svc.skip(owner, ctx.role, pid)
+        if action == "retry":
+            return assistant_plans_svc.retry(owner, ctx.role, pid)
+        if action == "cancel":
+            return assistant_plans_svc.cancel(owner, pid)
+    except assistant_plans_svc.PlanError as exc:
+        raise HTTPException(status_code=404, detail="Plan not found.") from exc
+    raise HTTPException(status_code=404, detail="Unknown plan action.")
 
 
 @router.get(

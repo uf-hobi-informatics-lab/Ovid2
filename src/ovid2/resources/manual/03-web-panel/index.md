@@ -13,7 +13,7 @@ the MCP server and scripts use, so nothing is possible only in the browser.
 | Region | Contents |
 | --- | --- |
 | **Top bar** | the animated Ovid2 mark and wordmark (home link), your user chip, *Logout* and the **full screen** button |
-| **Left drawer** | the menu button, then navigation in five groups (*Operate*, *Explore*, *Configure*, *Access*, *System*); collapsible to an icon rail |
+| **Left drawer** | the menu button, then navigation in six task groups (*Run*, *Build*, *Data*, *Connect*, *Admin*, *Help*); collapsible to an icon rail |
 | **Main area** | the current page |
 | **Right rail** | the command palette, the *Appearance* panel, and the *Agent Ovid* assistant |
 
@@ -90,21 +90,25 @@ Which links you see depends on your [role](../08-operations/auth.md).
 
 | Group | Page | What it is for | Guide |
 | --- | --- | --- | --- |
-| Operate | Dashboard | queue, recent runs, environment checks | [Dashboard](dashboard.md) |
-| | Submit | the graphical job builder | [Submit](submit.md) |
-| | Pipelines | saved pipeline configs: run, edit, schedule | [Pipelines](pipelines.md) |
+| Run | Dashboard | queue, recent jobs and runs, environment checks | [Dashboard](dashboard.md) |
+| | Run a pipeline | the graphical job builder: Input → pipeline → Output | [Submit](submit.md) |
+| | Runs | history, live run pages, reports | [Jobs & runs](jobs.md) |
+| Build | Pipelines | saved pipelines: run, edit, schedule | [Pipelines](pipelines.md) |
 | | Workflows | chain pipelines on a canvas; triggers, runs, rollback | [Workflows](workflows.md) |
-| | Packages | installed pipeline packages, the pipeline builder, **Delete package** | [Pipeline packages](pipelines.md#pipeline-packages) |
-| | Navigator | one line per workflow and pipeline, fitted to the page; run history, run, pause, stop, input / output / engine, transforms, lineage, UDFs | [Navigator](navigator.md) |
+| | Packages | the code behind pipelines, the pipeline builder, **Delete package** | [Pipeline packages](pipelines.md#pipeline-packages) |
 | | Transforms | the reusable transform library (UDFs) | [Transform library](pipelines.md#transform-library) |
-| | Jobs | history, live run pages, reports | [Jobs & runs](jobs.md) |
-| Explore | Data Space | browse, inspect and export any table | [Data Space](dataspace.md) |
+| | Navigator | one line per workflow and pipeline, fitted to the page; each workflow a coloured 3D slab | [Navigator](navigator.md) |
+| Data | Data Space | browse, inspect and export any table | [Data Space](dataspace.md) |
 | | Reports | design, organise, share and export research reports | [Report Studio](../05-data/report-studio.md) |
-| Configure | Storage accounts | connections and addresses | [Storage & warehouses](storage-and-warehouses.md) |
-| | Warehouses | compute engines | [Storage & warehouses](storage-and-warehouses.md) |
-| | LLMs, Secrets, CDMs, Settings, Setup wizard | configuration | [Configure](configure.md) |
-| Access | Users | activation and roles | [Administration](administration.md) |
-| System | Health, **Manual**, API | diagnostics, this manual, Swagger UI | — |
+| Connect | Storage | storage accounts, and saved input / output **Locations** | [Storage & engines](storage-and-warehouses.md) |
+| | Engines | compute engines (Spark, Databricks, Snowpark, DuckDB) | [Storage & engines](storage-and-warehouses.md) |
+| | LLMs, Secrets | assistant models; credential files and what uses them | [Configure](configure.md) |
+| Admin | Users, Workspaces | activation, roles, team spaces | [Administration](administration.md) |
+| | Settings, CDMs, Domain packs, Setup wizard, Health | configuration and diagnostics | [Configure](configure.md) |
+| Help | **Manual**, API | this manual, Swagger UI | — |
+
+Old addresses keep working: `/submit`, `/runs`, `/warehouses` (now
+redirects to `/engines`) and `/storage`.
 
 ## Keyboard
 
@@ -113,7 +117,7 @@ Which links you see depends on your [role](../08-operations/auth.md).
 | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>K</kbd> | command palette: jump to any page by name |
 | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> | enter or leave full screen |
 | <kbd>/</kbd> | in the manual: focus search |
-| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> <kbd>←</kbd> <kbd>Enter</kbd> | navigate and select in the storage trees |
+| <kbd>Tab</kbd> <kbd>Enter</kbd> | open and choose in the location picker |
 | <kbd>Esc</kbd> | close a dialog, palette or tooltip; in full screen, leave full screen |
 
 ## Help tips
@@ -133,6 +137,29 @@ events to stderr or extra bind mounts, sit under **Advanced**. When a field
 must be one of a known set (a CDM, engine, table, column, file format,
 role or secret file), it is a drop-down list rather than a text box.
 
+## Every page looks the same
+
+Every list page uses the same layout: a header with one **+ New** button
+and a **?**, a strip of counts, then one card per item with its parts
+drawn as a small flow (for a secret: its key names and what uses it; for a
+package: formatters → mappers → database). Every create or edit form has
+a back link, titled sections, an **Advanced** section for rare options and
+one action bar at the bottom.
+
+## Input and Output
+
+Everywhere a run reads or writes data, the two sides are called **Input**
+and **Output**, and every page uses the same **location picker**:
+
+- pick a **saved location**, or open a storage account and press **use**
+  on the exact place — a folder, or a `DATABASE/SCHEMA` in a warehouse;
+- where a pipeline allows it, tick **Choose at run time** to be asked on
+  every run;
+- storage that is read-only is not offered as an Output.
+
+The picker only offers places that are valid. Saved locations are listed
+on **Storage → Locations**.
+
 ## Pages in this chapter
 
 <div class="cards">
@@ -143,7 +170,7 @@ role or secret file), it is a drop-down list rather than a text box.
   <a class="card" href="navigator.md"><strong>Navigator</strong><span>The whole workspace as one live board.</span></a>
   <a class="card" href="jobs.md"><strong>Jobs & runs</strong><span>History, live canvas, reports.</span></a>
   <a class="card" href="dataspace.md"><strong>Data Space</strong><span>Browse, inspect and export tables.</span></a>
-  <a class="card" href="storage-and-warehouses.md"><strong>Storage & warehouses</strong><span>Connections, addresses, engines.</span></a>
+  <a class="card" href="storage-and-warehouses.md"><strong>Storage & engines</strong><span>Storage accounts, locations, engines.</span></a>
   <a class="card" href="configure.md"><strong>Configure</strong><span>LLMs, secrets, CDMs, settings, setup wizard.</span></a>
   <a class="card" href="administration.md"><strong>Administration</strong><span>Users, roles, approvals.</span></a>
   <a class="card" href="appearance.md"><strong>Appearance</strong><span>Themes, colours, fonts.</span></a>

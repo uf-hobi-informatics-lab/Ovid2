@@ -5,11 +5,11 @@
 {#
   Job builder (/submit).
 
-  Left: a navigator of collapsible sections (Job type & pipeline, Source,
-  Target, Options). Source / Target are lazy trees of storage accounts →
+  Left: a navigator of collapsible sections (Job type & pipeline, Input,
+  Output, Options). Input / Output use the shared location picker over storage accounts →
   folders / schemas → files / tables; clicking an item's ICON assigns it
   (there are no "use" links). Right: a sticky pipeline graph
-  Source → Pipeline → Target whose nodes turn green as each slot is
+  Input → Pipeline → Output whose nodes turn green as each slot is
   assigned; Submit unlocks once every required node is green.
 
   The POST contract is unchanged — every choice lands in the same hidden
@@ -28,13 +28,14 @@
 {% set kind_icons = {"etl": "workflow", "analysis": "chart", "dq_checks": "shield-check",
                      "health": "activity", "copy": "copy", "move": "move"} %}
 {% import "_help.html" as help %}
+{% import "_io.html" as io %}
 <section class="page pl-page submit-page builder-page">
   <div class="page-header pl-header">
     <div class="pl-title">
       <h1>Submit a job
         {% call help.tip_block(label="How does the job builder work?") %}
           One-off run. Build the job on the left &mdash; pick a job type and a pipeline,
-          then click an <strong>icon</strong> in the Source / Target trees to
+          then click an <strong>icon</strong> in the Input / Output pickers to
           assign it (click a <strong>name</strong> to open it). The graph on
           the right turns green as each piece is in place; Submit unlocks
           once every required node is green.
@@ -138,60 +139,21 @@
         </div>
       </details>
 
-      <!-- 2. Source --------------------------------------------------- -->
-      {% for role, title, step in [("input", "Source", 2), ("output", "Target", 3)] %}
+      <!-- 2. Input · 3. Output ------------------------------------------ -->
+      {% for role, title, step in [("input", "Input", 2), ("output", "Output", 3)] %}
       <details class="builder-section" data-builder-section="{{ role }}">
         <summary class="builder-summary">
           <span class="builder-step" aria-hidden="true">{{ step }}</span>
-          <span class="builder-summary-title">{{ title }} {{ help.tip("Click an icon to choose it as the " ~ (title | lower) ~ ". Click a name to open it.") }}</span>
+          <span class="builder-summary-title">{{ title }} {{ help.tip(("Where the run reads from" if role == "input" else "Where the run writes to") ~ ": an exact location — a folder, or DATABASE/SCHEMA in a warehouse. Pick a saved location or browse a storage account.") }}</span>
           <span class="builder-summary-value" data-summary="{{ role }}">not chosen</span>
           <span class="builder-summary-chevron" aria-hidden="true">{{ icons.icon("chevron-down", size=16) }}</span>
         </summary>
         <div class="builder-body">
-          <div class="storage-tree" data-tree-role="{{ role }}">
-            <input type="hidden" name="{{ role }}_mode" value="address">
-            <input type="hidden" name="{{ role }}_address" value="{{ (preselect_input_address if role == 'input' else preselect_output_address) or '' }}">
-            <input type="hidden" name="{{ role }}_connection" value="">
-            <input type="hidden" name="{{ role }}_location" value="">
-            <ul role="tree" class="tree-root" aria-label="{{ title }} storage">
-              {% if saved_addresses %}
-              <li role="treeitem" class="tree-item tree-group" data-kind="group" aria-expanded="false" aria-selected="false">
-                <div class="tree-row">
-                  <span class="tree-chevron" aria-hidden="true">{{ icons.icon("chevron-right", size=14) }}</span>
-                  <button type="button" class="tree-icon" aria-label="Saved addresses"><span data-logo="saved" data-logo-size="18"></span></button>
-                  <button type="button" class="tree-label">Saved addresses <span class="tree-count">{{ saved_addresses | length }}</span></button>
-                </div>
-                <ul role="group" class="tree-group" hidden>
-                  {% for a in saved_addresses %}
-                  <li role="treeitem" class="tree-item tree-address" data-kind="address" data-path="{{ a.name }}"
-                      data-conn="{{ a.connection }}" data-type="{{ a.type }}" data-batch="{{ a.batch }}" aria-selected="false">
-                    <div class="tree-row">
-                      <span class="tree-chevron tree-chevron-spacer" aria-hidden="true"></span>
-                      <button type="button" class="tree-icon" title="Click to choose this saved address" aria-label="Choose {{ a.name }}"><span data-logo="{{ a.type }}" data-logo-size="18"></span><span class="tree-check" aria-hidden="true">{{ icons.icon("check", size=10) }}</span></button>
-                      <button type="button" class="tree-label mono">{{ a.name }}</button>
-                      <span class="tree-type small">{{ a.type }}</span>
-                    </div>
-                  </li>
-                  {% endfor %}
-                </ul>
-              </li>
-              {% endif %}
-              {% for s in storage_accounts %}
-              <li role="treeitem" class="tree-item tree-account" data-kind="account" data-conn="{{ s.name }}"
-                  data-type="{{ s.type }}" data-path="" aria-expanded="false" aria-selected="false">
-                <div class="tree-row">
-                  <span class="tree-chevron" aria-hidden="true">{{ icons.icon("chevron-right", size=14) }}</span>
-                  <button type="button" class="tree-icon" title="Click to choose this storage account (root)" aria-label="Choose {{ s.name }}"><span data-logo="{{ s.type }}" data-logo-size="18"></span><span class="tree-check" aria-hidden="true">{{ icons.icon("check", size=10) }}</span></button>
-                  <button type="button" class="tree-label">{{ s.name }}</button>
-                  <span class="tree-type small">{{ s.type }}</span>
-                </div>
-              </li>
-              {% endfor %}
-              {% if not storage_accounts and not saved_addresses %}
-              <li class="tree-msg">No storage yet. Add a <a href="/storage">storage account</a> or run <code>ovid2 init</code>.</li>
-              {% endif %}
-            </ul>
-          </div>
+          {% set pre = preselect_input_address if role == 'input' else preselect_output_address %}
+          {{ io.browse(role, role, mode_field=role ~ "_mode", address_field=role ~ "_address", address_value=pre or "") }}
+          {% if not storage_accounts and not saved_addresses %}
+            <p class="empty small">No storage yet. Add a <a href="/connections/new">storage account</a>.</p>
+          {% endif %}
         </div>
       </details>
       {% endfor %}
@@ -311,18 +273,18 @@
 
     <!-- Right: the job graph ----------------------------------------- -->
     <aside class="builder-graph" id="job-graph" aria-label="Job graph">
-      <svg class="job-graph-svg" width="480" height="190" role="group" aria-label="Source to pipeline to target"></svg>
+      <svg class="job-graph-svg" width="480" height="190" role="group" aria-label="Input to pipeline to output"></svg>
       <div class="graph-chips" data-role="graph-chips"></div>
       <label class="builder-batch">
-        <span class="builder-label">Batch id {{ help.tip("Set by the source you choose — the complete path of the folder / schema it reads.") }}</span>
+        <span class="builder-label">Batch id {{ help.tip("Set by the input you choose — the complete path of the folder / schema it reads.") }}</span>
         {# The batch id is the complete Data Space path of the chosen input
            (storage account + folder / DATABASE/SCHEMA). It is derived — the
            server re-derives it — and never appended to any address: every
            address is the exact location its data is read from / written to. #}
         <input type="text" name="batch_id" id="batch-field" readonly
-               placeholder="set by the source you choose"
+               placeholder="set by the input you choose"
                value="{{ preselect_batch_id or '' }}" autocomplete="off"
-               title="The complete path of the source folder / schema">
+               title="The complete path of the input folder / schema">
       </label>
       <p class="graph-status small" data-role="graph-status" aria-live="polite"></p>
       <div class="submit-actions">
@@ -336,5 +298,6 @@
 
 <script type="application/json" id="kind-flags">{{ kind_choices | tojson }}</script>
 <script src="/static/submit_plan.js" defer></script>
+<script type="module" src="/static/location_picker.js"></script>
 <script type="module" src="/static/submit_builder.js"></script>
 {% endblock %}

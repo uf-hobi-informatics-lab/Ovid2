@@ -27,7 +27,7 @@ from ovid2.web.auth.csrf import require_csrf
 from ovid2.web.auth.deps import require_capability
 from ovid2.web.auth.roles import Capability
 from ovid2.web.models import LlmWrite, SettingsLlm
-from ovid2.web.services import llms_svc, settings_svc
+from ovid2.web.services import assistant_drafts_svc, llms_svc, settings_svc
 from ovid2.web.templating import templates
 
 router = APIRouter(
@@ -61,8 +61,11 @@ def llms_page(request: Request, error: str | None = None, flash: str | None = No
         "llms.html",
         {
             "llms": llms,
-            "general_choices": [x for x in llms if x.role == "general"] or llms,
-            "system1_choices": [x for x in llms if x.role == "system1"],
+            # A slot lists every connection whose *provider* can fill it, so
+            # one OpenAI-compatible connection (e.g. Nemotron) may serve as
+            # both System 1 (operation router) and the general LLM.
+            "general_choices": [x for x in llms if "general" in _llms.provider_roles(x.provider)],
+            "system1_choices": [x for x in llms if "system1" in _llms.provider_roles(x.provider)],
             "routing": settings_svc.get_settings().llm,
             "error": error,
             "flash": flash,
@@ -84,8 +87,10 @@ async def llms_routing_post(
         for label, value in (("general", general), ("system1", system1)):
             if value and value not in known:
                 raise ValueError(f"{label} references unknown LLM connection '{value}'.")
-        if general and system1 and general == system1:
-            raise ValueError("General and System 1 must be different connections.")
+        providers = {x.name: x.provider for x in llms_svc.list_llms()}
+        for label, value in (("general", general), ("system1", system1)):
+            if value and label not in _llms.provider_roles(providers.get(value, "")):
+                raise ValueError(f"Connection '{value}' cannot fill the {label} role.")
         llm = SettingsLlm(
             enabled=bool(form.get("enabled")),
             general=general,
@@ -159,7 +164,12 @@ async def llm_create_post(
             create_only=True,
         )
     except (llms_svc.LlmError, ValueError) as exc:
-        return _err(f"/llms/new?provider={quote(provider)}&role={quote(role)}", exc)
+        url = f"/llms/new?provider={quote(provider)}&role={quote(role)}"
+        draft_id = form.get(assistant_drafts_svc.FORM_FIELD, "")
+        if draft_id.isalnum() and len(draft_id) <= 64:
+            url += f"&{assistant_drafts_svc.FORM_FIELD}={draft_id}"
+        return _err(url, exc)
+    assistant_drafts_svc.complete_from_form(request, form, {"name": name})
     return RedirectResponse(url=f"/llms/{quote(name)}?flash=Saved", status_code=303)
 
 

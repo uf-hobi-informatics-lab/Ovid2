@@ -17,7 +17,7 @@ audience: [admin]
 
 ## Health of the host
 
-- **System → Health** (`/health`) shows the same diagnostics as
+- **Admin → Health** (`/health`) shows the same diagnostics as
   `ovid2 doctor`, with severity, message and hint.
 - `GET /api/v1/health` returns them as JSON, for external monitoring.
 - The **Dashboard** shows queue depth and recent failures.

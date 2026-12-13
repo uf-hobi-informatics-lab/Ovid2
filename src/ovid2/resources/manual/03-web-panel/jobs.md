@@ -6,7 +6,7 @@ audience: [user, researcher]
 
 ## The Jobs page
 
-**Operate → Jobs** (`/runs`) is the full job history: drafts, queued,
+**Run → Runs** (`/runs`) is the full job history: drafts, queued,
 running and finished jobs. Filter by status, pipeline or text. Each row
 links to the run page.
 

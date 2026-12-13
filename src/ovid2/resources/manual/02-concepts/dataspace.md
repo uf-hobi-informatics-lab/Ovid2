@@ -30,7 +30,7 @@ The model is the same whatever the storage type:
 
 | Surface | How |
 | --- | --- |
-| Web | **Explore → Data Space**. See [Data Space explorer](../03-web-panel/dataspace.md). |
+| Web | **Data → Data Space**. See [Data Space explorer](../03-web-panel/dataspace.md). |
 | CLI | `ovid2 tools ods ls /<account>/<path>`, `ods resolve`, `ods dimensions` |
 | API | `GET /api/v1/dataspace?path=/<account>/<path>` |
 | MCP | `ods_list`, `ods_resolve`, `ods_describe_table` |

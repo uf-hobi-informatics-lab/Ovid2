@@ -4,7 +4,7 @@ summary: Chain saved pipelines on a canvas — pass one step's output to the nex
 audience: [user, admin]
 ---
 
-**Operate → Workflows** (`/workflows`) chains saved
+**Build → Workflows** (`/workflows`) chains saved
 [pipeline configs](pipelines.md) into one automated run. A workflow is a
 small graph:
 

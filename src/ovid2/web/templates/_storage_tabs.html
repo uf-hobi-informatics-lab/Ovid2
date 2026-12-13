@@ -1,0 +1,8 @@
+{#- Storage hub tabs: accounts (how to reach a system) and locations
+{% import "_icons.html" as icons %}
+    (saved exact input / output places inside an account). -#}
+{%- set _p = request.url.path if request is defined else "" -%}
+<nav class="page-tabs" aria-label="Storage sections">
+  <a href="/storage" class="page-tab"{% if not _p.startswith("/addresses") %} aria-current="page"{% endif %}>{{ icons.icon("database", size=15) }} Storage accounts</a>
+  <a href="/addresses" class="page-tab"{% if _p.startswith("/addresses") %} aria-current="page"{% endif %}>{{ icons.icon("folder", size=15) }} Locations</a>
+</nav>

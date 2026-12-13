@@ -70,7 +70,7 @@ def test_step2_renders_disc_location_fields(web_client, isolated_xdg: Path) -> N
     _make_conn(web_client, "c_disc")
     r = web_client.get("/addresses/new/step2?connection=c_disc")
     assert r.status_code == 200
-    assert "step 2 of 2" in r.text
+    assert "New location" in r.text
     # location_spec-driven inputs use the ``loc_<name>`` naming scheme.
     assert 'name="loc_path"' in r.text
     assert 'name="loc_format"' in r.text

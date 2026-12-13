@@ -94,7 +94,7 @@ Use either method:
 
 ## 5. Manage users
 
-Use **Access → Users** to activate users, change roles, and disable or
+Use **Admin → Users** to activate users, change roles, and disable or
 enable accounts. See [Administration](../03-web-panel/administration.md).
 
 ## Roles → capabilities

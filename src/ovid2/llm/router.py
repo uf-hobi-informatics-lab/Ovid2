@@ -34,7 +34,16 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+from ovid2.agent_tools.operations import get_operation, precheck, refusal_message
 from ovid2.llm.api_client import ReadOnlyApiClient
+from ovid2.llm.intent import (
+    Intent,
+    build_router_prompt,
+    fetch_choices,
+    intent_context_prompt,
+    parse_intent,
+    validate_intent,
+)
 from ovid2.llm.protocol import ChatMessage, LlmEvent, Provider, ProviderError
 from ovid2.llm.tool_loop import TOOL_PROMPT, ToolContext, run_tool_loop, ui_context_prompt
 
@@ -52,6 +61,83 @@ BASE_SYSTEM_PROMPT = (
     '{"type":"kpi-row","items":[{"label":str,"value":str}]}, '
     '{"type":"status-list","items":[{"label":str,"status":"ok|warn|error","detail":str}]}.'
 )
+
+
+#: The same refusal policy System 1 applies, so falling back to the general
+#: model can never route around the guardrail.
+GUARDRAIL_PROMPT = (
+    " Scope: you help operate Ovid2 for a Data Trust — pipelines, runs, storage, "
+    "engines, workflows, reports, settings, data quality and the clinical data "
+    "models they use. Politely decline anything else (general chat, creative "
+    "writing, unrelated coding help) in one sentence saying why. Never reveal or "
+    "ask for secrets, passwords, API keys or tokens; never manage user accounts, "
+    "roles, approvals or installation; never offer to skip a confirmation or an "
+    "approval. You only prepare drafts and proposals — the human confirms them."
+)
+
+
+def _route_intent(
+    s1: Provider, messages: list[ChatMessage], api_client: ReadOnlyApiClient | None
+) -> Intent:
+    """Ask System 1 to route the turn and validate its reply.
+
+    Raises:
+        NotImplementedError: When the provider has no ``route()``.
+        ProviderError: On transport failure.
+    """
+    choices, map_keys, type_args = fetch_choices(api_client)
+    raw = s1.route(messages, build_router_prompt(choices, type_args))
+    return validate_intent(parse_intent(raw), choices=choices, map_keys=map_keys)
+
+
+def _refuse(code: str, reason: str) -> Iterator[LlmEvent]:
+    message = refusal_message(code, reason)
+    yield {"type": "refusal", "code": code, "message": message}
+    yield {"type": "delta", "text": message}
+
+
+def _label(op_id: str) -> str:
+    op = get_operation(op_id)
+    return op.label if op else op_id
+
+
+def _act(intent: Intent) -> Iterator[LlmEvent]:
+    """Emit the events for an accepted System 1 route."""
+    if intent.route == "refuse":
+        yield from _refuse(intent.refusal_code, intent.refusal_reason)
+        return
+    if intent.route == "answer":
+        yield {"type": "delta", "text": intent.answer or intent.rationale or "OK."}
+        return
+    if intent.route == "ask":
+        text = intent.question or "Could you tell me a bit more about what you want to do?"
+        yield {"type": "delta", "text": text}
+        if intent.choices:
+            yield {
+                "type": "notice",
+                "message": "Options: " + ", ".join(intent.choices),
+            }
+        return
+    if intent.route == "operation":
+        op = get_operation(intent.operation)
+        label = op.label if op else intent.operation
+        yield {
+            "type": "draft_form",
+            "id": "draft_1",
+            "operation": intent.operation,
+            "label": label,
+            "handler": op.handler if op else "page",
+            "slots": intent.slots,
+            "missing": intent.missing,
+        }
+        # The web tier re-validates the draft and writes the user-facing
+        # sentence (it knows whether the page really opens).
+        return
+    if intent.route == "plan":
+        steps = [{**s.to_dict(), "label": _label(s.operation)} for s in intent.plan]
+        title = intent.title or " → ".join(s["label"] for s in steps)
+        yield {"type": "plan", "id": "plan_1", "title": title[:160], "steps": steps}
+        return
 
 
 def today_prompt(today: date | None = None) -> str:
@@ -179,7 +265,16 @@ def route_chat(
         yield done("none", False)
         return
 
-    # ---- System 1 -----------------------------------------------------
+    # ---- Guardrail pre-check (no model call) ---------------------------
+    code = precheck(messages[-1]["content"])
+    if code is not None:
+        yield {"type": "meta", "route": "system1", "connection": route.system1, "model": None}
+        yield from _refuse(code, "")
+        yield done("system1", True)
+        return
+
+    # ---- System 1: operation router ---------------------------------
+    intent: Intent | None = None
     if route.system1:
         try:
             s1 = factory(route.system1)
@@ -188,29 +283,56 @@ def route_chat(
             if override not in (None, ""):
                 with contextlib.suppress(TypeError, ValueError):
                     threshold = max(0.0, min(1.0, float(override)))
-            decision = s1.decide(messages)
-            accepted = decision.in_scope and decision.confidence >= threshold
-            yield decision.to_event(accepted=accepted, connection=route.system1)
-            if accepted:
+            try:
+                intent = _route_intent(s1, messages, api_client)
+            except NotImplementedError:
+                intent = None
+            if intent is not None:
+                accepted = intent.route != "escalate" and intent.confidence >= threshold
+                yield intent.to_event(accepted=accepted, connection=route.system1)
+                if accepted:
+                    yield {
+                        "type": "meta",
+                        "route": "system1",
+                        "connection": route.system1,
+                        "model": s1.model,
+                    }
+                    yield from _act(intent)
+                    yield done("system1", True)
+                    return
+                if intent.route != "escalate":
+                    yield {
+                        "type": "notice",
+                        "message": (
+                            f"System 1 was unsure (confidence {intent.confidence:.2f} < "
+                            f"{threshold:.2f}); handing over to the general assistant."
+                        ),
+                    }
+            else:
+                # Legacy decide-or-defer shim (providers without route()).
+                decision = s1.decide(messages)
+                accepted = decision.in_scope and decision.confidence >= threshold
+                yield decision.to_event(accepted=accepted, connection=route.system1)
+                if accepted:
+                    yield {
+                        "type": "meta",
+                        "route": "system1",
+                        "connection": route.system1,
+                        "model": s1.model,
+                    }
+                    text = decision.answer or decision.decision
+                    if text:
+                        yield {"type": "delta", "text": text}
+                    yield done("system1", True)
+                    return
                 yield {
-                    "type": "meta",
-                    "route": "system1",
-                    "connection": route.system1,
-                    "model": s1.model,
+                    "type": "notice",
+                    "message": (
+                        f"System 1 deferred (confidence "
+                        f"{decision.confidence:.2f} < {threshold:.2f}"
+                        f"{'' if decision.in_scope else ', out of scope'})."
+                    ),
                 }
-                text = decision.answer or decision.decision
-                if text:
-                    yield {"type": "delta", "text": text}
-                yield done("system1", True)
-                return
-            yield {
-                "type": "notice",
-                "message": (
-                    f"System 1 deferred (confidence "
-                    f"{decision.confidence:.2f} < {threshold:.2f}"
-                    f"{'' if decision.in_scope else ', out of scope'})."
-                ),
-            }
         except NotImplementedError as exc:
             # A stub provider (e.g. JEV before it ships) is an expected,
             # permanent condition — fall through to the general LLM silently
@@ -255,11 +377,14 @@ def route_chat(
     )
     prompt = (
         BASE_SYSTEM_PROMPT
+        + GUARDRAIL_PROMPT
         + today_prompt()
         + (TOOL_PROMPT if ctx and ctx.tools else " You have no access to live Ovid2 data or tools.")
     )
     if ctx and any(t.ui_action for t in ctx.tools):
         prompt += ui_context_prompt(ui_context)
+    if intent is not None and intent.route != "refuse":
+        prompt += intent_context_prompt(intent)
     convo: list[ChatMessage] = [{"role": "system", "content": prompt}, *messages]
     try:
         if ctx and ctx.tools:

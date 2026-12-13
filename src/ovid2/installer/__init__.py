@@ -16,8 +16,14 @@ Phase 6 modules:
 - :mod:`ovid2.installer.init` — ``ovid2 init``
 - :mod:`ovid2.installer.image` — ``ovid2 image``
 - :mod:`ovid2.installer.service` — ``ovid2 service``
+
+Terminal look (``installer-theme-spec.md``), pure and print-free:
+
+- :mod:`ovid2.installer.theme` — palette, colour depth, motion switch
+- :mod:`ovid2.installer.logo` — the braille Ovid sprout and its states
+- :mod:`ovid2.installer.starfield` — the seeded starfield
 """
 
 from __future__ import annotations
 
-__all__: list[str] = ["doctor", "image", "init", "service"]
+__all__: list[str] = ["doctor", "image", "init", "logo", "service", "starfield", "theme"]

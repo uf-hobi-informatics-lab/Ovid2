@@ -4,24 +4,16 @@
 {% endblock %}
 {% block content %}
 {% import "_help.html" as help %}
-<section class="page">
-  <p><a href="/pipeline-packages/{{ pipeline }}">&larr; back to {{ pipeline }}</a></p>
-  <h1>
-    {% if mode == 'new' %}
-      New mapper for <span class="mono">{{ pipeline }}</span>
-    {% else %}
-      Edit mapper: <span class="mono">{{ pipeline }}/{{ table }}</span>
-    {% endif %}
-  </h1>
-
-  {% if error %}
-    <div class="flash error">{{ error }}</div>
-  {% endif %}
-
+{% import "_form.html" as form with context %}
+<section class="page form-page">
+  {{ form.page_head(("New mapper for " ~ pipeline) if mode == 'new' else ("Edit mapper: " ~ pipeline ~ "/" ~ table),
+                    back_url="/pipeline-packages/" ~ pipeline, back_label="back to " ~ pipeline, error=error) }}
 
   <form method="post"
         action="{% if mode == 'new' %}/pipeline-packages/{{ pipeline }}/mappers/new{% else %}/pipeline-packages/{{ pipeline }}/mappers/{{ table }}/edit{% endif %}"
-        class="edit-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        class="edit-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% call form.section("Mapper spec", icon="file") %}
     {% if mode == 'new' %}
       <div class="form-row">
         <label for="table">Table</label>
@@ -43,14 +35,9 @@
                 spellcheck="false">{{ raw_text }}</textarea>
     </div>
 
-    <div class="form-row">
-      <button type="submit" class="button primary">Save</button>
-      {% if mode == 'edit' %}
-        <a href="/pipeline-packages/{{ pipeline }}/mappers/{{ table }}" class="button">Cancel</a>
-      {% else %}
-        <a href="/pipeline-packages/{{ pipeline }}" class="button">Cancel</a>
-      {% endif %}
-    </div>
+    {% endcall %}
+
+    {% call form.actions("Save", cancel_url=("/pipeline-packages/" ~ pipeline ~ "/mappers/" ~ table ~ "") if mode == 'edit' else ("/pipeline-packages/" ~ pipeline ~ "")) %}{% endcall %}
   </form>
 </section>
 {% endblock %}

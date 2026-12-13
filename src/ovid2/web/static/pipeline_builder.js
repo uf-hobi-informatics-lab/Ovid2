@@ -1,7 +1,7 @@
 /*
  * Ovid2 new-pipeline wizard (/pipelines/new).
  *
- * Eight steps — Type → Template → Identity → Source → Engine → Destination
+ * Eight steps — Type → Template → Identity → Input → Engine → Output
  * → Automation → Review — one visible at a time, with a progress rail
  * whose per-step state comes from a tagged requirement list. Navigation is
  * non-blocking: any step can be opened; Create validates everything.
@@ -18,8 +18,8 @@
  * scaffolder), the engine compatibility gate, the source-file match
  * preview (formatter patterns vs the chosen folder) and the Review.
  *
- * The right pane is a theme-aware FlowGraph: Source → Format → Transform
- * → Map → Fix → Output (ETL), or Source → <kind> → Output.
+ * The right pane is a theme-aware FlowGraph: Input → Format → Transform
+ * → Map → Fix → Output (ETL), or Input → <kind> → Output.
  *
  * Without JS the template renders every step stacked and the form posts
  * unchanged.
@@ -97,10 +97,9 @@ class PipelineBuilder {
   visible(id) { const n = document.getElementById(id); return n ? !n.hidden : false; }
 
   connType(role) {
-    const sel = this.form.querySelector('[data-storage-picker="' + role + '"] [data-role=storage-select]');
-    if (!sel) return "";
-    const opt = sel.options[sel.selectedIndex];
-    return opt ? String(opt.getAttribute("data-type") || "") : "";
+    // The shared location picker records the chosen account's type.
+    const picker = this.form.querySelector('[data-location-picker="' + role + '"]');
+    return picker ? String(picker.dataset.pickedType || "") : "";
   }
 
   engineType() {
@@ -133,7 +132,7 @@ class PipelineBuilder {
     document.addEventListener("ovid2:flow-focus", (e) => {
       if (e.detail && e.detail.graph === "new" && e.detail.id) this.goTo(e.detail.id);
     });
-    // browse.js sets hidden .value directly; poll as a safety net.
+    // The location picker fires change events; poll as a safety net.
     this._snap = "";
     window.setInterval(() => {
       const snap = ["input_connection", "input_location", "output_connection", "output_location"]
@@ -417,7 +416,7 @@ class PipelineBuilder {
     if (spec.tables_mode === "explicit" && !this.isTablesOpen() && !this.value("tables")) {
       add("template", "list the tables to copy, or keep them open");
     }
-    if (!this.isOpen("input") && !this.value("input_connection")) add("source", "choose input storage (or keep it open)");
+    if (!this.isOpen("input") && !this.value("input_connection")) add("source", "choose the input (or choose it at run time)");
     if (!this.value("engine")) add("engine", "choose an engine");
     if (!this.isOpen("output") && !this.value("output_connection")) add("destination", "choose output storage (or keep it open)");
     const trigger = document.getElementById("trigger_type");
@@ -571,9 +570,9 @@ class PipelineBuilder {
       const ids = Array.from(this.form.querySelectorAll("[data-identity-key]")).map((i) => i.dataset.identityKey + " = " + i.value);
       if (ids.length) rows.push(["Identity", ids.join(" · ")]);
     } else if (spec.create_flow === "pick_package") rows.push(["Package", this.value("package") || "—"]);
-    rows.push(["Input", this.isOpen("input") ? "open (choose at run time)" : [this.value("input_connection"), this.value("input_location")].filter(Boolean).join(" / ") || "—"]);
+    rows.push(["Input", this.isOpen("input") ? "choose at run time" : [this.value("input_connection"), this.value("input_location")].filter(Boolean).join(" / ") || "—"]);
     rows.push(["Engine", this.value("engine") || "—"]);
-    rows.push(["Output", this.isOpen("output") ? "open (choose at run time)" : [this.value("output_connection"), this.value("output_location")].filter(Boolean).join(" / ") || "—"]);
+    rows.push(["Output", this.isOpen("output") ? "choose at run time" : [this.value("output_connection"), this.value("output_location")].filter(Boolean).join(" / ") || "—"]);
     const trig = document.getElementById("trigger_type");
     rows.push(["Trigger", trig ? trig.value : "—"]);
     dl.innerHTML = rows.map(([k, v]) => "<dt>" + esc(k) + '</dt><dd class="mono small">' + esc(v) + "</dd>").join("");
@@ -594,8 +593,8 @@ class PipelineBuilder {
     const outConn = this.value("output_connection");
     const scaffold = this.isScaffold();
     const nodes = [{
-      id: "source", title: "Source", logo: inOpen ? "folder" : STORAGE_LOGO(this.connType("input")),
-      value: inOpen ? "open · run time" : inConn || "not set", sub: this.value("input_location"),
+      id: "source", title: "Input", logo: inOpen ? "folder" : STORAGE_LOGO(this.connType("input")),
+      value: inOpen ? "choose at run time" : inConn || "not set", sub: this.value("input_location"),
       state: inOpen || inConn ? "done" : "todo", active: this.current === "source",
     }];
     if (scaffold) {
@@ -618,7 +617,7 @@ class PipelineBuilder {
     nodes.push({ id: "engine", title: "Engine", logo: "engine", value: this.value("engine") || "not set",
       sub: this.engineFamily(), state: this.value("engine") ? "done" : "todo", active: this.current === "engine" });
     nodes.push({ id: "destination", title: "Output", logo: outOpen ? "folder" : STORAGE_LOGO(this.connType("output")),
-      value: outOpen ? "open · run time" : outConn || "not set", sub: this.value("output_location"),
+      value: outOpen ? "choose at run time" : outConn || "not set", sub: this.value("output_location"),
       state: outOpen || outConn ? "done" : "todo", active: this.current === "destination" });
     this.graph.render({ nodes, caption: this.value("name") || "new pipeline" });
 

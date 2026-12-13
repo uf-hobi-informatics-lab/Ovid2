@@ -1,0 +1,228 @@
+{
+  "docs": [
+    {
+      "t": "Settings profiles",
+      "h": "",
+      "c": "Operations",
+      "u": "a#",
+      "x": "Save the whole installation's settings as one YAML profile. A profile is applied; profile, profile, profile, profile, profile."
+    },
+    {
+      "t": "Settings profiles",
+      "h": "What an apply does",
+      "c": "Operations",
+      "u": "a#what",
+      "x": "Checks everything first, saves a snapshot, writes in order."
+    },
+    {
+      "t": "Authentication",
+      "h": "Break-glass sign-in",
+      "c": "Operations",
+      "u": "b#bg",
+      "x": "The break-glass password is for emergencies. Reset it with reset-break-glass."
+    },
+    {
+      "t": "CLI reference",
+      "h": "ovid2 selftest",
+      "c": "Reference",
+      "u": "c#st",
+      "x": "Run the sample pipeline for real and check its output (the true test)."
+    },
+    {
+      "t": "Übersicht",
+      "h": "",
+      "c": "Welcome",
+      "u": "d#",
+      "x": "Größe und naïve café text with snake_case_name and 3.11 numbers."
+    }
+  ],
+  "cases": [
+    {
+      "query": "profile",
+      "terms": [
+        "profile"
+      ],
+      "scores": [
+        17.5,
+        12.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "query": "profile apply",
+      "terms": [
+        "profile",
+        "apply"
+      ],
+      "scores": [
+        0.0,
+        20.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "query": "break glass",
+      "terms": [
+        "break",
+        "glass"
+      ],
+      "scores": [
+        0.0,
+        0.0,
+        21.6,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "query": "Break-Glass!",
+      "terms": [
+        "break",
+        "glass"
+      ],
+      "scores": [
+        0.0,
+        0.0,
+        21.6,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "query": "selftest",
+      "terms": [
+        "selftest"
+      ],
+      "scores": [
+        0.0,
+        0.0,
+        0.0,
+        8.0,
+        0.0
+      ]
+    },
+    {
+      "query": "true test",
+      "terms": [
+        "true",
+        "test"
+      ],
+      "scores": [
+        0.0,
+        0.0,
+        0.0,
+        12.8,
+        0.0
+      ]
+    },
+    {
+      "query": "snake_case_name",
+      "terms": [
+        "snake_case_name"
+      ],
+      "scores": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        3.9
+      ]
+    },
+    {
+      "query": "größe café",
+      "terms": [
+        "größe",
+        "café"
+      ],
+      "scores": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        6.3
+      ]
+    },
+    {
+      "query": "a",
+      "terms": [],
+      "scores": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "query": "",
+      "terms": [],
+      "scores": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "query": "settings yaml snapshot",
+      "terms": [
+        "settings",
+        "yaml",
+        "snapshot"
+      ],
+      "scores": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "query": "übersicht",
+      "terms": [
+        "übersicht"
+      ],
+      "scores": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        13.5
+      ]
+    },
+    {
+      "query": "3.11",
+      "terms": [
+        "11"
+      ],
+      "scores": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        3.9
+      ]
+    },
+    {
+      "query": "nothing matches zzz",
+      "terms": [
+        "nothing",
+        "matches",
+        "zzz"
+      ],
+      "scores": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ]
+}

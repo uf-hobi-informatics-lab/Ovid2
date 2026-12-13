@@ -42,6 +42,9 @@ _SHARED_OK: frozenset[str] = frozenset(
         # file name inside OVID2_CREDENTIALS_DIR (read-only shared inputs).
         "OVID2_LEGACY_VENDOR_DIR",
         "OVID2_DV_CREDENTIALS_FILE",
+        # Where `ovid2 dev alias` writes wrapper commands (~/.local/bin):
+        # the user's own command folder, read by host tooling only.
+        "OVID2_BIN_DIR",
     }
 )
 
@@ -102,3 +105,33 @@ def test_resolved_state_paths_stay_inside_instance(
     }
     escaped = {k: str(v) for k, v in resolved.items() if not Path(v).is_relative_to(root)}
     assert not escaped, f"dev-instance state escaped {root}: {escaped}"
+
+
+@pytest.mark.contract
+def test_two_instances_share_nothing_they_write(tmp_path: Path) -> None:
+    """Roots, XDG trees, image tags, cookies and run ids never overlap."""
+    leaked = {
+        "OVID2_INSTANCE_ID": "20260101-000000-abcdef",
+        "OVID2_WORK_DIR": "/shared/work",
+        "OVID2_DOCKER_IMAGE": "ovid2:latest",
+    }
+    envs = {
+        name: dev.instance_env(
+            tmp_path / name,
+            name=name,
+            host="127.0.0.1",
+            port=port,
+            mcp_port=port + 1,
+            image=dev.default_image(name),
+            base=leaked,
+        )
+        for name, port in (("a", 8100), ("b", 8102))
+    }
+    a, b = envs["a"], envs["b"]
+    for key in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+                "XDG_RUNTIME_DIR", "OVID2_WORK_DIR", "OVID2_DOCKER_IMAGE", "OVID2_WEB_BIND",
+                "OVID2_MCP_BIND"):  # fmt: skip
+        assert a[key] != b[key], key
+    assert "OVID2_INSTANCE_ID" not in a and "OVID2_INSTANCE_ID" not in b
+    assert "ovid2:latest" not in (a["OVID2_DOCKER_IMAGE"], b["OVID2_DOCKER_IMAGE"])
+    assert dev.cookie_name("a") != dev.cookie_name("b")

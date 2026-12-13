@@ -68,6 +68,7 @@
     controller: null,
     busy: false,
     pendingDrafts: [], // open_draft events to execute once the stream ends
+    pendingOpen: null, // assistant draft / plan step to open once the stream ends
     pendingNav: null,  // same-origin path a UI action asked to open after the stream
     sessionId: null,   // open session (server-side)
     session: null,     // its summary: title, title_source, token counters
@@ -146,7 +147,7 @@
     }).map(function (m) {
       var out = { role: m.role, content: m.content, seq: m.seq, meta: m.meta || undefined };
       if (out.role === "assistant") {
-        out.meta = Object.assign({ notices: [], reasoning: "", tools: [], proposals: [], uiActions: [] }, out.meta || {});
+        out.meta = Object.assign({ notices: [], reasoning: "", tools: [], proposals: [], uiActions: [], drafts: [] }, out.meta || {});
         try { out._synced = JSON.stringify(out.meta); } catch (e) { out._synced = null; }
       }
       return out;
@@ -928,6 +929,63 @@
     return card;
   }
 
+  /* Assistant operation router (adr-assistant-operation-router.md). */
+
+  var ROUTE_LABELS = { operation: "open a draft", plan: "plan", ask: "question",
+                       answer: "answer", escalate: "general assistant", refuse: "refused" };
+
+  function intentLine(i) {
+    var pct = Math.round(Math.max(0, Math.min(1, Number(i.confidence) || 0)) * 100);
+    var line = el("div", "llm-intent" + (i.accepted ? "" : " deferred"));
+    line.textContent = "System 1 → " + (ROUTE_LABELS[i.route] || i.route) +
+      (i.operation ? " · " + i.operation : "") + " · " + pct + "%" +
+      (i.accepted ? "" : " (handed over)");
+    if (i.rationale) line.title = i.rationale;
+    return line;
+  }
+
+  function openButton(target, text) {
+    var b = el("button", "button small", text);
+    b.type = "button";
+    b.addEventListener("click", function () {
+      if (!window.Ovid2Assistant) return;
+      window.Ovid2Assistant.openTarget(target).catch(function (err) {
+        b.disabled = true;
+        b.textContent = err.message;
+      });
+    });
+    return b;
+  }
+
+  function draftCard(d) {
+    var card = el("div", "llm-block llm-draft");
+    card.appendChild(el("div", "llm-block-title", "Draft · " + (d.label || d.operation)));
+    if (d.missing_labels && d.missing_labels.length) {
+      card.appendChild(el("div", "llm-notice", "Still needed: " + d.missing_labels.join(", ")));
+    }
+    if (d.url || d.draft) card.appendChild(openButton(d, "Open draft"));
+    return card;
+  }
+
+  function planCard(p) {
+    var card = el("div", "llm-block llm-plan");
+    card.appendChild(el("div", "llm-block-title", "Plan · " + (p.title || "")));
+    var ol = el("ol");
+    (p.steps || []).forEach(function (s) {
+      ol.appendChild(el("li", null, (s.label || s.operation) + (s.status && s.status !== "pending" ? " — " + s.status : "")));
+    });
+    card.appendChild(ol);
+    if (p.open && (p.open.url || p.open.draft)) card.appendChild(openButton(p.open, "Open step " + (p.open.step || 1)));
+    return card;
+  }
+
+  function refusalCard(r) {
+    var card = el("div", "llm-block llm-refusal");
+    card.appendChild(el("div", "llm-block-title", "Not supported"));
+    card.appendChild(el("div", null, r.message || r.code));
+    return card;
+  }
+
   function metaLine(meta) {
     if (!meta) return "";
     var parts = [];
@@ -1116,7 +1174,8 @@
       return box;
     }
     var meta = m.meta || {};
-    if (meta.decision) box.appendChild(decisionCard(meta.decision));
+    if (meta.intent) box.appendChild(intentLine(meta.intent));
+    else if (meta.decision) box.appendChild(decisionCard(meta.decision));
     (meta.notices || []).forEach(function (n) {
       // Older stored turns may still carry the "System 1 unavailable" notice
       // the router used to emit for an unimplemented provider; hide it.
@@ -1140,6 +1199,9 @@
     body.innerHTML = markdown(m.content);
     box.appendChild(body);
     (meta.proposals || []).forEach(function (p) { box.appendChild(proposalCard(m, p)); });
+    (meta.drafts || []).forEach(function (d) { box.appendChild(draftCard(d)); });
+    if (meta.plan) box.appendChild(planCard(meta.plan));
+    if (meta.refusal) box.appendChild(refusalCard(meta.refusal));
     if (meta.error) box.appendChild(el("div", "llm-notice", "Error: " + meta.error));
     return box;
   }
@@ -1314,7 +1376,7 @@
     if (opts && opts.kind) userMsg.meta = { kind: opts.kind };
     state.messages.push(userMsg);
     var reply = { role: "assistant", content: "",
-                  meta: { notices: [], reasoning: "", tools: [], proposals: [], uiActions: [] } };
+                  meta: { notices: [], reasoning: "", tools: [], proposals: [], uiActions: [], drafts: [] } };
     state.messages.push(reply);
     renderAll();
     save();
@@ -1356,6 +1418,19 @@
         case "meta": m.route = ev.route; m.model = ev.model; m.connection = ev.connection; break;
         case "notice": m.notices.push(ev.message); break;
         case "decision": m.decision = ev; break;
+        case "intent": m.intent = ev; break;
+        case "refusal": m.refusal = { code: ev.code, message: ev.message }; break;
+        case "draft_form":
+          var df = { id: ev.id, draft_id: ev.draft_id, operation: ev.operation, label: ev.label,
+                     handler: ev.handler, url: ev.url || null, draft: ev.draft || null,
+                     missing_labels: ev.missing_labels || [] };
+          m.drafts.push(df);
+          if (df.url || df.draft) state.pendingOpen = df;
+          break;
+        case "plan":
+          m.plan = { plan_id: ev.plan_id, title: ev.title, steps: ev.steps || [], open: ev.open || null };
+          if (ev.open && (ev.open.url || ev.open.draft)) state.pendingOpen = ev.open;
+          break;
         case "reasoning": m.reasoning += ev.text || ""; break;
         case "delta": reply.content += ev.text || ""; break;
         case "usage": m.completion_tokens = ev.completion_tokens; m.prompt_tokens = ev.prompt_tokens; break;
@@ -1442,11 +1517,23 @@
       setBusy(false);
       renderSessionChrome();
       if (!reply.content && !reply.meta.error && !reply.meta.decision &&
-          !reply.meta.proposals.length && !reply.meta.uiActions.length) {
+          !reply.meta.proposals.length && !reply.meta.uiActions.length &&
+          !reply.meta.drafts.length && !reply.meta.plan && !reply.meta.refusal) {
         reply.content = "_(no answer)_";
       }
       save();
       repaint();
+      var opening = state.pendingOpen;
+      state.pendingOpen = null;
+      if (opening && window.Ovid2Assistant && !pendingForms(reply).length) {
+        state.pendingDrafts.splice(0);
+        state.pendingNav = null;
+        window.Ovid2Assistant.openTarget(opening).catch(function (err) {
+          reply.meta.notices.push(err.message);
+          save(); repaint();
+        });
+        return;
+      }
       var drafts = state.pendingDrafts.splice(0);
       if (drafts.length && pendingForms(reply).length) {
         // The draft needs what the forms create (account / address): hold it

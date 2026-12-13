@@ -69,7 +69,7 @@ chapters:
   - slug: 01-getting-started
     title: Getting started
     summary: Install Ovid2, verify the host, and complete a first run — locally, in Docker, and from the web panel.
-    pages: [index, install, first-run-local, first-run-docker, first-run-web, dev-instances]
+    pages: [index, quick-test, single-user, install, first-run-local, first-run-docker, first-run-web, dev-instances]
 
   - slug: 02-concepts
     title: Core concepts
@@ -99,12 +99,12 @@ chapters:
   - slug: 07-assistant
     title: Assistant & agents
     summary: The in-panel LLM assistant, Agent Ovid over MCP, and the human-approval gates that keep them safe.
-    pages: [index, sessions, assistant-tools, mcp, approvals]
+    pages: [index, sessions, operation-router, assistant-tools, mcp, approvals]
 
   - slug: 08-operations
     title: Operations & security
     summary: Deploy, secure and maintain Ovid2 — services, configuration, SSO and roles, secrets, the image, logs and upgrades.
-    pages: [index, deployment, configuration, auth, secrets, docker-image, logs-and-monitoring, maintenance]
+    pages: [index, deployment, configuration, profiles, system-check, auth, secrets, docker-image, logs-and-monitoring, maintenance]
 
   - slug: 09-developers
     title: Developer guide

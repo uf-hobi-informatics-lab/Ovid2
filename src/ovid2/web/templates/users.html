@@ -1,108 +1,94 @@
 {% extends "base.html" %}
 {% block title %}Users &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_help.html" as help %}
-<section class="page">
-  <div class="page-header">
-    <h1>Users {% call help.tip_block() %}Web principals resolved from the identity provider. Newly seen users land in <code>pending</code> and gain no access until an administrator activates them with a role. The last active <code>system_admin</code> cannot be disabled or demoted.{% endcall %}</h1>
-  </div>
+{% import "_icons.html" as icons %}
+{% import "_cards.html" as cards with context %}
+{#
+  Users index — tile cards (U4). Pending sign-ins first (each tile carries
+  its Activate form), then active / disabled users grouped by status.
+  Each tile: head (badge + e-mail + role pill) | flow (status -> workspaces)
+  | foot (last login + role / enable / disable actions).
+#}
+{% set users_tip %}Web principals resolved from the identity provider. Newly seen users land in <code>pending</code> and gain no access until an administrator activates them with a role. The last active <code>system_admin</code> cannot be disabled or demoted. Each person sees only the workspaces they belong to; a newly activated user joins <code>default</code>.{% endset %}
+{% set n_disabled = users | selectattr("status", "equalto", "disabled") | list | length %}
+<section class="page pl-page">
+  {% call cards.header("Users", help_text=users_tip, help_label="How do users get access?") %}{% endcall %}
+  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
 
-  {% if error %}
-    <div class="flash error">{{ error }}</div>
-  {% endif %}
-
+  {% set stat_items = [
+    {"icon": "users", "value": users | length, "label": "users", "tone": "total"},
+    {"icon": "hand", "value": pending | length, "label": "pending", "tone": "warn" if pending else ""},
+    {"icon": "eye-off", "value": n_disabled, "label": "disabled", "tone": "auto"},
+  ] %}
+  {% for r in roles %}
+    {% set n = users | selectattr("role", "equalto", r) | list | length %}
+    {% if n %}{% set _ = stat_items.append({"icon": "shield-check", "value": n, "label": r}) %}{% endif %}
+  {% endfor %}
+  {{ cards.stats(stat_items, label="User summary") }}
 
   {% if pending %}
-    <div class="table-wrap">
-    <h2 class="small">Pending approvals ({{ pending | length }})</h2>
-    <table class="runs-table">
-      <thead>
-        <tr>
-          <th>Email</th>
-          <th>Name</th>
-          <th>Requested</th>
-          <th>Activate</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for u in pending %}
-          <tr>
-            <td class="mono">{{ u.email or "&mdash;" | safe }}</td>
-            <td>{{ u.name or "&mdash;" | safe }}</td>
-            <td class="small">{{ u.created_at | localtime }}</td>
-            <td>
-              <form action="/users/{{ u.user_id }}/activate" method="post" style="display: inline;">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <select name="role">
-                  {% for r in roles %}
-                    <option value="{{ r }}">{{ r }}</option>
-                  {% endfor %}
-                </select>
-                <button type="submit" class="button primary small">Activate</button>
-              </form>
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    </div>
+    {% call cards.group("Pending approval", pending | length, icon="hand", key="pending", tiles=True) %}
+      {% for u in pending %}
+        {% call cards.card(u.email or u.user_id, icon="users", sub=u.name or "", pill="pending", pill_cls="is-warn", tone="warn") %}
+          <footer class="pl-card-foot">
+            <span class="pl-next small">{{ icons.icon("clock", size=13) }} {{ u.created_at | localtime }}</span>
+            <form action="/users/{{ u.user_id }}/activate" method="post" class="pl-inline-form pl-actions">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <select name="role" aria-label="Role for {{ u.email or u.user_id }}">
+                {% for r in roles %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
+              </select>
+              <button type="submit" class="button primary small">Activate</button>
+            </form>
+          </footer>
+        {% endcall %}
+      {% endfor %}
+    {% endcall %}
   {% endif %}
 
   {% if users %}
-    <div class="table-wrap">
-    <table class="runs-table">
-      <thead>
-        <tr>
-          <th>Email</th>
-          <th>Name</th>
-          <th>Role</th>
-          <th>Status</th>
-          <th>Workspaces {% call help.tip_block() %}Each person sees only the workspaces they belong to. A newly activated user joins <code>default</code>; manage memberships from each workspace's page.{% endcall %}</th>
-          <th>Last login</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for u in users %}
-          <tr>
-            <td class="mono">{{ u.email or "&mdash;" | safe }}</td>
-            <td>{{ u.name or "&mdash;" | safe }}</td>
-            <td><span class="badge status-{{ u.role }}">{{ u.role }}</span></td>
-            <td><span class="badge status-{{ u.status }}">{{ u.status }}</span></td>
-            <td class="small">
-              {% for w in memberships.get(u.user_id, []) %}<a href="/workspaces/{{ w.workspace_id }}">{{ w.display_name }}</a>{% if not loop.last %}, {% endif %}{% else %}&mdash;{% endfor %}
-            </td>
-            <td class="small">{% if u.last_login_at %}{{ u.last_login_at | localtime }}{% else %}&mdash;{% endif %}</td>
-            <td>
-              <form action="/users/{{ u.user_id }}/role" method="post" style="display: inline;">
+    {% call cards.group("People", users | length, icon="users", key="users", tiles=True) %}
+      {% for u in users %}
+        {% set off = u.status == "disabled" %}
+        {% call cards.card(u.email or u.user_id, icon="users", sub=u.name or "", pill=u.role,
+                           tone="off" if off else "", attrs='data-user-row="' ~ u.user_id ~ '"') %}
+          <div class="pl-flow" aria-label="Status and workspaces">
+            {{ cards.node("activity", u.status, title="Status", open=off, primary=not off) }}
+            {{ cards.link() }}
+            {% for w in memberships.get(u.user_id, []) %}
+              {{ cards.node("layers", w.display_name, title="Workspace", href="/workspaces/" ~ w.workspace_id) }}
+            {% else %}
+              {{ cards.node("layers", "no workspace", open=True) }}
+            {% endfor %}
+          </div>
+          <footer class="pl-card-foot">
+            <span class="pl-next small">{{ icons.icon("clock", size=13) }} {% if u.last_login_at %}{{ u.last_login_at | localtime }}{% else %}never signed in{% endif %}</span>
+            <div class="row-actions pl-actions">
+              <form action="/users/{{ u.user_id }}/role" method="post" class="pl-inline-form">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <select name="role">
-                  {% for r in roles %}
-                    <option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ r }}</option>
-                  {% endfor %}
+                <select name="role" aria-label="Role for {{ u.email or u.user_id }}">
+                  {% for r in roles %}<option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}
                 </select>
-                <button type="submit" class="link-button small">set role</button>
+                <button type="submit" class="icon-button" title="Set role" aria-label="Set role">{{ icons.icon("check", size=15) }}</button>
               </form>
-              {% if u.status == 'disabled' %}
-                <form action="/users/{{ u.user_id }}/enable" method="post" style="display: inline;">
+              {% if off %}
+                <form action="/users/{{ u.user_id }}/enable" method="post" class="pl-inline-form">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button type="submit" class="link-button small">enable</button>
+                  <button type="submit" class="icon-button pl-run" title="Enable" aria-label="Enable">{{ icons.icon("play", size=15) }}</button>
                 </form>
               {% else %}
-                <form action="/users/{{ u.user_id }}/disable" method="post" style="display: inline;"
+                <form action="/users/{{ u.user_id }}/disable" method="post" class="pl-inline-form"
                       onsubmit="return confirm('Disable {{ u.email or u.user_id }}?')">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button type="submit" class="link-button small danger">disable</button>
+                  <button type="submit" class="icon-button danger" title="Disable" aria-label="Disable">{{ icons.icon("stop", size=15) }}</button>
                 </form>
               {% endif %}
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    </div>
-  {% else %}
-    <p class="empty">No users yet.</p>
+            </div>
+          </footer>
+        {% endcall %}
+      {% endfor %}
+    {% endcall %}
+  {% elif not pending %}
+    {{ cards.empty("No users yet", art=("users", "shield-check", "layers")) }}
   {% endif %}
 </section>
 {% endblock %}

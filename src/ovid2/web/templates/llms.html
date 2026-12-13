@@ -218,34 +218,5 @@
   {% endif %}
   </div>
 </section>
-<script>
-(function () {
-  "use strict";
-  function esc(s) { return String(s || "").replace(/[<>&"']/g, function (c) {
-    return { "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;" }[c]; }); }
-  document.addEventListener("click", function (ev) {
-    var t = ev.target instanceof Element ? ev.target.closest("[data-test-llm]") : null;
-    if (!t) return;
-    var name = t.getAttribute("data-test-llm");
-    if (!name) return;
-    ev.preventDefault();
-    var cell = document.querySelector('[data-llm-cell="' + name + '"]');
-    if (cell) cell.innerHTML = '<span class="badge status-processing">testing…</span>';
-    fetch("/api/v1/llms/" + encodeURIComponent(name) + "/test",
-          { method: "POST", headers: { "Accept": "application/json" } })
-      .then(function (r) { return r.json().then(function (b) { return { s: r.status, b: b }; }); })
-      .then(function (res) {
-        var b = res.b || {};
-        var ok = res.s < 400 && b.ok;
-        var cls = ok ? "severity-ok" : (b.code === "not_implemented" ? "severity-warning" : "severity-error");
-        var code = res.s >= 400 ? "error" : (b.code || "error");
-        var msg = res.s >= 400 ? (b.detail || ("HTTP " + res.s)) : b.message;
-        if (cell) cell.innerHTML = '<span class="badge ' + cls + '" title="' + esc(msg) + '">' + esc(code) + '</span>';
-      })
-      .catch(function (e) {
-        if (cell) cell.innerHTML = '<span class="badge severity-error" title="' + esc(e && e.message) + '">error</span>';
-      });
-  });
-})();
-</script>
+<script src="/static/card_tests.js" defer></script>
 {% endblock %}

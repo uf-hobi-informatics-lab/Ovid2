@@ -1,0 +1,123 @@
+{#
+  Shared card language for every index page (rule U4).
+
+  One visual system for resource lists: a page header with a "?" tip and a
+  primary "+ New" action, a stats strip, optional collapsible groups, and
+  component cards (head | flow strip | foot). The CSS lives in the
+  ``pl-*`` block of ``static/ovid2.css``.
+
+  Usage
+  -----
+
+      {% import "_cards.html" as cards with context %}
+      {% call cards.header("Secrets", new_url="/secrets/new", new_label="New secret",
+                           help="Credential files referenced by name.") %}
+        (optional extra page actions)
+      {% endcall %}
+      {{ cards.stats([{"icon": "secrets", "value": 3, "label": "secrets", "tone": "total"}]) }}
+      <div class="pl-grid pl-grid--tiles">
+        {% call cards.card("db", href="/secrets/db/edit", icon="secrets", sub="0600") %}
+          <div class="pl-flow">{{ cards.node("key", "user") }}{{ cards.link() }}{{ cards.node("key", "password") }}</div>
+        {% endcall %}
+      </div>
+      {{ cards.empty("No secrets yet", ["secrets", "secrets", "database"], new_url=..., new_label=...) }}
+
+  Import ``with context`` so ``csrf_token()`` works inside caller blocks.
+#}
+{% import "_icons.html" as icons %}
+{% import "_help.html" as help %}
+
+{#- Page header: H1 + optional "?" tip + page actions (caller) + primary "New". -#}
+{%- macro header(title, new_url="", new_label="", help_text="", help_label="More information", meta="") -%}
+<div class="page-header pl-header">
+  <div class="pl-title">
+    <h1>{{ title }}{% if help_text %} {{ help.tip(help_text, label=help_label) }}{% endif %}</h1>
+    {%- if meta %}<p class="pl-meta">{{ meta }}</p>{% endif %}
+  </div>
+  <div class="page-actions">
+    {%- if caller is defined %}{{ caller() }}{% endif %}
+    {%- if new_url %}
+    <a href="{{ new_url }}" class="button primary">{{ icons.icon("plus", size=16) }} {{ new_label }}</a>
+    {%- endif %}
+  </div>
+</div>
+{%- endmacro -%}
+
+{#- Stats strip. items: [{icon, value, label, tone?, attrs?}]; tone in total|ok|warn|err|auto. -#}
+{%- macro stats(items, label="Summary") -%}
+<div class="pl-stats" role="list" aria-label="{{ label }}">
+  {%- for s in items %}
+  <div class="pl-stat{{ ' pl-stat-' ~ s.tone if s.tone }}" role="listitem"{% if s.attrs %} {{ s.attrs | safe }}{% endif %}>
+    <span class="pl-stat-icon">{{ icons.icon(s.icon or "layers", size=20) }}</span>
+    <span class="pl-stat-body">
+      <span class="pl-stat-value">{{ s.value }}</span>
+      <span class="pl-stat-label">{{ s.label }}</span>
+    </span>
+  </div>
+  {%- endfor %}
+</div>
+{%- endmacro -%}
+
+{#- Collapsible group of cards (call block holds the cards). -#}
+{%- macro group(title, count, icon="layers", key="", open=True, tiles=False) -%}
+<details class="pipeline-group pl-group"{% if key %} data-group="{{ key }}"{% endif %}{{ ' open' if open }}>
+  <summary>
+    <span class="pl-group-icon">{{ icons.icon(icon, size=16) }}</span>
+    <span class="group-kind">{{ title }}</span>
+    <span class="group-count">{{ count }}</span>
+    <span class="pl-group-rule" aria-hidden="true"></span>
+  </summary>
+  <div class="pl-grid{{ ' pl-grid--tiles' if tiles }}">{{ caller() }}</div>
+</details>
+{%- endmacro -%}
+
+{#- One component card. The call block renders the flow strip and/or foot. -#}
+{%- macro card(name, href="", icon="layers", sub="", pill="", pill_cls="", attrs="", tone="") -%}
+<article class="pl-card{{ ' is-' ~ tone if tone }}"{% if attrs %} {{ attrs | safe }}{% endif %}>
+  <header class="pl-card-head">
+    <span class="pl-card-badge">{{ icons.icon(icon, size=16) }}</span>
+    <div class="pl-card-title">
+      {%- if href %}
+      <a href="{{ href }}" class="pl-card-name">{{ name }}</a>
+      {%- else %}
+      <span class="pl-card-name">{{ name }}</span>
+      {%- endif %}
+      {%- if sub %}
+      <span class="pl-card-sub"><span class="pl-kind-label">{{ sub }}</span></span>
+      {%- endif %}
+    </div>
+    {%- if pill %}<span class="pl-pill {{ pill_cls }}">{{ pill }}</span>{% endif %}
+  </header>
+  {%- if caller is defined %}{{ caller() }}{% endif %}
+</article>
+{%- endmacro -%}
+
+{#- A chip in a card's flow strip. -#}
+{%- macro node(icon, text, title="", open=False, primary=False, href="") -%}
+{%- set cls = "pl-node" ~ (" pl-node-engine" if primary else "") ~ (" is-open" if open else "") -%}
+{%- if href -%}
+<a class="{{ cls }}" href="{{ href }}" title="{{ title or text }}"><span class="pl-node-icon">{{ icons.icon(icon, size=14) }}</span><span class="pl-node-text">{{ text }}</span></a>
+{%- else -%}
+<div class="{{ cls }}" title="{{ title or text }}"><span class="pl-node-icon">{{ icons.icon(icon, size=14) }}</span><span class="pl-node-text">{{ text }}</span></div>
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Arrow between two flow chips. -#}
+{%- macro link() -%}<span class="pl-link" aria-hidden="true"></span>{%- endmacro -%}
+
+{#- Empty state: three-node art + heading + primary action. -#}
+{%- macro empty(title, art=("layers", "layers", "layers"), new_url="", new_label="", help_text="") -%}
+<div class="pl-empty">
+  <div class="pl-empty-art" aria-hidden="true">
+    <span class="pl-empty-node">{{ icons.icon(art[0], size=22) }}</span>
+    <span class="pl-empty-link"></span>
+    <span class="pl-empty-node pl-empty-core">{{ icons.icon(art[1], size=26) }}</span>
+    <span class="pl-empty-link"></span>
+    <span class="pl-empty-node">{{ icons.icon(art[2], size=22) }}</span>
+  </div>
+  <h2>{{ title }}{% if help_text %} {{ help.tip(help_text) }}{% endif %}</h2>
+  {%- if new_url %}
+  <a href="{{ new_url }}" class="button primary">{{ icons.icon("plus", size=16) }} {{ new_label }}</a>
+  {%- endif %}
+</div>
+{%- endmacro -%}

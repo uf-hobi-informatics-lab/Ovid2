@@ -13,8 +13,8 @@
  * storage for this run). A fully-bound pipeline shows no navigator — the
  * form submits bare and the pipeline runs against its configured storage.
  *
- * The navigators themselves are the ordinary storage pickers defined in
- * ``browse.js`` (``[data-storage-picker]``); this module only manages the
+ * The navigators themselves are the shared location picker
+ * (``location_picker.js``, ``[data-location-picker]``); this module only manages the
  * modal's visibility, per-side reveal, and reset between opens. The chosen
  * account + browsed folder land in the hidden ``<side>_connection`` /
  * ``<side>_location`` fields, which the ``/pipelines/<name>/run`` handler
@@ -55,24 +55,8 @@
   // pick never leaks into the next open. Mirrors the initial server-render.
   function resetSide(side) {
     if (!side) return;
-    var select = side.querySelector("[data-role=storage-select]");
-    if (select) select.value = "";
-    var crumbs = side.querySelector("[data-role=crumbs]");
-    if (crumbs) crumbs.innerHTML = "";
-    var listing = side.querySelector("[data-role=listing]");
-    if (listing) {
-      listing.innerHTML = '<p class="note">Pick a storage account to browse.</p>';
-    }
-    var chosen = side.querySelector("[data-role=chosen]");
-    if (chosen) {
-      chosen.hidden = true;
-      chosen.innerHTML = "";
-    }
-    var err = side.querySelector("[data-role=picker-error]");
-    if (err) {
-      err.hidden = true;
-      err.textContent = "";
-    }
+    var picker = side.querySelector("[data-location-picker]");
+    if (picker && picker.ovid2Picker) picker.ovid2Picker.reset();
     var hidden = side.querySelectorAll('input[type="hidden"]');
     for (var i = 0; i < hidden.length; i++) hidden[i].value = "";
   }

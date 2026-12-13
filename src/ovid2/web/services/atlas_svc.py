@@ -216,6 +216,55 @@ def _read_only_types(types: set[str]) -> set[str]:
     return out
 
 
+def pick_options() -> dict[str, Any]:
+    """Return what the shared location picker needs (static, no secrets).
+
+    One source for every input / output chooser (rule U5): the storage
+    accounts with their pick rule and read-only flag, and the saved
+    locations (addresses) as shortcuts with their Data Space path.
+
+    Returns:
+        ``{accounts: [{name, meta: {type, read_only, pick}}],
+        saved: [{name, connection, path, type, read_only, batch}]}``.
+    """
+    from ovid2.web.services import output_probe_svc
+
+    connections = _connections()
+    read_only = _read_only_types({c["type"] for c in connections})
+    conn_types = {c["name"]: c["type"] for c in connections}
+    accounts = [
+        {
+            "name": c["name"],
+            "meta": {
+                "type": c["type"],
+                "read_only": c["type"] in read_only,
+                "pick": pick_rule(c["type"], read_only=c["type"] in read_only),
+            },
+        }
+        for c in sorted(connections, key=lambda c: str(c["name"]))
+    ]
+    saved: list[dict[str, Any]] = []
+    for addr in _addresses():
+        conn = addr["connection"]
+        if not conn:
+            continue  # legacy addresses are not offered as shortcuts
+        batch = _safe(lambda a=addr["name"]: output_probe_svc.batch_id_for_address(a), None) or ""
+        prefix = f"{conn}/"
+        path = batch[len(prefix) :] if batch.startswith(prefix) else ""
+        saved.append(
+            {
+                "name": addr["name"],
+                "connection": conn,
+                "path": path.strip("/"),
+                "type": conn_types.get(conn, addr["src_name"]),
+                "read_only": conn_types.get(conn, "") in read_only,
+                "batch": batch,
+            }
+        )
+    saved.sort(key=lambda r: str(r["name"]))
+    return {"accounts": accounts, "saved": saved}
+
+
 def build_graph() -> dict[str, Any]:
     """Return the static Atlas graph of the active workspace.
 

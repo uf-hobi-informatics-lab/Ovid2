@@ -9,7 +9,7 @@ These pages matter only when authentication is enabled. See
 
 ## Users
 
-**Access → Users** (`/users`, needs `manage_users`) lists every account:
+**Admin → Users** (`/users`, needs `manage_users`) lists every account:
 name, e-mail, role, status and last login. New SSO sign-ins appear under
 **Pending approvals** at the top.
 

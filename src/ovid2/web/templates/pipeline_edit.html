@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 {% import "_help.html" as help %}
+{% import "_form.html" as form with context %}
+{% import "_io.html" as io %}
 {% block title %}{{ 'New pipeline' if mode == 'new' else 'Edit pipeline ' + name }} &mdash; Ovid2{% endblock %}
 {% block content %}
 {#
@@ -13,18 +15,16 @@
 {% set stages = transformation_stages or ["format", "deduplicate", "transform", "map", "fix"] %}
 {% set cur_tx = pipeline_config.transformations or ["all"] %}
 {% set cur_tables = pipeline_config.tables or [] %}
-<section class="page">
-  <p><a href="/pipelines">&larr; all pipelines</a></p>
-  <h1>
-    {% if mode == 'new' %}New pipeline
-    {% else %}Edit pipeline: <span class="mono">{{ name }}</span>{% endif %}
-  </h1>
-
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+<section class="page form-page">
+  {{ form.page_head(('New pipeline' if mode == 'new' else 'Edit pipeline: ' ~ name),
+                    back_url="/pipelines", back_label="all pipelines", error=error) }}
 
   <form method="post"
         action="{% if mode == 'new' %}/pipelines{% else %}/pipelines/{{ name }}{% endif %}"
-        class="edit-form" data-visibility-root data-kind="{{ pipeline_config.kind }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        class="edit-form" data-visibility-root data-kind="{{ pipeline_config.kind }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    {% call form.section("Basics", icon="pipelines") %}
     {% if mode == 'new' %}
       <div class="form-row">
         <label for="name">Name</label>
@@ -73,24 +73,17 @@
     </div>
     <input type="hidden" name="pipeline" value="{{ pipeline_config.pipeline }}">
 
+    {% endcall %}
+
+    {% call form.section("Input", icon="folder", help_text="Where the run reads from: an exact location in a storage account.") %}
     <div class="form-row">
-      <label for="input_address">Input address</label>
-      <select id="input_address" name="input_address" required>
-        {% for a in addresses %}
-          <option value="{{ a }}" {% if pipeline_config.input_address == a %}selected{% endif %}>{{ a }}</option>
-        {% endfor %}
-      </select>
+      <label>Input</label>
+      {{ io.address("input", "input_address", pipeline_config.input_address, allow_open=True) }}
     </div>
 
-    <div class="form-row">
-      <label for="output_address">Output address</label>
-      <select id="output_address" name="output_address" required>
-        {% for a in addresses %}
-          <option value="{{ a }}" {% if pipeline_config.output_address == a %}selected{% endif %}>{{ a }}</option>
-        {% endfor %}
-      </select>
-    </div>
+    {% endcall %}
 
+    {% call form.section("What to run", icon="table", attrs='data-show-kind-flag="tables_mode=all|tables_mode=explicit|uses_transformations"') %}
     {# Tables — etl/analysis pick from the pipeline's CDM roster (or all);
        copy/move name source tables (no ``all``; blank = choose at run time). #}
     <div class="form-row" id="tables-row" data-show-kind-flag="tables_mode=all" data-disable-hidden>
@@ -123,8 +116,11 @@
       </div>
     </div>
 
+    {% endcall %}
+
+    {% call form.section("Engine", icon="engines") %}
     <div class="form-row" id="engine-row">
-      <label for="engine">Warehouse</label>
+      <label for="engine">Engine</label>
       {% set ns = namespace(found=false) %}
       <select id="engine" name="engine">
         {% for e in engines %}
@@ -149,21 +145,29 @@
       <input type="text" id="sf_account" name="sf_account" value="{{ pipeline_config.sf_account or '' }}">
     </div>
 
-    <div class="form-row" id="flags-row">
+    {% endcall %}
+
+    {% call form.section("Output", icon="database", help_text="Where the run writes to: an exact location. A re-run replaces it.") %}
+    <div class="form-row">
+      <label>Output</label>
+      {{ io.address("output", "output_address", pipeline_config.output_address, allow_open=True) }}
+    </div>
+
+    <div class="form-row" id="allow-overwrite-label">
+      <label>
+        <input type="checkbox" name="allow_overwrite" {% if pipeline_config.allow_overwrite %}checked{% endif %}>
+        Runs may overwrite existing output data
+        {{ help.tip("The output is the exact write location. Scheduled / watch runs write to the same output, so they need a standing confirmation to replace what is already there.") }}
+      </label>
+    </div>
+    {% endcall %}
+
+    {% call form.section("Schedule", icon="clock") %}
+    <div class="form-row">
       <label>
         <input type="checkbox" name="enabled" {% if pipeline_config.enabled %}checked{% endif %}> Enabled
       </label>
-      <label id="stderr-log-label" data-show-kind-flag="uses_engine_overrides">
-        <input type="checkbox" name="stderr_log" {% if pipeline_config.stderr_log %}checked{% endif %}> Mirror events to stderr
-      </label>
-      <label id="allow-overwrite-label">
-        <input type="checkbox" name="allow_overwrite" {% if pipeline_config.allow_overwrite %}checked{% endif %}>
-        Runs may overwrite existing output data
-        {{ help.tip("The output address is the exact write location. Scheduled / watch runs write to the same output, so they need a standing confirmation to replace what is already there.") }}
-      </label>
     </div>
-
-    <h2>Trigger</h2>
     <div class="form-row">
       <label for="trigger_type">Type</label>
       <select id="trigger_type" name="trigger_type">
@@ -190,15 +194,19 @@
              min="1" value="{{ pipeline_config.trigger.interval_minutes or '' }}">
     </div>
 
-    <div class="form-row">
-      <button type="submit" class="button primary">Save</button>
-      {% if mode == 'edit' %}
-        <a href="/pipelines/{{ name }}" class="button">Cancel</a>
-      {% else %}
-        <a href="/pipelines" class="button">Cancel</a>
-      {% endif %}
+    {% endcall %}
+
+    {% call form.advanced() %}
+    <div class="form-row" id="stderr-log-label" data-show-kind-flag="uses_engine_overrides">
+      <label>
+        <input type="checkbox" name="stderr_log" {% if pipeline_config.stderr_log %}checked{% endif %}> Mirror events to stderr
+      </label>
     </div>
+    {% endcall %}
+
+    {% call form.actions("Save", cancel_url=("/pipelines/" ~ name) if mode == 'edit' else "/pipelines") %}{% endcall %}
   </form>
 </section>
+<script src="/static/location_picker.js" type="module"></script>
 <script type="application/json" id="kind-flags">{{ kind_choices | tojson }}</script>
 {% endblock %}

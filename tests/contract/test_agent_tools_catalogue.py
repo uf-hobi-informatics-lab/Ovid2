@@ -305,6 +305,12 @@ _UI_ACTIONS = {
     # ids re-checked against the loaded graph, no fetch, undoable.
     "focus_navigator",
 }
+# Operation-router tools (adr-assistant-operation-router.md): catalogue UI
+# entries with no method / path that the executor turns into ``draft_form``
+# / ``plan`` events. The *web tier* re-validates them against the operation
+# catalogue and the user's own role before anything opens — they never
+# reach applyUiAction, so they are not in the browser's UI_ACTIONS list.
+_ROUTER_UI_TOOLS = {"open_operation_draft", "propose_plan"}
 # A UI action is ``use_llm`` unless its effect only makes sense for a user
 # who can finish it (the workflow canvas hand-off needs ``manage_config``).
 _UI_ACTION_CAPABILITY = {"open_workflow_canvas": "manage_config"}
@@ -321,7 +327,7 @@ def _js_list(src: str, var: str) -> list[str]:
 @pytest.mark.contract
 def test_ui_actions_are_pinned() -> None:
     names = {t.name for t in load_catalogue() if t.ui_action}
-    assert names == _UI_ACTIONS, f"UI actions changed: {sorted(names)}"
+    assert names == _UI_ACTIONS | _ROUTER_UI_TOOLS, f"UI actions changed: {sorted(names)}"
     for t in load_catalogue():
         if t.ui_action:
             assert t.params.get("additionalProperties") is False, t.name
@@ -333,6 +339,11 @@ def test_ui_actions_handled_and_revalidated_in_browser() -> None:
     js = (_STATIC / "llm_panel.js").read_text(encoding="utf-8")
     assert sorted(_js_list(js, "UI_ACTIONS")) == sorted(_UI_ACTIONS)
     assert 'case "ui_action":' in js
+    # Router tools arrive as draft_form / plan events, never as ui_action.
+    assert 'case "draft_form":' in js and 'case "plan":' in js
+    from ovid2.llm.tool_loop import ROUTER_UI_TOOLS
+
+    assert set(ROUTER_UI_TOOLS) == _ROUTER_UI_TOOLS
     # The browser re-validates before applying, and never fetches for a UI action.
     body = js[js.index("function applyUiAction") : js.index("function undoUiAction")]
     assert "checkUiArgs(" in body and "fetch(" not in body

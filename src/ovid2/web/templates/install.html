@@ -2,17 +2,16 @@
 {% block title %}Install wizard &mdash; Ovid2{% endblock %}
 {% block content %}
 {% import "_help.html" as help %}
-<section class="page">
-  <h1>Install wizard {% call help.tip_block() %}First-time setup for Ovid2 &mdash; step-by-step. Every action here is idempotent, so re-visiting a step never breaks a working install.{% endcall %}</h1>
-
-  {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+{% import "_form.html" as form with context %}
+<section class="page form-page">
+  {{ form.page_head("Setup wizard", help_text="First-time setup for Ovid2, step by step. Every action here is idempotent, so re-visiting a step never breaks a working install.", error=error, notice=flash) }}
 
   <p class="badge severity-{{ 'ok' if status.complete else 'warning' }}">
     {{ 'READY' if status.complete else 'STEP: ' + status.current_step|upper }}
   </p>
 
-  <h2>Checklist</h2>
+  <fieldset class="form-section">
+    <legend>Checklist</legend>
   <table class="check-table">
     <thead>
       <tr><th>Step</th><th>Status</th><th>Summary</th></tr>
@@ -31,16 +30,18 @@
       {% endfor %}
     </tbody>
   </table>
+  </fieldset>
 
-  <!-- ------------------------------------------------------------------ -->
-  <h2 id="bootstrap">1. Bootstrap XDG tree {% call help.tip_block() %}Creates <code>$XDG_CONFIG_HOME/ovid2/</code>, <code>secrets.d/</code>, and drops sample <code>disc_input.json</code> / <code>disc_output.json</code> configs plus a <code>snowflake.json</code> template (mode 0600).{% endcall %}</h2>
+  <fieldset class="form-section" id="bootstrap">
+    <legend>1. Bootstrap XDG tree {% call help.tip_block() %}Creates <code>$XDG_CONFIG_HOME/ovid2/</code>, <code>secrets.d/</code>, and drops sample <code>disc_input.json</code> / <code>disc_output.json</code> configs plus a <code>snowflake.json</code> template (mode 0600).{% endcall %}</legend>
   <form method="post" action="/install/bootstrap" class="edit-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button type="submit" class="button primary">Run bootstrap</button>
   </form>
+  </fieldset>
 
-  <!-- ------------------------------------------------------------------ -->
-  <h2 id="snowflake">2. Snowflake credentials {% call help.tip_block() %}Writes to <code>secrets.d/snowflake.json</code> with <code>mode 0600</code> from the moment of creation. Values are never read back through the API &mdash; only key names.{% endcall %}</h2>
+  <fieldset class="form-section" id="snowflake">
+    <legend>2. Snowflake credentials {% call help.tip_block() %}Writes to <code>secrets.d/snowflake.json</code> with <code>mode 0600</code> from the moment of creation. Values are never read back through the API &mdash; only key names.{% endcall %}</legend>
   {% if snowflake_step and snowflake_step.detail.get("keys") %}
     <p class="note">On-disk keys: <span class="mono">{{ snowflake_step.detail["keys"] | join(", ") }}</span>
       {{ help.tip("Leave a value at *** to keep the existing secret.") }}</p>
@@ -74,14 +75,16 @@
       <button type="submit" class="button primary">Save Snowflake secret</button>
     </div>
   </form>
+  </fieldset>
 
-  <!-- ------------------------------------------------------------------ -->
-  <h2 id="addresses">3. Storage accounts {% call help.tip_block() %}Ovid2 needs at least one input and one output location. Use the dedicated <a href="/storage">Storage accounts</a> page to create, edit, test, or delete them. A pipeline picks a storage account for its input and output and chooses the folder / bucket / schema at run time.{% endcall %}</h2>
+  <fieldset class="form-section" id="addresses">
+    <legend>3. Storage accounts {% call help.tip_block() %}Ovid2 needs at least one input and one output location. Use the dedicated <a href="/storage">Storage accounts</a> page to create, edit, test, or delete them. A run's input and output are each an exact location (a folder, or DATABASE/SCHEMA) inside a storage account.{% endcall %}</legend>
   <p><a class="button" href="/connections/new">New storage account</a> &nbsp;
      <a class="button" href="/storage">Manage storage accounts</a></p>
+  </fieldset>
 
-  <!-- ------------------------------------------------------------------ -->
-  <h2 id="image">4. Docker image {% call help.tip_block() %}Builds <code>{{ builds.builds[0].tag if builds.total else 'the configured OVID2_DOCKER_IMAGE tag' }}</code> from the repo-local <code>docker/Dockerfile</code>. The build runs in a background thread; you can leave this page and come back.{% endcall %}</h2>
+  <fieldset class="form-section" id="image">
+    <legend>4. Docker image {% call help.tip_block() %}Builds <code>{{ builds.builds[0].tag if builds.total else 'the configured OVID2_DOCKER_IMAGE tag' }}</code> from the repo-local <code>docker/Dockerfile</code>. The build runs in a background thread; you can leave this page and come back.{% endcall %}</legend>
   <form method="post" action="/install/image/build" class="edit-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-row">
@@ -127,13 +130,15 @@
       </tbody>
     </table>
   {% endif %}
+  </fieldset>
 
-  <!-- ------------------------------------------------------------------ -->
-  <h2 id="service">5. systemd service {% call help.tip_block() %}The scheduler daemon lives at <code>/etc/systemd/system/ovid2-scheduler.service</code>, which requires root. Copy-paste the command below into a terminal to finish this step. Reload this page afterwards to update the badge.{% endcall %}</h2>
+  <fieldset class="form-section" id="service">
+    <legend>5. systemd service {% call help.tip_block() %}The scheduler daemon lives at <code>/etc/systemd/system/ovid2-scheduler.service</code>, which requires root. Copy-paste the command below into a terminal to finish this step. Reload this page afterwards to update the badge.{% endcall %}</legend>
   <pre class="mono"><code>{{ service_command.command }}</code></pre>
+  </fieldset>
 
-  <!-- ------------------------------------------------------------------ -->
-  <h2 id="pipeline">6. First pipeline {% call help.tip_block() %}Ovid2 discovers pipelines under the <code>ovid2_pipelines.*</code> namespace. Pick one to verify it is reachable; you can edit its formatters and mappers under <a href="/pipelines">/pipelines</a> once verified.{% endcall %}</h2>
+  <fieldset class="form-section" id="pipeline">
+    <legend>6. First pipeline {% call help.tip_block() %}Ovid2 discovers pipelines under the <code>ovid2_pipelines.*</code> namespace. Pick one to verify it is reachable; you can edit its formatters and mappers under <a href="/pipelines">/pipelines</a> once verified.{% endcall %}</legend>
   {% if pipelines %}
     <form method="post" action="/install/pipeline/verify" class="edit-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -153,14 +158,17 @@
     <p class="empty">No <code>ovid2_pipelines.*</code> packages found.
       {{ help.tip("Nothing is on sys.path under the ovid2_pipelines namespace. Install a pipeline wheel or set OVID2_PIPELINES_DIR.") }}</p>
   {% endif %}
+  </fieldset>
 
-  <!-- ------------------------------------------------------------------ -->
-  <h2 id="done">7. Ready to run</h2>
+  <fieldset class="form-section" id="done">
+    <legend>7. Ready to run</legend>
   {% if status.complete %}
     <p class="flash">Every step is complete &mdash; head to
       <a href="/submit">/submit</a> to run your first ETL job.</p>
   {% else %}
     <p class="empty">Finish the pending steps above.</p>
   {% endif %}
+  </fieldset>
+
 </section>
 {% endblock %}

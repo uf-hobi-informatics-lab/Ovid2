@@ -323,6 +323,39 @@ def _register_globals() -> None:
     templates.env.globals["user_appearance"] = user_appearance
     templates.env.globals["kind_spec"] = kind_spec
     templates.env.globals["workspace_menu"] = workspace_menu
+    templates.env.globals["assistant_draft"] = assistant_draft
+    templates.env.globals["assistant_active_plan"] = assistant_active_plan
+
+
+def assistant_draft(request: object) -> dict[str, Any] | None:
+    """Return the caller's assistant draft for this page, or ``None`` (Jinja global).
+
+    Degrades to ``None`` on any failure so a bad draft id or DB hiccup
+    never breaks the page chrome.
+    """
+    try:
+        from ovid2.web.services import assistant_drafts_svc
+
+        return assistant_drafts_svc.page_prefill(request)
+    except Exception:
+        return None
+
+
+def assistant_active_plan(request: object) -> dict[str, Any] | None:
+    """Return the caller's newest active assistant plan, or ``None`` (Jinja global)."""
+    ctx = _current_ctx(request)
+    if ctx is None or ctx.user_id.startswith(("llm:", "mcp:")):
+        return None
+    try:
+        from ovid2.web.auth.roles import Capability, has_capability
+        from ovid2.web.services import assistant_plans_svc
+
+        if not has_capability(ctx.role, Capability.USE_LLM):
+            return None
+        plans = assistant_plans_svc.list_active(ctx.user_id)
+    except Exception:
+        return None
+    return plans[0] if plans else None
 
 
 def kind_spec(kind: str | None) -> dict[str, Any]:

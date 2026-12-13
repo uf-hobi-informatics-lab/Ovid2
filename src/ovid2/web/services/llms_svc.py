@@ -380,3 +380,12 @@ __all__ = [
     "test_llm",
     "write_llm",
 ]
+
+
+def validate_payload(provider: str, args: dict[str, Any]) -> None:
+    """Check an LLM connection's non-secret arguments without writing.
+
+    Raises:
+        LlmError: when the arguments do not fit the provider.
+    """
+    _validate_against_spec(provider, dict(args), {})

@@ -1,0 +1,13 @@
+v: 1
+formatter: patient
+adapter: source_passthrough
+input_file_name: "*patient*.csv"
+sources:
+  patient:
+    glob: "*patient*.csv"
+    lowercase_columns: true
+projections:
+  PATIENT_ID: patient_id
+  NAME: name
+  BIRTH_YEAR: birth_year
+  SEX: sex

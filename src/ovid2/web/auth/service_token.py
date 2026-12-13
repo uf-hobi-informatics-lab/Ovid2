@@ -25,12 +25,20 @@ Security invariants:
   ``system_admin``.
 - Lookup is by digest, so the presented plaintext never lands in an
   error message.
+
+**Short-lived tokens.** ``ovid2 selftest`` needs to submit one run through the
+API as an operator. :func:`add_token` mints a token that expires on its own
+and stores its digest in a *separate* secret (:data:`EPHEMERAL_SECRET_NAME`),
+so the operator-managed map above is never rewritten by automation;
+:func:`remove_token` deletes it. An expired entry is ignored.
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
+import secrets as _stdlib_secrets
+import time
 
 from ovid2.config import secrets as _secrets
 from ovid2.web.auth.roles import Role
@@ -38,10 +46,24 @@ from ovid2.web.services import settings_svc
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["SECRET_NAME", "is_configured", "token_workspaces", "verify_token"]
+__all__ = [
+    "EPHEMERAL_SECRET_NAME",
+    "SECRET_NAME",
+    "add_token",
+    "is_configured",
+    "remove_token",
+    "token_workspaces",
+    "verify_token",
+]
 
 #: Logical secret name (stem of the JSON blob under ``secrets.d/``).
 SECRET_NAME: str = "auth_service_tokens"  # noqa: S105 — file stem, not a token
+
+#: Secret holding short-lived tokens: ``{"<sha256hex>": "<role>|<expires>|<workspace>"}``.
+EPHEMERAL_SECRET_NAME: str = "auth_ephemeral_tokens"  # noqa: S105 — file stem, not a token
+
+#: Longest life an ephemeral token may be given.
+MAX_EPHEMERAL_TTL_SECONDS: int = 3600
 
 #: Hard floor for the fallback role. A service-principal token must never
 #: silently escalate to ``system_admin`` even if the settings default is
@@ -54,7 +76,7 @@ def _load_entries() -> dict[str, dict[str, object]]:
     try:
         payload = _secrets.load_secret(SECRET_NAME)
     except _secrets.SecretNotFoundError:
-        return {}
+        return _load_ephemeral()
     out: dict[str, dict[str, object]] = {}
     for key, value in payload.items():
         if not isinstance(key, str):
@@ -69,7 +91,90 @@ def _load_entries() -> dict[str, dict[str, object]]:
                 else ["default"]
             )
             out[key] = {"role": str(value.get("role") or ""), "workspaces": ws}
+    out.update(_load_ephemeral())
     return out
+
+
+def _load_ephemeral_raw() -> dict[str, str]:
+    try:
+        payload = _secrets.load_secret(EPHEMERAL_SECRET_NAME)
+    except _secrets.SecretNotFoundError:
+        return {}
+    return {k: v for k, v in payload.items() if isinstance(k, str) and isinstance(v, str)}
+
+
+def _unpack(packed: str) -> tuple[str, float, str]:
+    """Split a stored ``role|expires|workspace`` value (expiry 0 when malformed)."""
+    role, _, rest = packed.partition("|")
+    expires, _, workspace = rest.partition("|")
+    try:
+        return role, float(expires), workspace or "default"
+    except ValueError:
+        return role, 0.0, workspace or "default"
+
+
+def _load_ephemeral() -> dict[str, dict[str, object]]:
+    """Return the unexpired short-lived tokens in the normalised entry shape."""
+    now = time.time()
+    out: dict[str, dict[str, object]] = {}
+    for digest, packed in _load_ephemeral_raw().items():
+        role, expires, workspace = _unpack(packed)
+        if expires > now and role != Role.SYSTEM_ADMIN.value:
+            out[digest] = {"role": role, "workspaces": [workspace]}
+    return out
+
+
+def _store_ephemeral(entries: dict[str, str], *, actor: str) -> None:
+    from ovid2.web.models import SecretWrite
+    from ovid2.web.services import secrets_svc
+
+    if entries:
+        secrets_svc.write_secret(EPHEMERAL_SECRET_NAME, SecretWrite(values=entries), actor=actor)
+    elif secrets_svc.get_secret(EPHEMERAL_SECRET_NAME) is not None:
+        secrets_svc.delete_secret(EPHEMERAL_SECRET_NAME, actor=actor)
+
+
+def add_token(
+    role: Role, *, actor: str, ttl_seconds: int = 900, workspace: str = "default"
+) -> tuple[str, str]:
+    """Mint a short-lived service token.
+
+    Args:
+        role: Role the token carries; ``system_admin`` is refused.
+        actor: Who is minting it (audit).
+        ttl_seconds: Life of the token, capped at
+            :data:`MAX_EPHEMERAL_TTL_SECONDS`.
+        workspace: The one workspace the token may act in.
+
+    Returns:
+        ``(token, digest)``. The plaintext token exists only in the caller's
+        memory; pass ``digest`` to :func:`remove_token` when done.
+
+    Raises:
+        ValueError: For ``system_admin`` or a non-positive lifetime.
+    """
+    if role == Role.SYSTEM_ADMIN:
+        raise ValueError("A service token must not carry system_admin.")
+    if ttl_seconds <= 0:
+        raise ValueError("ttl_seconds must be positive.")
+    token = _stdlib_secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    expires = int(time.time()) + min(ttl_seconds, MAX_EPHEMERAL_TTL_SECONDS)
+    now = time.time()
+    entries = {d: p for d, p in _load_ephemeral_raw().items() if _unpack(p)[1] > now}
+    entries[digest] = f"{role.value}|{expires}|{workspace}"
+    _store_ephemeral(entries, actor=actor)
+    return token, digest
+
+
+def remove_token(digest: str, *, actor: str) -> bool:
+    """Delete a short-lived token by digest. Returns whether it existed."""
+    entries = _load_ephemeral_raw()
+    if digest not in entries:
+        return False
+    del entries[digest]
+    _store_ephemeral(entries, actor=actor)
+    return True
 
 
 def token_workspaces(token: str) -> tuple[str, ...]:

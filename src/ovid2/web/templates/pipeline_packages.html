@@ -1,48 +1,65 @@
 {% extends "base.html" %}
-{% block title %}Pipelines &mdash; Ovid2{% endblock %}
+{% block title %}Packages &mdash; Ovid2{% endblock %}
 {% block content %}
-<section class="page">
-  <div class="page-header">
-    <h1>Pipelines</h1>
-    <div class="page-actions">
-      <span class="small muted">{{ pipelines|length }} pipeline{{ '' if pipelines|length == 1 else 's' }}</span>
-    </div>
-  </div>
+{% import "_icons.html" as icons %}
+{% import "_cards.html" as cards with context %}
+{#
+  Packages index — the code behind pipelines (formatters, mappers,
+  dictionaries, fixer chains). Same card language as every other index
+  page (U4). Each card: head (badge + name + mapper type) | flow strip
+  (formatters -> mappers -> default DB) | foot (used by + actions).
+#}
+{% set n_formatters = pipelines | sum(attribute="formatter_count") %}
+{% set n_mappers = pipelines | sum(attribute="mapper_count") %}
+{% set n_unused = pipelines | rejectattr("name", "in", used_by.keys() | list) | list | length %}
+<section class="page pl-page">
+  {% call cards.header("Packages", new_url="/pipeline-packages/new", new_label="New package",
+                       help_text="A package is the code behind a pipeline: formatters, mappers, dictionaries and fixer chains. A pipeline (run config) points at one package and adds its input, engine and output.",
+                       help_label="What is a package?") %}{% endcall %}
+
   {% if pipelines %}
-    <div class="table-wrap">
-    <table class="runs-table">
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Mapper type</th>
-          <th>Default DB</th>
-          <th class="num">Formatters</th>
-          <th class="num">Mappers</th>
-          <th>Path</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for p in pipelines %}
-          <tr>
-            <td><a href="/pipeline-packages/{{ p.name }}"><strong>{{ p.name }}</strong></a>
-                <a href="/pipeline-packages/{{ p.name }}/builder" class="small" title="Open the pipeline builder">customize</a></td>
-            <td>{{ p.mappers_type or "&mdash;"|safe }}</td>
-            <td>{{ p.default_db or "&mdash;"|safe }}</td>
-            <td class="num">{{ p.formatter_count }}</td>
-            <td class="num">{{ p.mapper_count }}</td>
-            <td class="mono small">{{ p.path }}</td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    {{ cards.stats([
+      {"icon": "package", "value": pipelines | length, "label": "packages", "tone": "total"},
+      {"icon": "file", "value": n_formatters, "label": "formatters"},
+      {"icon": "wand", "value": n_mappers, "label": "mappers"},
+      {"icon": "eye-off", "value": n_unused, "label": "not used yet", "tone": "auto"},
+    ], label="Package summary") }}
+
+    <div class="pl-grid">
+      {% for p in pipelines %}
+        {% set users = used_by.get(p.name, []) %}
+        {% call cards.card(p.name, href="/pipeline-packages/" ~ p.name, icon="package",
+                           sub=p.mappers_type or "package", attrs='data-package-row="' ~ p.name ~ '"',
+                           pill=("used by " ~ users | length) if users else "unused",
+                           pill_cls="is-ok" if users else "") %}
+          <div class="pl-flow" aria-label="Package {{ p.name }}">
+            {{ cards.node("file", p.formatter_count ~ " formatter" ~ ("" if p.formatter_count == 1 else "s"), title="Formatters (source → CDM tables)") }}
+            {{ cards.link() }}
+            {{ cards.node("wand", p.mapper_count ~ " mapper" ~ ("" if p.mapper_count == 1 else "s"), title="Mappers (value translation)") }}
+            {{ cards.link() }}
+            {{ cards.node("database", p.default_db or "no default DB", title="Default database", open=not p.default_db) }}
+          </div>
+          <footer class="pl-card-foot">
+            <span class="pl-next" title="{{ users | join(', ') }}">
+              {% for u in users[:3] %}<a href="/pipelines/{{ u }}" class="pl-pill">{{ u }}</a> {% endfor %}
+              {% if users | length > 3 %}<span class="small muted">+{{ users | length - 3 }}</span>{% endif %}
+            </span>
+            <div class="row-actions pl-actions">
+              <a href="/pipeline-packages/{{ p.name }}/builder" class="icon-button" title="Customize in the builder"
+                 aria-label="Customize {{ p.name }}">{{ icons.icon("edit", size=15) }}</a>
+              <a href="/navigator?p={{ p.name | urlencode }}" class="icon-button" title="Open in the navigator"
+                 aria-label="Navigator for {{ p.name }}">{{ icons.icon("navigator", size=15) }}</a>
+              <a href="/pipelines/new" class="icon-button pl-run" title="New pipeline"
+                 aria-label="New pipeline">{{ icons.icon("plus", size=15) }}</a>
+            </div>
+          </footer>
+        {% endcall %}
+      {% endfor %}
     </div>
   {% else %}
-    <p class="empty">
-      No <code>ovid2_pipelines.*</code> packages found on
-      <code>sys.path</code>. Drop a pipeline package under
-      <code>pipelines/ovid2_pipelines/&lt;name&gt;/</code> or install one
-      via pip.
-    </p>
+    {{ cards.empty("No packages yet", art=("file", "package", "wand"),
+                   new_url="/pipeline-packages/new", new_label="New package",
+                   help_text="Packages live under pipelines/ovid2_pipelines/<name>/ or are installed with pip.") }}
   {% endif %}
 </section>
 {% endblock %}

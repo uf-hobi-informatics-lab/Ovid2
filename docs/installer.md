@@ -178,3 +178,13 @@ You can also point Ovid2 at a fully custom tree with these overrides:
   `OVID2_SECRETS_SCOPE_MODE=enforce`.
 - `OVID2_SECRETS_DIR` — scoped secrets directory. Set by Ovid2 for its
   own executor children; you normally never set it yourself.
+
+## 8. Developer instances
+
+`./install.sh` → **Developer instance** is a guided set-up of an isolated
+`ovid2 dev` instance. It asks for the code to run (your checkout's editable
+`.venv`), the material, the instance's own Docker image tag, the MCP server
+and a **command** (for example `ovid2-feat`, a wrapper in `~/.local/bin`
+that runs `ovid2` already pointed at that instance). It then sets the
+instance up and starts it. See [dev-instances.md](dev-instances.md) and the
+manual page *Dev instances on a shared server*.

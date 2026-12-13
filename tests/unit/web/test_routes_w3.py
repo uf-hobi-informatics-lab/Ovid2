@@ -261,4 +261,6 @@ def test_submit_page_renders(web_client: object, pipeline_env_w3: str) -> None:
     response = web_client.get("/submit")  # type: ignore[attr-defined]
     assert response.status_code == 200
     assert pipeline_env_w3 in response.text
-    assert "in_test" in response.text
+    assert "/static/location_picker.js" in response.text
+    saved = web_client.get("/api/v1/addresses").json()  # type: ignore[attr-defined]
+    assert "in_test" in {a["name"] for a in saved}

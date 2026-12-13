@@ -1,18 +1,11 @@
 {#
   Dashboard body — HTMX-polled every ``poll_ms`` (default 3 s).
 
-  Layout is a responsive card grid:
+  Same card language as every index page (U4, ``_cards.html``):
 
-    - Row 1: four compact KPI cards (health, queue, runs, jobs total).
-    - Row 2: two panels side-by-side on wide viewports, stacked on narrow:
-        * Environment checks (top 6, link to /health for the full report).
-        * Recent jobs table (top 10, link to /jobs).
-    - Row 3: full-width recent-runs table (top 10, link to /runs).
-
-  All cards use ``.card``; grids use ``.card-grid`` / ``.grid.two-col``
-  which flow from four → two → one column based on the viewport, so this
-  layout works from 375 px phones up to ultra-wide monitors without any
-  additional media queries.
+    - A stats strip (environment, queued, running, failed, totals).
+    - Two columns on wide viewports: recent jobs | environment checks.
+    - Recent runs (batch tracker) as compact cards.
 #}
 
 {% import "_help.html" as help %}
@@ -40,124 +33,65 @@
 </div>
 {% endif %}
 
-<div class="card-grid" style="margin-bottom: 1rem;">
-  <section class="card">
-    <h2 class="small muted" style="margin: 0; text-transform: uppercase; letter-spacing: 0.06em;">Environment</h2>
-    <div class="kpi">
-      <span class="kpi-value">{{ health.worst|upper }}</span>
-    </div>
-    <p class="small muted" style="margin: 0;">
-      <span class="badge severity-{{ health.worst }}">{{ health.worst }}</span>
-      &middot; {{ health.checks|length }} checks
-    </p>
-    <p class="more"><a href="/health">details &rarr;</a></p>
-  </section>
+{% import "_icons.html" as icons %}
+{% import "_cards.html" as cards with context %}
+{% set worst_tone = {"ok": "ok", "warning": "warn", "error": "err", "critical": "err"}.get(health.worst, "") %}
+{{ cards.stats([
+  {"icon": "health", "value": health.worst | upper, "label": "environment", "tone": worst_tone},
+  {"icon": "clock", "value": queued, "label": "queued", "tone": "warn" if queued else ""},
+  {"icon": "play", "value": running, "label": "running", "tone": "info" if running else ""},
+  {"icon": "zap", "value": failed, "label": "failed (recent)", "tone": "err" if failed else ""},
+  {"icon": "jobs", "value": jobs.total if jobs else 0, "label": "jobs all-time", "tone": "total"},
+  {"icon": "runs", "value": runs.total if runs else 0, "label": "batches tracked"},
+], label="Dashboard summary") }}
 
-  <section class="card">
-    <h2 class="small muted" style="margin: 0; text-transform: uppercase; letter-spacing: 0.06em;">Queued {{ help.tip("Jobs waiting for a worker slot. Running and failed counts cover the recent job window.") }}</h2>
-    <div class="kpi"><span class="kpi-value">{{ queued }}</span><span class="kpi-label">waiting</span></div>
-    <p class="small muted" style="margin: 0;">{{ running }} running &middot; {{ failed }} failed (recent)</p>
-    <p class="more"><a href="/runs">jobs &rarr;</a></p>
-  </section>
-
-  <section class="card">
-    <h2 class="small muted" style="margin: 0; text-transform: uppercase; letter-spacing: 0.06em;">Jobs total</h2>
-    <div class="kpi"><span class="kpi-value">{{ jobs.total if jobs else 0 }}</span><span class="kpi-label">all-time</span></div>
-    <p class="more"><a href="/submit">submit new &rarr;</a></p>
-  </section>
-
-  <section class="card">
-    <h2 class="small muted" style="margin: 0; text-transform: uppercase; letter-spacing: 0.06em;">Runs tracked</h2>
-    <div class="kpi"><span class="kpi-value">{{ runs.total if runs else 0 }}</span><span class="kpi-label">batches</span></div>
-    <p class="more"><a href="/runs">all runs &rarr;</a></p>
-  </section>
-</div>
-
-<div class="grid two-col">
-  <section class="card">
-    <h2>Environment checks {{ help.tip("Host-side doctor checks (Docker, Spark image, config, credentials). The worst severity is shown; open the full report for every check and its fix hint.") }}</h2>
-    <p><span class="badge severity-{{ health.worst }}">worst: {{ health.worst|upper }}</span></p>
-    <ul class="check-list compact">
-      {% for check in health.checks[:6] %}
-        <li class="severity-{{ check.severity }}">
-          <span class="check-name">{{ check.name }}</span>
-          <span class="check-message">{{ check.message }}</span>
-        </li>
-      {% endfor %}
-    </ul>
-    <p class="more"><a href="/health">full report &rarr;</a></p>
-  </section>
-
-  <section class="card">
-    <h2>Queue &amp; recent jobs {{ help.tip("The ten most recent jobs submitted through the web / API job queue, newest first. Click a batch to open its live run console.") }}</h2>
+<div class="dash-columns">
+  <section>
+    <h2 class="pl-section-title">{{ icons.icon("jobs", size=18) }} Recent jobs {{ help.tip("The ten most recent jobs submitted through the web / API job queue, newest first. Click one to open its live run console.") }}</h2>
     {% if jobs and jobs.jobs %}
-      <div class="table-wrap">
-        <table class="runs-table dash-table">
-          <thead>
-            <tr>
-              <th>Pipeline</th>
-              <th>Batch</th>
-              <th>Status</th>
-              <th class="dash-when">Submitted</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for j in jobs.jobs %}
-              <tr>
-                <td>{{ j.pipeline }}</td>
-                <td class="dash-batch">
-                  <a href="/runs/{{ j.instance_id or j.batch_id }}">
-                    <span class="mono small">{{ j.batch_id }}</span>
-                  </a>
-                </td>
-                <td><span class="badge status-{{ j.status }}">{{ j.status }}</span></td>
-                <td class="small dash-when">{{ j.submitted_at | localtime }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+      <div class="pl-grid">
+        {% for j in jobs.jobs %}
+          {% set tone = {"succeeded": "ok", "completed": "ok", "failed": "err", "cancelled": "off", "running": "", "queued": "warn"}.get(j.status, "") %}
+          {% call cards.card(j.pipeline, href="/runs/" ~ (j.instance_id or j.batch_id), icon="jobs",
+                             sub=j.submitted_at | localtime, pill=j.status, pill_cls="is-" ~ tone if tone else "", tone=tone) %}
+            <div class="pl-flow">{{ cards.node("folder", j.batch_id or "—", title="Batch (input location)") }}</div>
+          {% endcall %}
+        {% endfor %}
       </div>
-      <p class="more">
-        <a href="/runs">all jobs &rarr;</a>
-        &middot;
-        <a href="/submit">submit new run &rarr;</a>
-      </p>
     {% else %}
-      <p class="empty">No jobs submitted yet.</p>
-      <p class="more"><a href="/submit">submit a run &rarr;</a></p>
+      {{ cards.empty("No jobs yet", art=("folder", "play", "database"), new_url="/submit", new_label="Run a pipeline") }}
     {% endif %}
+  </section>
+
+  <section>
+    <h2 class="pl-section-title">{{ icons.icon("health", size=18) }} Environment checks {{ help.tip("Host-side doctor checks (Docker, Spark image, config, credentials). Open Health for every check and its fix hint.") }}</h2>
+    <div class="pl-grid">
+      {% for check in health.checks[:6] %}
+        {% set tone = {"ok": "ok", "warning": "warn", "error": "err", "critical": "err"}.get(check.severity, "") %}
+        {% call cards.card(check.name, icon="shield-check", pill=check.severity, pill_cls="is-" ~ tone if tone else "", tone=tone) %}
+          <p class="pl-card-note">{{ check.message }}</p>
+        {% endcall %}
+      {% endfor %}
+    </div>
+    <p class="more"><a href="/health">all checks &rarr;</a></p>
   </section>
 </div>
 
-<div class="grid one-col" style="margin-top: 1rem;">
-  <section class="card">
-    <h2>Recent runs (tracker) {{ help.tip("Batches registered with the batch tracker — every pipeline run records its received time and status here, including scheduler-triggered runs.") }}</h2>
-    {% if runs.runs %}
-      <div class="table-wrap">
-        <table class="runs-table dash-table">
-          <thead>
-            <tr>
-              <th>Batch</th>
-              <th>Pipeline</th>
-              <th>Status</th>
-              <th class="dash-when">Received</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for run in runs.runs %}
-              <tr>
-                <td class="dash-batch"><a href="/runs/{{ run.batch_id }}">{{ run.batch_id }}</a></td>
-                <td>{{ run.pipeline or "&mdash;"|safe }}</td>
-                <td><span class="badge status-{{ run.status|lower }}">{{ run.status }}</span></td>
-                <td class="dash-when">{{ run.received_time | localtime }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    <p class="more"><a href="/runs">all jobs &rarr;</a></p>
-    {% else %}
-      <p class="empty">No runs registered with the batch tracker yet.</p>
-    {% endif %}
-  </section>
-</div>
+<section>
+  <h2 class="pl-section-title">{{ icons.icon("runs", size=18) }} Recent runs {{ help.tip("Batches registered with the batch tracker — every pipeline run records its received time and status here, including scheduler-triggered runs.") }}</h2>
+  {% if runs.runs %}
+    <div class="pl-grid">
+      {% for run in runs.runs %}
+        {% set st = run.status | lower %}
+        {% set tone = {"succeeded": "ok", "completed": "ok", "success": "ok", "failed": "err", "error": "err"}.get(st, "") %}
+        {% call cards.card(run.pipeline or run.batch_id, href="/runs/" ~ run.batch_id, icon="runs",
+                           sub=run.received_time | localtime, pill=run.status, pill_cls="is-" ~ tone if tone else "", tone=tone) %}
+          <div class="pl-flow">{{ cards.node("folder", run.batch_id, title="Batch") }}</div>
+        {% endcall %}
+      {% endfor %}
+    </div>
+    <p class="more"><a href="/runs">all runs &rarr;</a></p>
+  {% else %}
+    <p class="empty">No runs yet.</p>
+  {% endif %}
+</section>
