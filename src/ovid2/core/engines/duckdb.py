@@ -2160,17 +2160,6 @@ class DuckDBEngine(BaseEngine):
         """``UNION ALL`` by name."""
         return left.unionByName(right, allowMissingColumns=allow_missing_columns)
 
-    def drop_duplicates_keep_incomplete_keys(self, df: Any, cols: list[str]) -> Any:
-        """One-pass null-key-passthrough dedup (``QUALIFY``).
-
-        Equivalent to ``DISTINCT ON (cols)`` over complete-key rows
-        ``UNION ALL`` incomplete-key rows, but the upstream plan runs
-        once: DuckDB does not share a sub-plan across the two UNION
-        branches, so the union form re-ran every formatter join / window
-        (measured 71 s vs 15 s on a 60 M-row join plan).
-        """
-        return df.dropDuplicatesKeepIncompleteKeys(cols)
-
     def cross_join(self, left: Any, right: Any) -> Any:
         """Cartesian product."""
         return left.crossJoin(right)

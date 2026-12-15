@@ -10,6 +10,28 @@ from.
 
 ## [Unreleased]
 
+### Changed — Deduplication never keeps an arbitrary row
+
+- Rows that share a complete composite key but differ elsewhere used to be
+  collapsed to one survivor chosen by the engine, so Spark, DuckDB and
+  Snowpark could keep different records. Exact duplicates still collapse;
+  conflicting rows now follow `DEDUP_ON_CONFLICT` (`hold_out`, the default,
+  removes them; `keep_least` keeps one by a documented tie-break) and are
+  written beside the table as `<table>_key_conflicts`.
+- New health check `health.pk_conflicts` counts conflicting rows and keys.
+- `cdm.yaml` `dedup_ignore_columns` declares a table's surrogate id, so rows
+  that differ only there are duplicates (PCORnet: `DIAGNOSISID`,
+  `PROCEDURESID`, `VITALID`).
+- The `deduplicator/composite_key` conformance fixture now carries an exact
+  duplicate, a key conflict and empty / null key parts, and checks the
+  conflict rows on every engine.
+
+### Fixed — Heavy gates: I/O matrix waited for the port, not the emulator
+
+- The S3, Azurite and fake-GCS fixtures now wait until the emulator answers
+  HTTP; Docker opens the port before the server inside is listening, which
+  made every S3 leg fail on GitHub runners with `ConnectionClosedError`.
+
 ### Fixed — CI green on every gate
 
 - All CI jobs go through `scripts/ci_checks.sh` (`lint`, `typecheck`,

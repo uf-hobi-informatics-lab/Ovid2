@@ -1,0 +1,48 @@
+id: health.pk_conflicts
+name: PK_CONFLICTS
+part: integrity
+edc_table: ""
+description: Rows held out by the deduplicator because their composite key disagreed
+operator: pk_conflicts
+source_tables:
+  - DEMOGRAPHIC
+  - ENCOUNTER
+  - DIAGNOSIS
+  - PROCEDURES
+  - VITAL
+  - LAB_RESULT_CM
+  - PRESCRIBING
+  - CONDITION
+  - PRO_CM
+  - OBS_CLIN
+  - OBS_GEN
+  - MED_ADMIN
+  - IMMUNIZATION
+  - PROVIDER
+params:
+  side_suffix: _KEY_CONFLICTS
+metrics:
+  - CONFLICT_ROW_COUNT
+  - CONFLICT_KEY_COUNT
+exception_metrics:
+  - CONFLICT_ROW_COUNT
+  - CONFLICT_KEY_COUNT
+thresholds:
+  conflict_row_count_gt: 0
+enabled: true
+severity: warning
+remediation:
+  hint: >-
+    Rows share a complete composite key but differ outside it. Read
+    <TABLE>_KEY_CONFLICTS beside the table, fix the source or the mapping,
+    or set DEDUP_ON_CONFLICT = "keep_least" in pipeline_settings.py to keep
+    one row per key by the documented tie-break.
+doc_summary: >-
+  Native key-conflict panel. The deduplicator removes exact duplicates; rows
+  that share a complete composite key but differ in another column are
+  conflicts. They are held out of the table (or, with keep_least, one is
+  kept) and written to <TABLE>_KEY_CONFLICTS. This check counts those rows
+  and their distinct keys. A table with no side table reports nothing.
+doc_interpretation: >-
+  CONFLICT_ROW_COUNT > 0 (EXCEPTION) means some keys arrived with
+  disagreeing records; CONFLICT_KEY_COUNT says how many keys.

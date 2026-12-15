@@ -50,6 +50,7 @@ checks:
   - "4.03"   # Table VC   — code-type distribution vs prior
   # --- Ovid2-native panels backing the same metrics ----------------------- #
   - health.pk_uniqueness
+  - health.pk_conflicts
   - health.valueset_conformance
   - health.null_rate
   - health.future_date

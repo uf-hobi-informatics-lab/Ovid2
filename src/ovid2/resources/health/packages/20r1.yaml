@@ -11,6 +11,7 @@ checks:
   - "2.02"
   # Ovid2-native health panels
   - health.pk_uniqueness
+  - health.pk_conflicts
   - health.valueset_conformance
   - health.null_rate
   - health.future_date

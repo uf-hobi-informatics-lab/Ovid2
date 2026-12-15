@@ -22,3 +22,10 @@ VOCABULARY_VERSION = ""
 
 # No source-side merge; each run converts one PCORnet batch.
 DEFAULT_UPLOAD_TYPE = "no_merge"
+
+########### Deduplication ################
+
+# Rows that share a complete composite key but differ outside it:
+# "hold_out" drops them all from the table and writes them to
+# <table>_key_conflicts; "keep_least" keeps the least row per key.
+DEDUP_ON_CONFLICT = "hold_out"

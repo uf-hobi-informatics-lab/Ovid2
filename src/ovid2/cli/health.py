@@ -348,6 +348,7 @@ def _run_container_mode(args: argparse.Namespace) -> int:
         HealthCheckRunner,
         all_candidate_tables,
         select_health_specs,
+        side_candidate_tables,
     )
 
     pipeline = args.pipeline
@@ -508,6 +509,9 @@ def _run_container_mode(args: argparse.Namespace) -> int:
     try:
         candidates = all_candidate_tables(specs, cdm_name)
         available = runner.register_input_tables(input_address, candidates)
+        available |= runner.register_side_tables(
+            input_address, side_candidate_tables(specs, cdm_name)
+        )
 
         prior_tables: dict[str, object] = {}
         prev_name = getattr(args, "prev_input_address", None)

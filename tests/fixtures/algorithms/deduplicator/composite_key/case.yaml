@@ -1,8 +1,13 @@
 # Conformance fixture — data only (tests/integration/_conformance.py).
+#
+# The rows a key-only dedup cannot get right on every engine: an exact
+# duplicate, a key conflict (same complete key, different payload), a clean
+# key, an empty and a null key part (both kept, duplicates included).
 params:
   key_fields:
   - K1
   - K2
+  on_conflict: hold_out
 tables:
   input:
     columns:
@@ -10,60 +15,62 @@ tables:
     - K2
     - V
     rows:
-    - - a
-      - '1'
-      - x
-    - - a
-      - '1'
-      - x
-    - - a
-      - '1'
-      - x
-    - - a
-      - '2'
-      - y
-    - - null
-      - '1'
-      - n1
-    - - null
-      - '1'
-      - n1
-    - - ''
-      - '1'
-      - e1
-    - - ''
-      - '1'
-      - e1
-    - - b
-      - null
-      - n2
-note: 'seeded randomness in dedup: the salted two-stage dedup (rand(seed=42) on Spark, unseeded random()
-  on DuckDB, single-stage on Snowpark) must keep exactly one row per complete key; null-key passthrough
-  keeps every row whose key has a null OR empty component (null vs empty string are both incomplete)'
+    - [a, '1', x]      # exact duplicate ...
+    - [a, '1', x]      # ... of this row: one copy kept
+    - [a, '2', y]      # key conflict ...
+    - [a, '2', z]      # ... with this row: both held out
+    - [b, '1', w]      # clean key
+    - ['', '1', e1]    # empty key part: incomplete, kept
+    - [null, '1', n1]  # null key part: incomplete, kept ...
+    - [null, '1', n1]  # ... every copy (incomplete keys never match)
+note: >-
+  Key conflicts are never resolved arbitrarily. hold_out drops every row of a
+  conflicting key from the table and returns them as the conflict frame;
+  keep_least keeps the row whose non-key columns (as strings, nulls first)
+  are smallest. Exact duplicates collapse to one row; incomplete keys (null
+  or empty-string part — the two are distinct values but both incomplete)
+  pass through untouched. With ignore_fields (a surrogate id), rows that
+  differ only there are duplicates: the least is kept, nothing is held out.
+  Same rows on Spark (salted distinct), DuckDB and Snowpark.
 expected:
-  columns:
-  - K1
-  - K2
-  - V
+  columns: [K1, K2, V]
   rows:
-  - - a
-    - '1'
-    - x
-  - - a
-    - '2'
-    - y
-  - - null
-    - '1'
-    - n1
-  - - null
-    - '1'
-    - n1
-  - - ''
-    - '1'
-    - e1
-  - - ''
-    - '1'
-    - e1
-  - - b
-    - null
-    - n2
+  - [a, '1', x]
+  - [b, '1', w]
+  - ['', '1', e1]
+  - [null, '1', n1]
+  - [null, '1', n1]
+expected_conflicts:
+  rows:
+  - [a, '2', y]
+  - [a, '2', z]
+variants:
+- params:
+    on_conflict: keep_least
+  expected:
+    columns: [K1, K2, V]
+    rows:
+    - [a, '1', x]
+    - [a, '2', y]
+    - [b, '1', w]
+    - ['', '1', e1]
+    - [null, '1', n1]
+    - [null, '1', n1]
+  expected_conflicts:
+    rows:
+    - [a, '2', y]
+    - [a, '2', z]
+- params:
+    on_conflict: hold_out
+    ignore_fields: [V]
+  expected:
+    columns: [K1, K2, V]
+    rows:
+    - [a, '1', x]
+    - [a, '2', y]
+    - [b, '1', w]
+    - ['', '1', e1]
+    - [null, '1', n1]
+    - [null, '1', n1]
+  expected_conflicts:
+    rows: []

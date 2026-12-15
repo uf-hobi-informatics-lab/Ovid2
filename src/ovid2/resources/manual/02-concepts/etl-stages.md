@@ -47,14 +47,34 @@ the CDM before anything runs. → [Formatter specs](../06-authoring/formatters.m
 
 ## 2 · Deduplicate
 
-Removes rows that share the table's **composite key**, as declared in the
-CDM YAML (for example `PATID` for `DEMOGRAPHIC`). Two safeguards keep
-skewed data fast without changing the result:
+Uses the table's **composite key**, as declared in the CDM YAML (for
+example `PATID` for `DEMOGRAPHIC`). Rows that share a complete key fall in
+two groups:
+
+- **Exact duplicates** (every column equal) collapse to one row. A table's
+  own surrogate id, listed under `dedup_ignore_columns` in the CDM's
+  `cdm.yaml` (PCORnet: `DIAGNOSISID`, `PROCEDURESID`, `VITALID`), does not
+  count: rows that differ only there are duplicates, and the least id is
+  kept.
+- **Key conflicts** (same key, some other column differs) are never
+  resolved arbitrarily. `DEDUP_ON_CONFLICT` in `pipeline_settings.py`
+  decides, and it is the same on every engine:
+  - `hold_out` (default) — every row of a conflicting key leaves the table
+    and is written beside it as `<table>_key_conflicts`;
+  - `keep_least` — one row per key is kept: the row whose other columns,
+    read as text from left to right (nulls first), are smallest. The
+    conflicting rows are still written to `<table>_key_conflicts`.
+
+The health check `pk_conflicts` counts the rows and keys in
+`<table>_key_conflicts`. An empty side table means no conflicts.
 
 - **Null-key passthrough.** Rows with a null or empty key part are kept as
-  they are; they can't be duplicates.
-- **Salted two-stage dedup.** A hot key is spread across
-  `OVID2_DEDUP_SALT_BUCKETS` (default 32) partitions on Spark.
+  they are; they can't be matched to anything.
+- **Salted distinct.** On Spark, exact duplicates are spread across
+  `OVID2_DEDUP_SALT_BUCKETS` (default 32) partitions, so a hot key stays
+  fast. The salt never changes which rows are kept.
+
+Legacy ports (`ETL_PROFILE = "legacy_ovid"`) keep the legacy dedup.
 
 ## 3 · Transform
 

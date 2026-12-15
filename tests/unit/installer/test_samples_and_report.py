@@ -37,6 +37,14 @@ def test_output_rows_are_counted_and_cleared(tmp_path: Path) -> None:
     assert list(layout.output.iterdir()) == []
 
 
+def test_output_rows_ignore_dedup_side_tables(tmp_path: Path) -> None:
+    """``patient_key_conflicts`` beside ``patient`` is not counted as the table."""
+    layout = samples.install_samples(tmp_path / "bundle")
+    (layout.output / "patient.csv").write_text("A\n1\n2\n", encoding="utf-8")
+    (layout.output / "patient_key_conflicts.csv").write_text("A\n9\n9\n9\n", encoding="utf-8")
+    assert samples.count_output_rows(layout)["patient"] == 2
+
+
 def test_sample_resources_point_at_the_bundle(tmp_path: Path) -> None:
     layout = samples.SampleLayout(tmp_path)
     resources = samples.sample_resources(layout)

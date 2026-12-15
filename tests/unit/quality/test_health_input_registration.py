@@ -350,3 +350,41 @@ def test_base_frame_counts_are_memoised_derived_are_not() -> None:
     runner._count(derived)
     runner._count(derived)
     assert derived.calls == 2
+
+
+class _PartialAddress:
+    """Reads only the tables named in ``present``; raises for the rest."""
+
+    def __init__(self, present: set[str]) -> None:
+        self._present = present
+
+    def read(self, session: Any, pipeline: str, batch_id: str, file_name: str, **kw: Any) -> Any:
+        if file_name not in self._present:
+            raise FileNotFoundError(file_name)
+        return _FakeDataFrame(file_name)
+
+
+@pytest.mark.unit
+def test_side_tables_read_quietly() -> None:
+    """Absent ``<TABLE>_KEY_CONFLICTS`` side tables are skipped without a warning."""
+    bus = _CapturingBus()
+    runner = _runner(bus)
+    address = _PartialAddress({"demographic_key_conflicts"})
+    got = runner.register_side_tables(
+        address, ["DEMOGRAPHIC_KEY_CONFLICTS", "ENCOUNTER_KEY_CONFLICTS"]
+    )
+    assert got == frozenset({"DEMOGRAPHIC_KEY_CONFLICTS"})
+    assert "DEMOGRAPHIC_KEY_CONFLICTS" in runner.frames
+    assert not [e for e in bus.events if e.kind == "warning"]
+
+
+@pytest.mark.unit
+def test_side_candidate_tables_only_for_pk_conflicts() -> None:
+    from ovid2.transformations.quality.registry import get_spec
+    from ovid2.transformations.quality.runner import side_candidate_tables
+
+    specs = [get_spec("health.pk_conflicts"), get_spec("health.pk_uniqueness")]
+    assert all(specs)
+    sides = side_candidate_tables([s for s in specs if s], "pcornet_7_0")
+    assert "DEMOGRAPHIC_KEY_CONFLICTS" in sides
+    assert all(s.endswith("_KEY_CONFLICTS") for s in sides)

@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from ovid2.cdm.registry import resolve_cdm_for_pipeline
+from ovid2.config.settings import KEY_CONFLICTS_SUFFIX
 from ovid2.core.events import (
     Event,
     EventBus,
@@ -351,6 +352,17 @@ def _run_pipeline(
     step("write")
     try:
         stager.persist(df, output_endpoint, pipeline, batch_id, table_name)
+        # Key conflicts the deduplicator held out (or broke with keep_least)
+        # are written beside the table so the health check can count them.
+        conflicts = context.get("dedup_conflicts")
+        if conflicts is not None:
+            stager.persist(
+                conflicts,
+                output_endpoint,
+                pipeline,
+                batch_id,
+                f"{table_name}{KEY_CONFLICTS_SUFFIX}",
+            )
     finally:
         # Per-table checkpoints (``engine.checkpoint``) are never reused by
         # the next table; free them now. Reference tables stay warm — later

@@ -59,6 +59,7 @@ not listed here are internal; don't rely on them.
 | `OVID2_HOST_MEMORY_GB` / `OVID2_HOST_CPUS` | detected | override host sizing |
 | `OVID2_DEDUP_SALT_BUCKETS` | `32` | salted-dedup partitions |
 | `OVID2_DEDUP_NULL_KEY_PASSTHROUGH` | `true` | keep null-key rows out of dedup |
+| `OVID2_DEDUP_ON_CONFLICT` | `hold_out` | key-conflict policy when a pipeline sets no `DEDUP_ON_CONFLICT` (`hold_out` / `keep_least`) |
 | `OVID2_DISC_WRITE_PARTITIONS` | engine default | output partitions for disc writes |
 | `OVID2_SNOWFLAKE_WRITE_PARTITIONS` | unset (keep the DataFrame's own partitioning) | Spark partitions fed to the Snowflake connector on write; non-positive or non-integer values are ignored |
 | `OVID2_VOCAB_PARQUET_CACHE` | on | `0` disables the one-time Parquet cache of large vocabulary files (OMOP `CONCEPT`, `CONCEPT_RELATIONSHIP`) shared by Spark and DuckDB |

@@ -17,6 +17,9 @@ data only::
     float_tol: 1e-9
     note: why the fixture looks like this (traps covered)
     expected: {columns: [...], rows: [[...], ...]}
+    expected_conflicts: {rows: [...]}   # deduplicator: the held-out key conflicts
+    variants:                # optional re-runs with other params, same tables
+      - {params: {...}, expected: {...}, expected_conflicts: {...}}
 
 :func:`run_case` builds the frames on the engine through the portable
 surface (``engine.create_typed_dataframe``), runs the algorithm through
@@ -28,7 +31,7 @@ fixture's ``expected`` rows.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +60,26 @@ class Case:
     lists: dict[str, str] = field(default_factory=dict)
     run_date: str = "2026-01-01"
     pipeline: str = "conformance"
+    expected_conflicts: dict[str, Any] | None = None
+    variants: list[dict[str, Any]] = field(default_factory=list)
+    label: str = "main"
+
+
+def variant_cases(case: Case) -> list[Case]:
+    """Return ``case`` itself plus one :class:`Case` per ``variants`` entry."""
+    out = [case]
+    for i, variant in enumerate(case.variants):
+        out.append(
+            replace(
+                case,
+                label=f"variant {i}",
+                params={**case.params, **dict(variant.get("params") or {})},
+                expected=dict(variant.get("expected") or {}),
+                expected_conflicts=variant.get("expected_conflicts"),
+                variants=[],
+            )
+        )
+    return out
 
 
 def load_case(kind: str, name: str) -> Case | None:
@@ -92,6 +115,8 @@ def load_case(kind: str, name: str) -> Case | None:
         lists={str(k): str(v) for k, v in (raw.get("lists") or {}).items()},
         run_date=str(run_date) if run_date else "2026-01-01",
         pipeline=str(raw.get("pipeline") or "conformance"),
+        expected_conflicts=raw.get("expected_conflicts"),
+        variants=list(raw.get("variants") or []),
     )
 
 
@@ -240,6 +265,8 @@ def run_case(engine: Any, case: Case, tmp_path: Path) -> tuple[list[str], list[A
                 "cdm": _cdm(),
             }
             out = algorithm.apply(frame, Invocation(context, case.params))
+            if case.expected_conflicts is not None:
+                _check_conflicts(context.get("dedup_conflicts"), case)
         elif case.kind == "formatter":
             out = _run_formatter(engine, case, tmp_path)
         elif case.kind == "health_check":
@@ -247,6 +274,16 @@ def run_case(engine: Any, case: Case, tmp_path: Path) -> tuple[list[str], list[A
         else:  # pragma: no cover
             raise AssertionError(case.kind)
         return _collect(out, case)
+
+
+def _check_conflicts(conflicts: Any, case: Case) -> None:
+    """Assert the deduplicator's conflict frame holds ``expected_conflicts``."""
+    assert conflicts is not None, f"{case.name}: no conflict frame was produced"
+    want = normalise([tuple(r) for r in (case.expected_conflicts or {}).get("rows") or []])
+    got = normalise(list(conflicts.collect()))  # noqa: OVID2001 conformance oracle
+    assert rows_equal(got, want, case.float_tol), (
+        f"{case.kind}:{case.name} ({case.label}) conflicts differ\n got: {got}\nwant: {want}"
+    )
 
 
 def _collect(out: Any, case: Case) -> tuple[list[str], list[Any]]:

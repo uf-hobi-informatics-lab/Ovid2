@@ -32,6 +32,8 @@ import shutil
 import socket
 import subprocess
 import time
+import urllib.error
+import urllib.request
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -86,8 +88,33 @@ def _wait_port(port: int, timeout: float = 90.0) -> None:
     raise TimeoutError(f"port {port} never opened")
 
 
+def _wait_http(port: int, timeout: float = 120.0) -> None:
+    """Wait until an HTTP emulator answers a request (any status code).
+
+    Docker's port proxy accepts TCP connections the moment the container
+    starts, long before a JVM / Node emulator is listening inside it, so an
+    open port is not readiness: the first S3 call used to hit a closed
+    connection on slower CI runners.
+    """
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2):
+                return
+        except urllib.error.HTTPError:
+            return  # the server answered, just not with 2xx
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError):
+            time.sleep(0.5)
+    raise TimeoutError(f"http://127.0.0.1:{port}/ never answered")
+
+
 def _container(
-    image: str, port: int, inner: int, *extra: str, env: dict[str, str] | None = None
+    image: str,
+    port: int,
+    inner: int,
+    *extra: str,
+    env: dict[str, str] | None = None,
+    http: bool = False,
 ) -> Iterator[int]:
     if not _docker_ok() or not _image_present(image):
         pytest.skip(f"docker / image {image} unavailable")
@@ -99,6 +126,8 @@ def _container(
     subprocess.run(cmd, check=True, capture_output=True)
     try:
         _wait_port(port)
+        if http:
+            _wait_http(port)
         yield port
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
@@ -107,7 +136,9 @@ def _container(
 @pytest.fixture(scope="session")
 def s3_port() -> Iterator[int]:
     port = _free_port()
-    yield from _container(EMULATOR_IMAGES["s3"], port, 9090, env={"initialBuckets": "ovid2"})
+    yield from _container(
+        EMULATOR_IMAGES["s3"], port, 9090, env={"initialBuckets": "ovid2"}, http=True
+    )
 
 
 @pytest.fixture(scope="session")
@@ -121,6 +152,7 @@ def azurite_port() -> Iterator[int]:
         "--blobHost",
         "0.0.0.0",
         "--skipApiVersionCheck",
+        http=True,
     )
 
 
@@ -137,6 +169,7 @@ def gcs_port() -> Iterator[int]:
         str(port),
         "-public-host",
         f"127.0.0.1:{port}",
+        http=True,
     )
 
 

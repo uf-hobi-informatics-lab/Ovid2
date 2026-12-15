@@ -2,7 +2,9 @@
 
 Delegates to the ``deduplicator`` algorithm (``composite_key`` —
 :class:`ovid2.transformations.deduplicators.base.Deduplicator`),
-which applies null-key passthrough and salted two-stage dedup for skew relief.
+which removes exact duplicates, passes incomplete keys through and applies
+the pipeline's key-conflict policy (``DEDUP_ON_CONFLICT``: ``hold_out`` /
+``keep_least``).
 """
 
 from __future__ import annotations
@@ -53,5 +55,13 @@ class DeduplicateTransformer(BaseTransformer):
 
         if table_name is None:
             return df.dropDuplicates()
+        from ovid2.legacy.profile import pipeline_setting
+
+        # The pipeline's key-conflict policy (``DEDUP_ON_CONFLICT``); the
+        # algorithm leaves the conflict frame in ``context["dedup_conflicts"]``
+        # and the pipeline writes it beside the table.
+        policy = pipeline_setting(pipeline, "DEDUP_ON_CONFLICT")
+        if policy:
+            context["dedup_on_conflict"] = str(policy)
         dedup = algorithms.get(AlgorithmKind.DEDUPLICATOR, DEDUPLICATOR_NAME)
         return cast("DataFrame", dedup.apply(df, context))

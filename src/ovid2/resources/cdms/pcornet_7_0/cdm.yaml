@@ -66,6 +66,13 @@ composite_key_overrides:
   private_address_history:   [ADDRESSID]
   private_address_geocode:   [GEOCODEID]
   pcornet_trial:             [PATID, TRIALID]
+# Each table's own surrogate id, where the dedup key above is a natural key
+# without it. Two rows that differ only in this id are duplicates (the least
+# id is kept), not key conflicts held out by the deduplicator.
+dedup_ignore_columns:
+  diagnosis:                 [DIAGNOSISID]
+  procedures:                [PROCEDURESID]
+  vital:                     [VITALID]
 id_columns:
   patient:
     column: PATID

@@ -229,19 +229,6 @@ class BaseEngine(ABC):
             return df.dropDuplicates()
         return df.dropDuplicates(cols)
 
-    def drop_duplicates_keep_incomplete_keys(self, df: Any, cols: list[str]) -> Any | None:
-        """Single-pass dedup on ``cols`` that keeps every incomplete-key row.
-
-        A row whose key has a NULL / empty component is never a duplicate
-        (null-key passthrough). The portable fallback filters, dedups the
-        complete-key half and unions the halves — which makes engines
-        that do not share sub-plans across a UNION (DuckDB) compute the
-        upstream plan twice. Engines that can do it in one pass override
-        this; ``None`` means "use the filter + union fallback".
-        """
-        del df, cols
-        return None
-
     def with_column(self, df: Any, name: str, col: Any) -> Any:
         """Add / replace a column.
 

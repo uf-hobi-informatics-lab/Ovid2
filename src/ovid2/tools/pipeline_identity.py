@@ -47,7 +47,7 @@ class IdentityField:
         key: Constant name in ``pipeline_settings.py``.
         label: Human label.
         category: Grouping for the UI (``cdm`` / ``harvest`` /
-            ``warehouse`` / ``datavant`` / ``omop_source``).
+            ``warehouse`` / ``datavant`` / ``omop_source`` / ``etl``).
         must_match: Where else this value must agree.
         derive: How a clone's default is derived — ``keep`` (template
             value), ``db`` (``CHAR_<NAME>``), ``datamart_id``
@@ -137,6 +137,14 @@ IDENTITY_FIELDS: tuple[IdentityField, ...] = (
         derive="upper",
     ),
     IdentityField("CDM_HOLDER", "CDM holder", "omop_source", "OMOP cdm_source.cdm_holder."),
+    IdentityField(
+        "DEDUP_ON_CONFLICT",
+        "Key conflicts",
+        "etl",
+        "Rows that share a complete composite key but differ elsewhere: hold_out writes "
+        "them all to <table>_key_conflicts; keep_least keeps the least row.",
+        choices=("hold_out", "keep_least"),
+    ),
 )
 
 _BY_KEY = {f.key: f for f in IDENTITY_FIELDS}

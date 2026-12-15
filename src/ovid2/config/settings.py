@@ -583,3 +583,12 @@ DEDUP_SALT_BUCKETS: int = int(os.environ.get("OVID2_DEDUP_SALT_BUCKETS", "32"))
 DEDUP_NULL_KEY_PASSTHROUGH: bool = (
     os.environ.get("OVID2_DEDUP_NULL_KEY_PASSTHROUGH", "true").lower() != "false"
 )
+#: What the deduplicator does with rows that share a complete composite key
+#: but differ outside it: ``hold_out`` (drop them all from the table, write
+#: them to ``<table>_key_conflicts`` and count them in the health report) or
+#: ``keep_least`` (keep the least row by the documented tie-break). A pipeline
+#: overrides it with ``DEDUP_ON_CONFLICT`` in ``pipeline_settings.py``.
+DEDUP_ON_CONFLICT_CHOICES: tuple[str, ...] = ("hold_out", "keep_least")
+DEDUP_ON_CONFLICT: str = os.environ.get("OVID2_DEDUP_ON_CONFLICT", "hold_out").strip() or "hold_out"
+#: Suffix of the side table that holds a table's key conflicts.
+KEY_CONFLICTS_SUFFIX: str = "_key_conflicts"

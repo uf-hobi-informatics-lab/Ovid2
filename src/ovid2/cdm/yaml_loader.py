@@ -451,6 +451,29 @@ def load_cdm(cdm_name: str) -> CdmHandle:
             )
         composite_keys[str(table)] = tuple(str(k) for k in keys)
 
+    # Columns dedup ignores when comparing two rows of a table: its own
+    # surrogate id when the dedup key is a natural key without it.
+    ignore_raw = root.get("dedup_ignore_columns") or {}
+    if not isinstance(ignore_raw, dict):
+        raise CdmYamlError(f"{root_path}: 'dedup_ignore_columns' must be a mapping.")
+    dedup_ignore: dict[str, tuple[str, ...]] = {}
+    for table, cols in ignore_raw.items():
+        if not isinstance(cols, list) or not cols:
+            raise CdmYamlError(
+                f"{root_path}: dedup_ignore_columns[{table!r}] must be a non-empty list."
+            )
+        key = composite_keys.get(str(table))
+        if key is None:
+            raise CdmYamlError(
+                f"{root_path}: dedup_ignore_columns[{table!r}] names a table with no key."
+            )
+        overlap = sorted(set(map(str, cols)) & set(key))
+        if overlap:
+            raise CdmYamlError(
+                f"{root_path}: dedup_ignore_columns[{table!r}] includes key column(s) {overlap}."
+            )
+        dedup_ignore[str(table)] = tuple(str(c) for c in cols)
+
     valuesets = _parse_valuesets(cdm_name, directory)
 
     # Populate the schema.cdm cache so `output_columns_from` and DDL
@@ -462,6 +485,7 @@ def load_cdm(cdm_name: str) -> CdmHandle:
         name=cdm_name,
         version=version,
         composite_keys=composite_keys,
+        dedup_ignore_columns=dedup_ignore,
         reference_tables=reference_tables,
         id_columns=id_columns,
         flavour_of_null=flavour_of_null,

@@ -71,6 +71,15 @@
                 "minItems": 1
             },
             "description": "Per-table composite-key overrides that win over the value declared in `tables/<table>.yaml`. Encodes Ovid-specific dedup semantics that differ from the CDM's declared primary key."
+        },
+        "dedup_ignore_columns": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 1
+            },
+            "description": "Per-table columns the deduplicator ignores when comparing two rows with the same key: the table's own surrogate id when its dedup key is a natural key without it. Rows that differ only there are duplicates (the least is kept), not key conflicts."
         }
     },
     "$defs": {

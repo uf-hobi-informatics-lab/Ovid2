@@ -1,0 +1,26 @@
+# Conformance fixture — data only (tests/integration/_conformance.py).
+dataset: pcornet_small
+tables:
+  # Side tables the deduplicator writes beside each table (hold_out).
+  demographic_key_conflicts:
+    columns: [PATID, SEX]
+    rows:
+    - [P9, F]
+    - [P9, M]
+    - [P8, F]
+    - [P8, U]
+    - [P8, M]
+  encounter_key_conflicts:
+    columns: [ENCOUNTERID, PATID]
+    rows: []
+note: >-
+  Counts the rows the deduplicator held out and their distinct keys. A table
+  with an empty side table reports 0 (no exception); a table with no side
+  table at all (DIAGNOSIS, VITAL, ... here) reports nothing.
+expected:
+  columns: [source_table, metric, value_num, value_str, exception_flag]
+  rows:
+  - [DEMOGRAPHIC, CONFLICT_ROW_COUNT, 5.0, null, true]
+  - [DEMOGRAPHIC, CONFLICT_KEY_COUNT, 2.0, null, true]
+  - [ENCOUNTER, CONFLICT_ROW_COUNT, 0.0, null, false]
+  - [ENCOUNTER, CONFLICT_KEY_COUNT, 0.0, null, false]

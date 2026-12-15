@@ -22,7 +22,7 @@ __all__ = ["ALGORITHM_FEATURES", "PARAM_FEATURES", "features_for"]
 #: ``{kind: {name: frozenset(feature values)}}``; absent names need none.
 ALGORITHM_FEATURES: dict[str, dict[str, frozenset[str]]] = {
     "formatter": {},
-    "deduplicator": {},
+    "deduplicator": {"composite_key": frozenset({"checkpoint", "window"})},
     "mapper": {
         "regex_replace": frozenset({"regex"}),
         "translate_by_concept": frozenset({"broadcast_join"}),

@@ -210,6 +210,32 @@ class HealthCheckRunner:
             )
         return frozenset(available)
 
+    def register_side_tables(
+        self, input_address: BaseAddress | Driver, side_tables: list[str]
+    ) -> frozenset[str]:
+        """Quietly read optional side tables (``<TABLE>_KEY_CONFLICTS``).
+
+        Unlike :meth:`register_input_tables`, an absent side table is normal
+        (an older output, a legacy port, a table with no key), so it is
+        skipped with a debug log and never a warning event.
+
+        Returns:
+            The uppercased side tables that read successfully.
+        """
+        available: set[str] = set()
+        for table in side_tables:
+            try:
+                df = self._read_source(input_address, table.lower())
+                _ = df.columns  # schema only — no data read
+            except Exception as exc:
+                logger.debug("health: side table '%s' not present: %s", table, exc)
+                continue
+            self.frames[table.upper()] = df
+            if self._session_is_spark:
+                _register_view(table.upper(), df)
+            available.add(table.upper())
+        return frozenset(available)
+
     def register_prior_tables(
         self, prior_address: BaseAddress | Driver, tables: list[str]
     ) -> dict[str, Any]:
@@ -446,6 +472,24 @@ def all_candidate_tables(specs: list[CheckSpec], cdm_name: str | None = None) ->
     return list(seen)
 
 
+def side_candidate_tables(specs: list[CheckSpec], cdm_name: str | None = None) -> list[str]:
+    """Return the optional side tables the ``pk_conflicts`` checks read.
+
+    One ``<TABLE><side_suffix>`` per source table of every applicable spec
+    whose operator is ``pk_conflicts``.
+    """
+    seen: dict[str, None] = {}
+    for spec in specs:
+        if spec.operator != "pk_conflicts":
+            continue
+        if cdm_name is not None and not spec.applies_to(cdm_name):
+            continue
+        suffix = str(spec.params.get("side_suffix") or "_KEY_CONFLICTS").upper()
+        for table in spec.source_tables:
+            seen.setdefault(f"{table.upper()}{suffix}", None)
+    return list(seen)
+
+
 def _register_view(name: str, df: Any) -> None:
     """Best-effort register ``df`` as a temp view under ``name``.
 
@@ -498,4 +542,5 @@ __all__ = [
     "HealthCheckRunner",
     "all_candidate_tables",
     "select_health_specs",
+    "side_candidate_tables",
 ]

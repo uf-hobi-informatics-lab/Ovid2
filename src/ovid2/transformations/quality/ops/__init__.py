@@ -387,6 +387,61 @@ def _pk_uniqueness(ctx: OpContext, spec: CheckSpec) -> list[MetricRow]:
     return rows
 
 
+@operator("pk_conflicts")
+def _pk_conflicts(ctx: OpContext, spec: CheckSpec) -> list[MetricRow]:
+    """DC 1.04 companion: rows the deduplicator held out as key conflicts.
+
+    The deduplicator writes every row whose complete composite key is shared
+    by a row that differs outside the key to ``<TABLE>_KEY_CONFLICTS`` beside
+    the table (see :mod:`ovid2.transformations.deduplicators.base`). This
+    check counts those rows and their distinct keys. A table whose side
+    table was never written (older output, legacy port) reports nothing.
+    """
+    suffix = str(spec.params.get("side_suffix") or "_KEY_CONFLICTS").upper()
+    rows: list[MetricRow] = []
+    for table in spec.source_tables:
+        side = f"{table.upper()}{suffix}"
+        if not ctx.has(side):
+            continue
+        try:
+            key = ctx.cdm.dedup_key_for(table.lower())
+        except ValueError:
+            continue
+        df = ctx.table(side)
+        cols = {str(c).upper(): str(c) for c in getattr(df, "columns", [])}
+        key_cols = [cols[k.upper()] for k in key if k.upper() in cols]
+        conflict_rows = float(ctx.rows(df))
+        conflict_keys = (
+            float(ctx.rows(df.select(*key_cols).dropDuplicates()))
+            if key_cols and len(key_cols) == len(key)
+            else None
+        )
+        details = {"key": list(key), "side_table": side}
+        rows.append(
+            _mk(
+                spec,
+                source_table=table,
+                metric="CONFLICT_ROW_COUNT",
+                value_num=conflict_rows,
+                threshold_num=0.0,
+                exception_flag=conflict_rows > 0,
+                details=details,
+            )
+        )
+        rows.append(
+            _mk(
+                spec,
+                source_table=table,
+                metric="CONFLICT_KEY_COUNT",
+                value_num=conflict_keys,
+                threshold_num=0.0,
+                exception_flag=bool(conflict_keys and conflict_keys > 0),
+                details=details,
+            )
+        )
+    return rows
+
+
 # --------------------------------------------------------------------------- #
 # Part 2 — temporal / plausibility                                             #
 # --------------------------------------------------------------------------- #

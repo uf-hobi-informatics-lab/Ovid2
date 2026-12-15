@@ -155,14 +155,16 @@ def test_algorithm_conformance(
     case = conf.load_case(kind, name)
     if case is None:
         pytest.skip("no fixture (test_every_algorithm_has_a_fixture fails)")
-    columns, rows = conf.run_case(engine, case, tmp_path)
-    expected_cols = [str(c) for c in case.expected.get("columns") or columns]
-    if case.compare == "rows":
-        assert [c.lower() for c in columns] == [c.lower() for c in expected_cols], (
-            f"{kind}:{name}@{engine_type} columns {columns} != {expected_cols}"
+    for run in conf.variant_cases(case):
+        columns, rows = conf.run_case(engine, run, tmp_path)
+        expected_cols = [str(c) for c in run.expected.get("columns") or columns]
+        if run.compare == "rows":
+            assert [c.lower() for c in columns] == [c.lower() for c in expected_cols], (
+                f"{kind}:{name}@{engine_type} ({run.label}) columns {columns} != {expected_cols}"
+            )
+        got = conf.normalise(rows)
+        want = conf.normalise([tuple(r) for r in run.expected.get("rows") or []])
+        assert conf.rows_equal(got, want, run.float_tol), (
+            f"{kind}:{name}@{engine_type} ({run.label}) rows differ\n got: {got}\nwant: {want}\n"
+            f"fixture: {run.path}"
         )
-    got = conf.normalise(rows)
-    want = conf.normalise([tuple(r) for r in case.expected.get("rows") or []])
-    assert conf.rows_equal(got, want, case.float_tol), (
-        f"{kind}:{name}@{engine_type} rows differ\n got: {got}\nwant: {want}\nfixture: {case.path}"
-    )

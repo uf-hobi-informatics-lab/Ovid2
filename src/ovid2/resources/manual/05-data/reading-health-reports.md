@@ -41,6 +41,7 @@ parts:
 | Panel | Asks |
 | --- | --- |
 | `pk_uniqueness` | is every table's key unique? |
+| `pk_conflicts` | how many rows and keys did dedup hold out because the key disagreed (`<table>_key_conflicts`)? |
 | `valueset_conformance` | what share of bounded values are outside the CDM valueset? |
 | `null_rate` | how often are important fields null or flavour-of-null? |
 | `future_date` | how many dates lie after the refresh date? |

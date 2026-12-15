@@ -116,7 +116,11 @@ def count_output_rows(layout: SampleLayout) -> dict[str, int | None]:
     """Count the data rows of each expected output table (``None`` = missing)."""
     counts: dict[str, int | None] = {}
     for table in TABLES:
-        found = sorted(layout.output.glob(f"{table}*"))
+        # Exactly the table (``patient`` / ``patient.csv``), never a sibling
+        # such as the dedup side table ``patient_key_conflicts``.
+        found = sorted(
+            p for p in layout.output.glob(f"{table}*") if p.name.split(".", 1)[0] == table
+        )
         files = [f for p in found for f in ([p] if p.is_file() else sorted(p.rglob("*.csv")))]
         if not files:
             counts[table] = None

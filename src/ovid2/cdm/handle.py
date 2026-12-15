@@ -118,6 +118,9 @@ class CdmHandle:
         schema_loader: Optional callable ``(cdm_name, table) -> list[CdmField]``
             used when ``schema_source`` alone is not sufficient (e.g.
             OMOP where columns live in a different CSV format).
+        dedup_ignore_columns: ``{table: (column, ...)}`` the deduplicator
+            ignores when comparing rows of one key — a table's own
+            surrogate id when its dedup key is a natural key without it.
         valuesets: Fast-path mirror of the bounded valuesets registered
             through the semantic layer. ``{table: {column: (code, ...)}}``.
             Populated by :func:`ovid2.cdm.yaml_loader.load_cdm` at import
@@ -137,6 +140,7 @@ class CdmHandle:
     schema_source: Path | None = None
     schema_loader: Callable[[str, str], list[CdmField]] | None = None
     valuesets: dict[str, dict[str, tuple[str, ...]]] = field(default_factory=dict)
+    dedup_ignore_columns: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     # ------------------------------------------------------------------ #
     # Lookup helpers                                                     #
@@ -151,6 +155,15 @@ class CdmHandle:
         if table not in self.composite_keys:
             raise ValueError(f"CDM '{self.name}' has no composite key for table '{table}'.")
         return self.composite_keys[table]
+
+    def dedup_ignore_for(self, table: str) -> tuple[str, ...]:
+        """Return the columns dedup ignores when comparing rows of ``table``.
+
+        A table's own surrogate id (``DIAGNOSISID``) when its dedup key is a
+        natural key without it: two rows that differ only there are
+        duplicates, not a key conflict. Empty when none is declared.
+        """
+        return self.dedup_ignore_columns.get(table, ())
 
     def id_column_for(self, role: str) -> IdColumn:
         """Return the :class:`IdColumn` for ``role`` (e.g. ``'patient'``)."""

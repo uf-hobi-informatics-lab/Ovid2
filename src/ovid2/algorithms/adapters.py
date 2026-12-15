@@ -12,7 +12,7 @@ web / MCP tiers.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -116,15 +116,27 @@ class DeduplicatorAlgorithm(_ClassAlgorithm):
         return AlgorithmKind.DEDUPLICATOR
 
     def apply(self, frame: Any, ctx: Any) -> Any:
-        """Deduplicate ``frame`` on the context table's composite key."""
+        """Deduplicate ``frame`` on the context table's composite key.
+
+        The key-conflict policy is ``params['on_conflict']``, else the
+        context's ``dedup_on_conflict`` (the pipeline's
+        ``DEDUP_ON_CONFLICT``), else the installation default. When the
+        context is a mutable mapping, the lazy conflict frame is left in it
+        under ``dedup_conflicts`` for the pipeline to write and count.
+        """
         context, params = _split(ctx)
         dedup = self.native(
             context["table_name"],
             cdm=context.get("cdm"),
             engine=context.get("engine"),
             key_fields=params.get("key_fields"),
+            on_conflict=params.get("on_conflict") or context.get("dedup_on_conflict"),
+            ignore_fields=params.get("ignore_fields"),
         )
-        return dedup.deduplicate(frame)
+        result = dedup.split(frame)
+        if isinstance(context, MutableMapping):
+            context["dedup_conflicts"] = result.conflicts
+        return result.kept
 
 
 @dataclass(frozen=True)
