@@ -10,7 +10,7 @@
 <section class="assistant-plan" id="assistant-plan" data-plan-id="{{ _ap.plan_id }}"
          aria-label="Assistant plan">
   <details class="assistant-plan-details">
-    <summary>
+    <summary data-assistant-control="plan-details">
       <span class="assistant-plan-tag">Plan</span>
       <span class="assistant-plan-title">{{ _ap.title }}</span>
       <span class="assistant-plan-pos" data-plan-pos>
@@ -26,9 +26,9 @@
   </details>
   <div class="assistant-plan-actions">
     <a class="button small" data-plan-open hidden href="#">Open step</a>
-    <button type="button" class="button small secondary" data-plan-action="retry" hidden>Retry step</button>
-    <button type="button" class="button small secondary" data-plan-action="skip">Skip step</button>
-    <button type="button" class="button small secondary" data-plan-action="cancel">Cancel plan</button>
+    <button type="button" class="button small secondary" data-plan-action="retry" data-assistant-control="off" hidden>Retry step</button>
+    <button type="button" class="button small secondary" data-plan-action="skip" data-assistant-control="off">Skip step</button>
+    <button type="button" class="button small secondary" data-plan-action="cancel" data-assistant-control="off">Cancel plan</button>
   </div>
   <div class="flash ok assistant-plan-notice" role="status" data-plan-notice hidden></div>
 </section>

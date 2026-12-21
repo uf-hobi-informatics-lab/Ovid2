@@ -26,6 +26,7 @@
     {% endif %}
   {% endfor %}
   {{ cards.stats(stat_items, label="Health summary") }}
+  {{ cards.filter("Filter checks…") }}
 
   {% set other = health.checks | rejectattr("severity", "in", known) | list %}
   {% for key, title, ic, tone in sev_order + ([("other", "Other", "help", "")] if other else []) %}

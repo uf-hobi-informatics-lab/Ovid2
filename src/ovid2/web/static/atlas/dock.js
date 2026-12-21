@@ -71,7 +71,7 @@ function tabsFor(n) {
 function renderTabs(n) {
   const tabs = tabsFor(n);
   tabsEl.innerHTML = tabs.map((t) => '<button type="button" role="tab" class="atlas-tab' + (t === current.tab ? " is-on" : "") +
-    '" data-tab="' + t + '" aria-selected="' + (t === current.tab) + '">' + TAB_LABEL[t] + "</button>").join("") +
+    '" data-assistant-control="dock-tab" data-assistant-label="Panel tab" data-assistant-item="' + t + '" data-tab="' + t + '" aria-selected="' + (t === current.tab) + '">' + TAB_LABEL[t] + "</button>").join("") +
     '<span class="atlas-dock-title mono"><span class="atl-glyph is-' + n.kind + '">' + KINDS[n.kind].glyph + "</span> " + esc(n.name) + "</span>";
 }
 
@@ -131,7 +131,7 @@ function factsDl(pairs) {
 }
 
 const link = (href, label) => '<a href="' + esc(href) + '">' + esc(label) + "</a>";
-const nodeLink = (id, label) => '<button type="button" class="atl-link mono" data-goto="' + esc(id) + '">' + esc(label || id.split(":").slice(1).join(":")) + "</button>";
+const nodeLink = (id, label) => '<button type="button" class="atl-link mono" data-assistant-control="goto-node" data-assistant-label="Open a linked node" data-assistant-item="' + esc(id) + '" data-goto="' + esc(id) + '">' + esc(label || id.split(":").slice(1).join(":")) + "</button>";
 
 async function overview(n) {
   const m = n.meta;
@@ -152,8 +152,8 @@ async function overview(n) {
       ["typical", heat ? fmtDur(heat.median_ms) + " over " + heat.runs + " runs" + (heat.failed ? ", " + heat.failed + " failed" : "") : ""],
       ["changed", drift && drift.changed && drift.changed.length ? drift.changed.map((c) => nodeLink(c.node) + " " + esc(c.at.slice(0, 16).replace("T", " "))).join("<br>") : ""],
     ]);
-    html += '<p class="atl-actions">' + (state.caps.run ? '<button type="button" class="button small primary" data-do="run">▶ run now</button> ' : "") +
-      '<button type="button" class="button small" data-do="impact">blast radius</button> ' +
+    html += '<p class="atl-actions">' + (state.caps.run ? '<button type="button" class="button small primary" data-assistant-control="off" data-do="run">▶ run now</button> ' : "") +
+      '<button type="button" class="button small" data-assistant-control="blast-radius" data-do="impact">blast radius</button> ' +
       link("/pipelines/" + enc(n.name), "pipeline page") + " · " + link("/runs", "jobs") + "</p>";
     try {
       const d = await api("GET", "/atlas/nodes/" + enc(n.id));
@@ -164,7 +164,7 @@ async function overview(n) {
           '<span class="atl-row-name mono">' + esc((j.submitted_at || "").slice(0, 19).replace("T", " ")) + "</span>" +
           '<span class="atl-sub mono small">' + esc(j.status) + (j.started_at && j.ended_at ? " · " + fmtDur(parseTs(j.ended_at) - parseTs(j.started_at)) : "") + "</span>" +
           (j.instance_id ? '<a class="atl-link" href="/runs/' + esc(j.instance_id) + '">console</a>' : "") +
-          (j.instance_id && !["running", "queued"].includes(j.status) ? '<button type="button" class="atl-link" data-replay="' + esc(j.instance_id) + '" data-replay-job=\'' + esc(JSON.stringify(j)) + "'>replay</button>" : "") +
+          (j.instance_id && !["running", "queued"].includes(j.status) ? '<button type="button" class="atl-link" data-assistant-control="replay" data-assistant-label="Replay a past run" data-assistant-item="' + esc(j.instance_id) + '" data-replay="' + esc(j.instance_id) + '" data-replay-job=\'' + esc(JSON.stringify(j)) + "'>replay</button>" : "") +
           "</li>").join("") + "</ul>";
       }
     } catch (_e) { /* the facts are enough */ }
@@ -185,7 +185,7 @@ async function overview(n) {
     if (m.configured) html += '<p class="atl-actions">' + link("/engines/" + enc(n.name) + "/edit", "engine page") + "</p>";
   } else if (n.kind === "account") {
     html += factsDl([["type", esc(m.type)], ["read-only", m.read_only ? "yes (never an output)" : "no"], ["data space", esc(m.dataspace_path)]]);
-    html += '<p class="atl-actions">' + (state.caps.data ? '<button type="button" class="button small" data-tab-go="data">browse data</button> ' : "") +
+    html += '<p class="atl-actions">' + (state.caps.data ? '<button type="button" class="button small" data-assistant-control="browse-data" data-tab-go="data">browse data</button> ' : "") +
       link("/connections/" + enc(n.name) + "/edit", "storage account page") + "</p>";
   } else if (n.kind === "address") {
     html += factsDl([["account", m.connection ? nodeLink("account:" + m.connection, m.connection) : "legacy"], ["location", '<code>' + esc(JSON.stringify(m.location || {})) + "</code>"],
@@ -198,12 +198,12 @@ async function overview(n) {
           '<li class="atl-row"><span class="atl-badge is-health sev-' + esc(c.severity) + '">' + esc(c.severity) + '</span><span class="atl-row-name mono">' + esc(t) + " · " + esc(c.check_id) + " " + esc(c.name || "") + "</span>" +
           '<span class="atl-sub small">' + c.exceptions + " exc.</span>" + ((c.remediation.fixers || []).length ? '<span class="atl-sub small">fix: ' + esc(c.remediation.fixers.join(", ")) + "</span>" : "") + "</li>").join("")).join("") + "</ul>";
     }
-    html += '<p class="atl-actions">' + (state.caps.data ? '<button type="button" class="button small" data-tab-go="data">browse data</button> ' : "") +
-      '<button type="button" class="button small" data-do="impact">blast radius</button></p>';
+    html += '<p class="atl-actions">' + (state.caps.data ? '<button type="button" class="button small" data-assistant-control="browse-data" data-tab-go="data">browse data</button> ' : "") +
+      '<button type="button" class="button small" data-assistant-control="blast-radius" data-do="impact">blast radius</button></p>';
   } else if (n.kind === "workflow") {
     html += factsDl([["trigger", esc(m.trigger)], ["enabled", m.enabled ? "yes" : "no"], ["last run", esc(m.last_run_status || "—")],
       ["steps", (m.steps || []).map((s) => nodeLink("config:" + s.pipeline, s.label || s.id)).join(" → ")]]);
-    html += '<p class="atl-actions">' + (state.caps.run ? '<button type="button" class="button small primary" data-do="run-workflow">▶ run workflow</button> ' : "") +
+    html += '<p class="atl-actions">' + (state.caps.run ? '<button type="button" class="button small primary" data-assistant-control="off" data-do="run-workflow">▶ run workflow</button> ' : "") +
       link("/workflows/" + enc(n.name), "workflow canvas") + "</p>";
   }
   bodyEl.innerHTML = '<div class="atl-pane">' + html + "</div>";
@@ -215,7 +215,7 @@ async function overview(n) {
 function section(key, title, body, { cls = "", extra = "" } = {}) {
   const folded = state.collapsed.panel.has(key);
   return '<section class="atl-psec' + (cls ? " " + cls : "") + (folded ? " is-folded" : "") + '" data-fold-section="' + esc(key) + '">' +
-    '<header class="atl-psec-head"><button type="button" class="atl-fold" data-panel-fold="' + esc(key) + '" aria-expanded="' + String(!folded) + '" aria-label="' + esc((folded ? "Expand " : "Collapse ") + title) + '">' +
+    '<header class="atl-psec-head"><button type="button" class="atl-fold" data-assistant-control="fold-section" data-assistant-label="Fold a panel section" data-assistant-item="' + esc(key) + '" data-panel-fold="' + esc(key) + '" aria-expanded="' + String(!folded) + '" aria-label="' + esc((folded ? "Expand " : "Collapse ") + title) + '">' +
     '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
     '<span class="atl-psec-title">' + esc(title) + "</span>" + extra + "</header>" +
     '<div class="atl-psec-body">' + body + "</div></section>";
@@ -274,7 +274,7 @@ function historyHtml(n) {
 function runHeadHtml(n, r) {
   const st = runStatusOf(r);
   const live = r && ["running", "queued", "paused"].includes(st);
-  const btn = (act, label, icon, cls) => '<button type="button" class="atl-c-btn' + (cls ? " " + cls : "") + '" data-do="' + act + '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' + icon + "</button>";
+  const btn = (act, label, icon, cls) => '<button type="button" class="atl-c-btn' + (cls ? " " + cls : "") + '" data-assistant-control="off" data-do="' + act + '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' + icon + "</button>";
   const I = { play: '<svg viewBox="0 0 12 12"><path d="M3 1.5l7 4.5-7 4.5z" fill="currentColor"/></svg>', pause: '<svg viewBox="0 0 12 12"><rect x="2.5" y="2" width="2.5" height="8" fill="currentColor"/><rect x="7" y="2" width="2.5" height="8" fill="currentColor"/></svg>', stop: '<svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1" fill="currentColor"/></svg>' };
   let tr = "";
   if (state.caps.run) {
@@ -285,8 +285,8 @@ function runHeadHtml(n, r) {
   }
   const runs = runsOf(n);
   const idx = r ? runs.findIndex((x) => (x.instance_id || x.job_id) === (r.instance_id || r.job_id)) : -1;
-  const nav = runs.length > 1 ? '<span class="atl-hnav"><button type="button" class="atl-c-btn" data-run-step="1" title="Older run" aria-label="Older run"' + (idx >= runs.length - 1 ? " disabled" : "") + '>‹</button>' +
-    '<button type="button" class="atl-c-btn" data-run-step="-1" title="Newer run" aria-label="Newer run"' + (idx <= 0 ? " disabled" : "") + '>›</button></span>' : "";
+  const nav = runs.length > 1 ? '<span class="atl-hnav"><button type="button" class="atl-c-btn" data-assistant-control="older-run" data-run-step="1" title="Older run" aria-label="Older run"' + (idx >= runs.length - 1 ? " disabled" : "") + '>‹</button>' +
+    '<button type="button" class="atl-c-btn" data-assistant-control="newer-run" data-run-step="-1" title="Newer run" aria-label="Newer run"' + (idx <= 0 ? " disabled" : "") + '>›</button></span>' : "";
   const clock = r && r.started_at ? '<span class="atl-pc-clock' + (live ? " is-live" : " is-final") + (st === "paused" ? " is-held" : "") + '" data-clock-short="1" data-clock-start="' + esc(r.started_at) + '" data-clock-end="' + esc(live ? "" : r.ended_at || r.started_at) + '" data-clock-paused="' + (st === "paused" ? "1" : "") + '"></span>' : '<span class="atl-pc-clock is-none">--:--</span>';
   return '<div class="atl-run-head">' + nav +
     '<span class="atl-dot st-' + esc(st) + '" aria-hidden="true"></span>' +
@@ -419,7 +419,7 @@ async function algorithmTab(n) {
   let typeRows = "<tr><th>type " + tip("The run kind. Changing it changes what the pipeline is (its fields and stages): create a new pipeline for another kind.") + "</th><td><span class=\"mono\">" + esc(m.kind_label || m.kind) + "</span></td></tr>";
   if (needsPkg) {
     typeRows += "<tr><th>package " + tip("The algorithm: the pipeline package whose formatters, transforms, mappers and fixers run. Switching it is checked against the engine's capabilities first.") + "</th><td>" +
-      (state.caps.write ? selectOf("pipeline", pkgs, m.pipeline) + ' <button type="button" class="button small" data-algo-save>use</button> <span class="pb-status small" data-algo-status></span>' : '<span class="mono">' + esc(m.pipeline) + "</span>") + "</td></tr>";
+      (state.caps.write ? selectOf("pipeline", pkgs, m.pipeline) + ' <button type="button" class="button small" data-assistant-control="off" data-algo-save>use</button> <span class="pb-status small" data-algo-status></span>' : '<span class="mono">' + esc(m.pipeline) + "</span>") + "</td></tr>";
   }
   let html = '<div class="atl-pane atl-algo">' + lock + section("algo-type", "pipeline type", '<table class="kv-table edit atl-form"><tbody>' + typeRows + "</tbody></table>");
   if (!needsPkg || !m.pipeline) {
@@ -468,11 +468,11 @@ async function drawAssignments(n) {
   host.innerHTML = '<table class="atl-table small"><thead><tr><th>table</th><th>chain</th><th></th></tr></thead><tbody>' +
     (rows.map((r) => "<tr><td class=mono>" + esc(r.t === "*" ? "every table" : r.t) + "</td><td class=mono>" +
       esc(r.e.spec || "inline: " + (r.e.steps || []).map((x) => x.op).join(" → ")) + (r.e.enabled === false ? " (off)" : "") + "</td><td>" +
-      (editable ? '<button type="button" class="atl-link" data-assign-del="' + esc(r.t) + '" data-assign-i="' + r.i + '">remove</button>' : "") + "</td></tr>").join("") ||
+      (editable ? '<button type="button" class="atl-link" data-assistant-control="off" data-assign-del="' + esc(r.t) + '" data-assign-i="' + r.i + '">remove</button>' : "") + "</td></tr>").join("") ||
       '<tr><td colspan="3" class="small">no transformation assigned</td></tr>') + "</tbody></table>" +
     (editable && chains.length ? '<form class="atl-actions atl-form" data-assign-form><label class="atl-tool"><span class="atl-tool-label">assign</span><select name="chain" aria-label="Transform chain">' +
       chains.map((c) => "<option>" + esc(c) + "</option>").join("") + '</select></label><label class="atl-tool"><span class="atl-tool-label">to</span><select name="table" aria-label="Table">' +
-      tableNames.map((t) => '<option value="' + esc(t) + '">' + esc(t === "*" ? "every table" : t) + "</option>").join("") + '</select></label><button type="submit" class="button small primary">assign</button>' +
+      tableNames.map((t) => '<option value="' + esc(t) + '">' + esc(t === "*" ? "every table" : t) + "</option>").join("") + '</select></label><button type="submit" class="button small primary" data-assistant-control="off">assign</button>' +
       '<span class="pb-status small" data-assign-status></span></form>' : "") +
     (editable ? "" : L.editable === false ? '<p class="small">generated port — read-only</p>' : "");
   const form = $("[data-assign-form]", host);
@@ -530,7 +530,7 @@ async function ioTab(n) {
       "<tr><th>enabled</th><td>" + selectOf("enabled", ["true", "false"], String(d.enabled)) + "</td></tr>" +
       "</tbody></table>") +
     section("io-output", "output", '<p class="atl-io-cur mono small">now: <b data-io-cur="output_address">' + esc(label(d.output_address)) + '</b></p><div data-picker="output"></div>', { extra: tip("The exact location the pipeline writes. Read-only storage is not offered; a warehouse offers only DATABASE/SCHEMA.") }) +
-    '</div><p class="atl-actions"><span class="pb-status small" data-edit-status></span><button type="submit" class="button primary small">save</button> ' +
+    '</div><p class="atl-actions"><span class="pb-status small" data-edit-status></span><button type="submit" class="button primary small" data-assistant-control="off">save</button> ' +
     '<a href="/pipelines/' + enc(n.name) + '/edit">full editor</a></p></form>';
   if (window.Ovid2Visibility) window.Ovid2Visibility.attach($("[data-visibility-root]", bodyEl));
   const status = $("[data-edit-status]", bodyEl);
@@ -613,13 +613,13 @@ async function dataTab(n, extra) {
   current.extra.path = path;
   const crumbs = path.split("/").filter(Boolean);
   const crumbHtml = '<nav class="atl-crumbs mono small">' + crumbs.map((c, i) =>
-    '<button type="button" class="atl-link" data-ds-path="/' + esc(crumbs.slice(0, i + 1).join("/")) + '">' + esc(c) + "</button>").join(" / ") + "</nav>";
+    '<button type="button" class="atl-link" data-assistant-control="data-crumb" data-assistant-label="Go up the data path" data-assistant-item="/' + esc(crumbs.slice(0, i + 1).join("/")) + '" data-ds-path="/' + esc(crumbs.slice(0, i + 1).join("/")) + '">' + esc(c) + "</button>").join(" / ") + "</nav>";
   if (extra.table) {
     bodyEl.innerHTML = '<div class="atl-pane">' + crumbHtml + '<p class="atl-loading small">describing ' + esc(extra.table) + "…</p></div>";
     let d, sample;
     try { d = await api("GET", "/dataspace/table?path=" + enc(extra.table)); } catch (err) { bodyEl.innerHTML = '<div class="atl-pane">' + crumbHtml + '<p class="flash error">' + esc(err.message) + "</p></div>"; return; }
     const cols = (d.columns || []).map((c) => "<tr><td class=mono>" + esc(c.name) + "</td><td class=mono>" + esc(c.type) + "</td><td>" + (c.nullable === false ? "not null" : "") + "</td></tr>").join("");
-    let sampleHtml = '<p><button type="button" class="button small" data-ds-sample="' + esc(extra.table) + '">load sample rows</button> ' + tip("Up to 50 rows of the table. Row values may be PHI: an agent asking for them needs a human approval; you see them because you hold the view-pipeline-data capability.") + "</p>";
+    let sampleHtml = '<p><button type="button" class="button small" data-assistant-control="load-sample" data-ds-sample="' + esc(extra.table) + '">load sample rows</button> ' + tip("Up to 50 rows of the table. Row values may be PHI: an agent asking for them needs a human approval; you see them because you hold the view-pipeline-data capability.") + "</p>";
     if (extra.sample) {
       try {
         sample = await api("GET", "/dataspace/table/sample?limit=50&path=" + enc(extra.table));
@@ -632,7 +632,7 @@ async function dataTab(n, extra) {
       factsDl([["format", esc(d.format || d.kind || "")], ["rows", d.row_count != null ? Number(d.row_count).toLocaleString() + (d.row_count_exact ? "" : " (est.)") : ""],
         ["size", d.size_bytes != null ? (d.size_bytes / 1048576).toFixed(1) + " MiB" : ""], ["modified", esc((d.modified_at || "").slice(0, 19).replace("T", " "))]]) +
       (d.message ? '<p class="small">' + esc(d.message) + "</p>" : "") +
-      '<details open><summary class="small">columns (' + (d.columns || []).length + ')</summary><table class="atl-table small"><tbody>' + cols + "</tbody></table></details>" +
+      '<details open><summary class="small" data-assistant-control="columns">columns (' + (d.columns || []).length + ')</summary><table class="atl-table small"><tbody>' + cols + "</tbody></table></details>" +
       sampleHtml + "</div>";
     return;
   }
@@ -690,7 +690,7 @@ async function editTab(n) {
     bodyEl.innerHTML = '<form class="atl-form" data-edit="address">' + lock + '<table class="kv-table edit"><tbody>' +
       "<tr><th>storage account</th><td>" + selectOf("connection", accounts, d.connection) + "</td></tr>" +
       spec.args.map((f) => fieldInput(f, (d.location || {})[f.name], "loc_")).join("") + "</tbody></table>" +
-      '<p class="atl-actions"><span class="pb-status small" data-edit-status></span><button type="submit" class="button primary small">save</button></p></form>';
+      '<p class="atl-actions"><span class="pb-status small" data-edit-status></span><button type="submit" class="button primary small" data-assistant-control="off">save</button></p></form>';
     $("form", bodyEl).addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -712,7 +712,7 @@ async function editTab(n) {
     bodyEl.innerHTML = '<form class="atl-form">' + lock + '<table class="kv-table edit"><tbody>' +
       spec.args.map((f) => fieldInput(f, (d.args || {})[f.name], "arg_")).join("") +
       spec.secrets.map((f) => fieldInput(f, (d.secrets || {})[f.name] ? "***" : "", "sec_")).join("") + "</tbody></table>" +
-      '<p class="atl-actions"><span class="pb-status small" data-edit-status></span><button type="submit" class="button primary small">save</button> ' +
+      '<p class="atl-actions"><span class="pb-status small" data-edit-status></span><button type="submit" class="button primary small" data-assistant-control="off">save</button> ' +
       tip("Secrets are never shown: a stored secret reads ***; leave it to keep the stored value.") + "</p></form>";
     $("form", bodyEl).addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -746,7 +746,7 @@ async function stewardTab(n) {
   bodyEl.innerHTML = '<div class="atl-pane">' +
     '<p class="small">context: ' + sel.map((i) => nodeLink(i)).join(" ") + " " + tip("Pin nodes (p) to add them. Agent Ovid reads only their metadata and links (no row values, no secrets) through its navigator tool. Anything it proposes to change appears highlighted on the canvas and in the assistant panel; nothing runs until you click Run there.") + "</p>" +
     '<textarea class="wide mono" rows="3" data-steward-q placeholder="e.g. why does this run take longer than last week? / move this pipeline to DuckDB / what would break if I change this location?"></textarea>' +
-    '<p class="atl-actions"><button type="button" class="button primary small" data-steward-ask>ask Agent Ovid</button></p></div>';
+    '<p class="atl-actions"><button type="button" class="button primary small" data-assistant-control="off" data-steward-ask>ask Agent Ovid</button></p></div>';
 }
 
 function askSteward(q) {

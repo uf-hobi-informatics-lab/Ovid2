@@ -17,7 +17,7 @@
 
   <form method="get" action="/engines/new" id="type-form" hidden></form>
 
-  <form method="post"
+  <form data-assistant-form method="post"
         action="{% if mode == 'new' %}/engines{% else %}/engines/{{ name }}{% endif %}"
         class="edit-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -40,6 +40,7 @@
                  placeholder="e.g. pyspark_prod, databricks_dev">
         </div>
       {% else %}
+        {{ form.rename_row(name, "the pipelines and default settings that use it") }}
         <div class="form-row"><label>Engine type</label><span class="mono">{{ type }}</span></div>
       {% endif %}
     {% endcall %}

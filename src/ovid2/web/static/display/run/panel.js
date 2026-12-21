@@ -401,6 +401,9 @@ export function mountRunPanel(config) {
     row.className =
       rowClass + " status-" + rec.status + (selected === rec.name ? " selected" : "");
     row.setAttribute("data-item", rec.name);
+    row.setAttribute("data-assistant-control", "run-item");
+    row.setAttribute("data-assistant-item", rec.name);
+    row.setAttribute("data-assistant-label", "Show an item's detail");
     row.setAttribute("role", "option");
     row.setAttribute("aria-selected", selected === rec.name ? "true" : "false");
 

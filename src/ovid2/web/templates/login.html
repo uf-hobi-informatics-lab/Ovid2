@@ -68,8 +68,8 @@
       {% if breakglass_configured %}
         {% if providers %}<hr class="login-sep" aria-hidden="true">{% endif %}
         <details class="login-breakglass"{% if not providers %} open{% endif %}>
-          <summary>Break-glass admin sign-in</summary>
-          <form action="/login/breakglass" method="post" class="login-form">
+          <summary data-assistant-control="off">Break-glass admin sign-in</summary>
+          <form data-assistant-form="off" action="/login/breakglass" method="post" class="login-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="{{ next }}">
             <label for="bg-password">Break-glass password</label>

@@ -9,7 +9,7 @@
   {{ form.page_head(("New formatter for " ~ pipeline) if mode == 'new' else ("Edit formatter: " ~ pipeline ~ "/" ~ table),
                     back_url="/pipeline-packages/" ~ pipeline, back_label="back to " ~ pipeline, error=error) }}
 
-  <form method="post"
+  <form data-assistant-form method="post"
         action="{% if mode == 'new' %}/pipeline-packages/{{ pipeline }}/formatters/new{% else %}/pipeline-packages/{{ pipeline }}/formatters/{{ table }}/edit{% endif %}"
         class="edit-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

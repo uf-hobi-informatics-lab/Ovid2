@@ -123,7 +123,7 @@
     if (!tables.length && !multi.length) {
       return '<p class="note fixer-note">No fixers configured for this pipeline.</p>';
     }
-    var html = '<details class="fixer-detail"><summary>Per-table fixers (read-only)</summary>';
+    var html = '<details class="fixer-detail"><summary data-assistant-control="per-table-fixers">Per-table fixers (read-only)</summary>';
     html += '<table class="fixer-table"><tbody>';
     for (var i = 0; i < tables.length; i++) {
       var tbl = tables[i];

@@ -33,7 +33,7 @@
   → Output otherwise; the requirement checklist and the Save button.
 
   Progressive enhancement: without JS every step renders stacked and the
-  native kind <select> stays visible, so the form is fully usable. All
+  native kind select element stays visible, so the form is fully usable. All
   form field NAMES and the POST target (/pipelines) are unchanged; new
   fields are ``identity__<KEY>`` and ``etl_tables`` / ``etl_tables_mode``.
 #}
@@ -55,7 +55,7 @@
          data-submit-base="/submit"
          data-identity-prefill='{{ identity_prefill | tojson }}'
          data-engine-families='{{ engine_families | tojson }}'>
-  <form method="post" action="/pipelines" class="builder-form wz-form" id="new-pipeline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <form data-assistant-form method="post" action="/pipelines" class="builder-form wz-form" id="new-pipeline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="builder-form-head wz-head">
       <a class="wz-back" href="/pipelines">{{ icons.icon("chevron-left", size=15) }} All pipelines</a>
       <h1 class="builder-heading pl-title">New pipeline
@@ -69,6 +69,7 @@
       {% for key, label, ico, only in steps %}
         <li class="wz-rail-item" data-rail="{{ key }}" data-state="todo"{% if only %} data-only-flag="{{ only }}"{% endif %}>
           <button type="button" class="wz-rail-btn" data-goto="{{ key }}"
+                  data-assistant-control="wizard-step" data-assistant-item="{{ key }}" data-assistant-label="Go to a setup step"
                   aria-controls="wz-step-{{ key }}">
             <span class="wz-rail-dot">
               <span class="wz-rail-num">{{ loop.index }}</span>
@@ -113,7 +114,7 @@
           </label>
           <div class="wz-kind-tiles" role="radiogroup" aria-label="Pipeline type" data-kind-tiles hidden>
             {% for k in kind_choices %}
-              <button type="button" class="wz-kind-tile" role="radio"
+              <button type="button" class="wz-kind-tile" role="radio" data-assistant-control="off"
                       data-kind-tile="{{ k.name }}" data-kind="{{ k.name }}"
                       aria-checked="{{ 'true' if k.name == cur_kind else 'false' }}"
                       title="{{ k.description }}">
@@ -537,9 +538,9 @@
     </div>
 
     <nav class="wz-nav" aria-label="Wizard navigation" data-wz-nav hidden>
-      <button type="button" class="button" data-wz-prev>{{ icons.icon("chevron-left", size=15) }} Back</button>
+      <button type="button" class="button" data-wz-prev data-assistant-control="wizard-back">{{ icons.icon("chevron-left", size=15) }} Back</button>
       <span class="wz-nav-pos small" data-wz-pos></span>
-      <button type="button" class="button primary" data-wz-next>Next {{ icons.icon("chevron-right", size=15) }}</button>
+      <button type="button" class="button primary" data-wz-next data-assistant-control="wizard-next">Next {{ icons.icon("chevron-right", size=15) }}</button>
       <button type="submit" class="button primary" data-wz-create id="wz-create">{{ icons.icon("check", size=15) }} Create pipeline</button>
     </nav>
   </form>

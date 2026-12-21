@@ -21,7 +21,7 @@
   {% else %}
     <form method="post"
           action="{% if mode == 'new' %}/addresses{% else %}/addresses/{{ name }}{% endif %}"
-          class="edit-form">
+          data-assistant-form class="edit-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="connection" value="{{ connection.name }}">
 
@@ -43,6 +43,8 @@
                    placeholder="e.g. sf_prod_ohdsi, disc_input_demo"
                    class="mono">
           </div>
+        {% else %}
+          {{ form.rename_row(name, "the pipelines and workflow steps that read or write it") }}
         {% endif %}
       {% endcall %}
 

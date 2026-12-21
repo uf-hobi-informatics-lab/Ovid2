@@ -94,6 +94,7 @@
     wrap.className = "help-tip";
     wrap.setAttribute("data-help-tip", "");
     var btn = document.createElement("button");
+    btn.setAttribute("data-assistant-control", "off");
     btn.type = "button";
     btn.className = "help-tip-btn";
     btn.setAttribute("aria-label", label || "More information");

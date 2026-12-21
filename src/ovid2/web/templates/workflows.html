@@ -56,17 +56,17 @@
   <div class="pl-toolbar filter-bar" data-wf-filters>
     <label class="pl-search">
       {{ icons.icon("search", size=15) }}
-      <input type="search" data-wf-filter="name" placeholder="Search workflows&hellip;"
+      <input type="search" data-wf-filter="name" data-url-filter placeholder="Search workflows&hellip;"
              autocomplete="off" aria-label="Filter by name">
     </label>
-    <select data-wf-filter="trigger" class="pl-chip-select" aria-label="Trigger">
+    <select data-wf-filter="trigger" data-assistant-control="filter-trigger" class="pl-chip-select" aria-label="Trigger">
       <option value="">All triggers</option>
       <option value="manual">manual</option>
       <option value="cron">cron</option>
       <option value="interval">interval</option>
       <option value="watch">watch</option>
     </select>
-    <select data-wf-filter="enabled" class="pl-chip-select" aria-label="Status">
+    <select data-wf-filter="enabled" data-assistant-control="filter-status" class="pl-chip-select" aria-label="Status">
       <option value="">Any status</option>
       <option value="yes">Enabled</option>
       <option value="no">Disabled</option>

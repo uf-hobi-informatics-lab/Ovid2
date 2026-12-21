@@ -35,11 +35,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from ovid2.agent_tools import AgentTool, load_catalogue
+from ovid2.genui import RENDER_TOOLS as GENUI_TOOL_NAMES
 from ovid2.web import db as web_db
 from ovid2.web.auth import llm_token
 from ovid2.web.auth.roles import Capability, Role, has_capability
 from ovid2.web.models import LlmChatRequest
-from ovid2.web.services import llm_exec, llm_sessions_svc, llms_svc, settings_svc
+from ovid2.web.services import genui_svc, llm_exec, llm_sessions_svc, llms_svc, settings_svc
 from ovid2.workspaces import active_workspace
 
 logger = logging.getLogger(__name__)
@@ -86,6 +87,31 @@ class ChatPrincipal:
     api_url: str | None = None
 
 
+#: Requests a card's own button sends (``llm_voice.js: ACTIONS``). In voice
+#: mode the proposal tool for the same request gives way to the card, so
+#: "run it" shows the Run card instead of a proposal to confirm.
+CARD_ACTIONS: tuple[tuple[str, str], ...] = (
+    ("POST", "/api/v1/workflows/{name}/run"),
+    ("POST", "/api/v1/pipelines/{name}/run"),
+    ("PUT", "/api/v1/pipeline-packages/{name}/fixers"),
+)
+
+
+#: Proposal tools that do what the Fix card's Apply does in another way
+#: (attach transforms to a package): in voice mode the card replaces them, so
+#: "fix it" shows the Fix card rather than a proposal to confirm.
+VOICE_CARD_OVERLAPS: frozenset[str] = frozenset({"assign_transform_chain"})
+
+
+def _card_action(tool: AgentTool) -> bool:
+    return any(
+        tool.method == method
+        and tool.path.split("{", 1)[0] == path.split("{", 1)[0]
+        and tool.path.rsplit("}", 1)[-1] == path.rsplit("}", 1)[-1]
+        for method, path in CARD_ACTIONS
+    )
+
+
 def allowed_tools(role: Role) -> list[AgentTool]:
     """Return the catalogue tools available to a user with ``role``.
 
@@ -124,12 +150,29 @@ def build_request(
     llm = settings_svc.get_settings().llm
     if not llm.enabled:
         raise ChatDisabledError("The assistant is disabled. Enable it under LLMs → Routing.")
+    voice_mode = body.ui_context is not None and body.ui_context.voice_mode
+    if voice_mode and not settings_svc.get_settings().voice.enabled:
+        raise ChatDisabledError("Voice mode is off (settings: voice.enabled).")
     tools: list[str] = []
     if llm.tools_enabled and principal is not None and principal.api_url:
-        tools = [t.name for t in allowed_tools(principal.role)]
+        allowed = allowed_tools(principal.role)
+        tools = [t.name for t in allowed]
+        if voice_mode:
+            # Every typed-chat tool stays, except proposals a card's button
+            # already makes (run a workflow / pipeline, change the fixers).
+            dup = {t.name for t in allowed if t.path and _card_action(t)} | VOICE_CARD_OVERLAPS
+            tools = [t for t in tools if t not in dup]
+        else:
+            # render_component draws cards in the panel in voice mode only;
+            # in voice mode the turn keeps every other tool typed chat has.
+            tools = [t for t in tools if t not in GENUI_TOOL_NAMES]
     ui_context: dict[str, Any] | None = None
-    if body.ui_context is not None and any(
-        t.ui_action for t in load_catalogue() if t.name in tools
+    if body.ui_context is not None and (
+        (voice_mode and "render_component" in tools)
+        or any(t.ui_action for t in load_catalogue() if t.name in tools)
+        # An open form always travels: the executor's pre-check refuses
+        # "save" on it (only a person saves), even with tools off.
+        or body.ui_context.form is not None
     ):
         ui_context = body.ui_context.model_dump()
     new = [{"role": m.role, "content": m.content} for m in body.messages]
@@ -139,7 +182,13 @@ def build_request(
         "ui_context": ui_context,
         "route": {
             "general": llm.general,
-            "system1": llm.system1,
+            # Voice mode goes straight to the general model: System 1 would
+            # route "run it" to a page draft before the model could show the
+            # run card. The general model still has every typed-chat tool
+            # (open_operation_draft included), and answers at temperature 0 so
+            # what is read aloud stays steady between tries.
+            "system1": None if voice_mode else llm.system1,
+            "temperature": 0 if voice_mode else None,
             "confidence_threshold": llm.confidence_threshold,
             "fallback_to_general": llm.fallback_to_general,
             "tools": tools,
@@ -561,6 +610,19 @@ def sse_stream(
                             "title": event.get("title"),
                             "steps": event.get("steps"),
                         }
+                elif kind == "ui_component":
+                    event = (
+                        genui_svc.render_event(event, principal.role)
+                        if principal is not None
+                        else {"type": "notice", "message": "Sign in to see cards in voice mode."}
+                    )
+                    kind = str(event.get("type"))
+                    if kind == "ui_component":
+                        # Component id only: props are references, never audited.
+                        meta.setdefault("components", []).append(event.get("component"))
+                        view.setdefault("components", []).append(
+                            {"component": event.get("component"), "props": event.get("props")}
+                        )
                 elif kind == "_tool_calls":
                     continue  # internal; never relayed
                 yield _frame(event)

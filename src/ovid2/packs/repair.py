@@ -6,7 +6,8 @@ and the assistant's ``get_repair_context`` tool. The payload is
 **aggregate only**: check ids, severities, counts, thresholds and the
 pack-authored hint. Metric ``value_str`` / ``details`` (which can echo
 source values) are dropped unless the caller is allowed to see row
-values.
+values; only per-column counts (``columns``, e.g. which date column holds
+the future dates) are kept, as column name → whole number.
 
 The assistant reads this to *propose* a fix through the existing
 PROPOSE tools (transform chains, fixer configs, re-runs). Nothing here
@@ -15,6 +16,8 @@ applies a change.
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -24,6 +27,30 @@ __all__ = ["SEVERITY_ORDER", "build_repair_context"]
 SEVERITY_ORDER: dict[str, int] = {"blocker": 0, "warning": 1, "info": 2}
 
 _FAILED = ("exception", "error")
+
+#: A CDM column name (the only key shape kept from ``future_by_column``).
+_COLUMN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+
+
+def _column_counts(details: Any) -> dict[str, int]:
+    """Return ``{column: count}`` from a metric's ``future_by_column`` detail.
+
+    Only a mapping of column names to whole numbers is kept, so nothing else
+    in ``details`` (which may hold row values) can leak through.
+    """
+    if isinstance(details, str):
+        try:
+            details = json.loads(details)
+        except ValueError:
+            return {}
+    raw = details.get("future_by_column") if isinstance(details, Mapping) else None
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, int] = {}
+    for col, n in list(raw.items())[:20]:
+        if isinstance(col, str) and _COLUMN.match(col) and isinstance(n, (int, float)) and n > 0:
+            out[col] = int(n)
+    return out
 
 
 def build_repair_context(
@@ -67,6 +94,11 @@ def build_repair_context(
                 "value_num": m.get("value_num"),
                 "threshold_num": m.get("threshold_num"),
             }
+            columns = _column_counts(m.get("details"))
+            if columns:
+                # Aggregate counts per column name (no row values): lets a
+                # fix name the column, e.g. future dates in ADMIT_DATE.
+                row["columns"] = columns
             if include_row_values:
                 row["value_str"] = m.get("value_str")
                 row["details"] = m.get("details")

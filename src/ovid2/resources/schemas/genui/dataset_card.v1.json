@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ovid2/genui/dataset_card.v1.json",
+  "title": "dataset_card props",
+  "description": "Show one saved address and the tables it holds. The server lists the tables; the model only names the address.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["address"],
+  "properties": {
+    "address": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9_.-]+$"}
+  }
+}

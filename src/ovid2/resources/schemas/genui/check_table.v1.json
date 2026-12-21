@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ovid2/genui/check_table.v1.json",
+  "title": "check_table props",
+  "description": "The failed health checks of one health run, with counts and remediation. The server reads the report.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["instance_id"],
+  "properties": {
+    "instance_id": {"type": "string", "minLength": 1, "maxLength": 96, "pattern": "^[A-Za-z0-9_.:-]+$"},
+    "severity_min": {"type": "string", "enum": ["blocker", "warning", "info"]}
+  }
+}

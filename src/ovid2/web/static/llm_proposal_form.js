@@ -270,8 +270,10 @@
     var actions = el("div", "llm-proposal-actions");
     var run = el("button", "button primary small", "Run");
     run.type = "button";
+    run.setAttribute("data-assistant-control", "off");
     var dis = el("button", "button small", "Dismiss");
     dis.type = "button";
+    dis.setAttribute("data-assistant-control", "off");
     dis.addEventListener("click", function () { ctx.onDismiss(); });
     var status = el("span", "small muted");
     actions.appendChild(run); actions.appendChild(dis); actions.appendChild(status);

@@ -32,12 +32,12 @@
     </div>
     <span class="pl-flex"></span>
     <div class="wf-tools">
-      <button type="button" class="icon-button" data-wf-act="fit" title="Fit to screen" aria-label="Fit to screen">{{ icons.icon("search", size=16) }}</button>
+      <button type="button" class="icon-button" data-wf-act="fit" data-assistant-control="fit-to-screen" title="Fit to screen" aria-label="Fit to screen">{{ icons.icon("search", size=16) }}</button>
     </div>
     {% if can_run %}
-    <button type="button" class="button small danger" data-run-act="cancel" hidden>{{ icons.icon("stop", size=15) }} Cancel</button>
-    <button type="button" class="button small" data-run-act="rollback" hidden>{{ icons.icon("undo", size=15) }} Retry rollback</button>
-    <button type="button" class="button small" data-run-act="rerun" hidden>{{ icons.icon("play", size=15) }} Run again</button>
+    <button type="button" class="button small danger" data-run-act="cancel" data-assistant-control="off" hidden>{{ icons.icon("stop", size=15) }} Cancel</button>
+    <button type="button" class="button small" data-run-act="rollback" data-assistant-control="off" hidden>{{ icons.icon("undo", size=15) }} Retry rollback</button>
+    <button type="button" class="button small" data-run-act="rerun" data-assistant-control="off" hidden>{{ icons.icon("play", size=15) }} Run again</button>
     {% endif %}
   </div>
   <div class="flash error" data-run-error role="alert" {% if not run.error %}hidden{% endif %}>{{ run.error or '' }}</div>

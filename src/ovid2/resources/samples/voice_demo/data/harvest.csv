@@ -1,0 +1,2 @@
+networkid,network_name,datamartid,datamart_name,cdm_version,refresh_demographic_date,refresh_encounter_date,refresh_diagnosis_date
+DEMO,Demo Network,DEMO01,Voice Demo Clinic,7.0,2026-06-30,2026-06-30,2026-06-30

@@ -9,7 +9,7 @@
     <a href="/settings/profiles" class="button small">{{ icons.icon("layers", size=15) }} Settings profiles</a>
   {% endcall %}
 
-  <form method="post" action="/settings" class="edit-form">
+  <form data-assistant-form method="post" action="/settings" class="edit-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% call form.section("Defaults", icon="engines") %}
     <div class="form-row">

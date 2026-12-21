@@ -88,11 +88,11 @@ export class ConditionBuilder {
       `<select class="wf-cond-key" data-cond-act="key" aria-label="Combine tests"${dis}>` +
       `<option value="all"${key === "all" ? " selected" : ""}>${GROUP_LABEL.all}</option>` +
       `<option value="any"${key === "any" ? " selected" : ""}>${GROUP_LABEL.any}</option></select>` +
-      (path ? `<button type="button" class="icon-button small" data-cond-act="remove" title="Remove group" aria-label="Remove group"${dis}>&times;</button>` : "") +
+      (path ? `<button type="button" class="icon-button small" data-cond-act="remove" data-assistant-control="off" title="Remove group" aria-label="Remove group"${dis}>&times;</button>` : "") +
       `</div><div class="wf-cond-items">${rows}</div>` +
       (this.disabled ? "" :
-        `<div class="wf-cond-add"><button type="button" class="button small" data-cond-act="add-test">+ test</button>` +
-        `<button type="button" class="button small" data-cond-act="add-group">+ group</button></div>`) +
+        `<div class="wf-cond-add"><button type="button" class="button small" data-cond-act="add-test" data-assistant-control="off">+ test</button>` +
+        `<button type="button" class="button small" data-cond-act="add-group" data-assistant-control="off">+ group</button></div>`) +
       `</div>`;
   }
 
@@ -151,7 +151,7 @@ export class ConditionBuilder {
       `<select data-cond-act="op" aria-label="Operator"${dis}>` +
       ops.map((o) => `<option value="${o}"${o === op ? " selected" : ""}>${esc(((this.cat.ops || {})[o] || {}).label || o)}</option>`).join("") +
       `</select>${valueHtml}${cs}` +
-      (this.disabled ? "" : `<button type="button" class="icon-button small" data-cond-act="remove" title="Remove test" aria-label="Remove test">&times;</button>`) +
+      (this.disabled ? "" : `<button type="button" class="icon-button small" data-cond-act="remove" data-assistant-control="off" title="Remove test" aria-label="Remove test">&times;</button>`) +
       `</div>`;
   }
 

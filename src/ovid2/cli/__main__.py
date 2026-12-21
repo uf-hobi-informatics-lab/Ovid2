@@ -74,6 +74,12 @@ _SUBCOMMANDS: list[tuple[str, str, str | None]] = [
         "Run the sample pipeline for real and check its output (the true test).",
         "ovid2.installer.selftest",
     ),
+    (
+        "voice",
+        "Local speech sidecar for the Voice page (Whisper + Kokoro on CPU).",
+        "ovid2.voice.cli",
+    ),
+    ("demo", "Set up and reset the rehearsed demos (voice).", "ovid2.cli.demo"),
     ("manual", "Build, check, preview or read the Ovid2 Manual.", "ovid2.cli.manual"),
     ("help", "Look something up in the Ovid2 Manual, in the terminal.", "ovid2.cli.help"),
 ]

@@ -50,5 +50,9 @@
       "src/ovid2/legacy/fix_stage.py": 1
     },
     "total": 3
+  },
+  "unmarked_js_controls": {
+    "files": {},
+    "total": 0
   }
 }

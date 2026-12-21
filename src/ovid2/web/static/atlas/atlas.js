@@ -162,7 +162,7 @@ function chainBody(lane, seg) {
         const lt = locTextHtml(lm);
         const text = lt.html, two = lt.twoLine ? " is-2l" : "";
         const title = "output of " + sid + " → input of " + seg.order[i + 1] + " · " + lm.text;
-        html += wireHtml(me, end, "to") + (lm.id ? '<button type="button" class="atl-loc atl-jn-l is-ok' + two + '" data-part-id="' + esc(lm.id) + '" data-role="input" data-step="' + esc(next.id) + '" data-config="' + esc(next.config) + '"' +
+        html += wireHtml(me, end, "to") + (lm.id ? '<button type="button" class="atl-loc atl-jn-l is-ok' + two + '" data-assistant-control="select-part" data-assistant-item="' + esc(lm.id) + '" data-part-id="' + esc(lm.id) + '" data-role="input" data-step="' + esc(next.id) + '" data-config="' + esc(next.config) + '"' +
             (state.caps.write ? ' draggable="true" data-drag-id="' + esc(lm.id) + '"' : "") + ' title="' + esc(title) + '">' + text + "</button>"
             : '<span class="atl-loc atl-jn-l' + two + '" title="' + esc(title) + '">' + text + "</span>");
         prev = end;
@@ -219,7 +219,7 @@ function workflowBody(lane, density) {
 /* A collapse toggle (``kind`` = groups | lanes; state persisted per browser). */
 function collapseBtn(kind, key, label) {
   const on = state.collapsed[kind].has(key);
-  return '<button type="button" class="atl-fold" data-fold="' + esc(kind) + '" data-fold-key="' + esc(key) + '" aria-expanded="' + String(!on) + '" title="' + esc((on ? "Expand " : "Collapse ") + label) + '" aria-label="' + esc((on ? "Expand " : "Collapse ") + label) + '">' +
+  return '<button type="button" class="atl-fold" data-assistant-control="fold-' + esc(kind) + '" data-assistant-label="' + (kind === "groups" ? "Fold a group" : "Fold a line") + '" data-assistant-item="' + esc(key) + '" data-fold="' + esc(kind) + '" data-fold-key="' + esc(key) + '" aria-expanded="' + String(!on) + '" title="' + esc((on ? "Expand " : "Collapse ") + label) + '" aria-label="' + esc((on ? "Expand " : "Collapse ") + label) + '">' +
     '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
 }
 
@@ -507,7 +507,7 @@ function renderTransport() {
   box.innerHTML = live.map((j) => {
     const st = jobStatus(j);
     const it = (j.items || []).find((i) => i.status === "running");
-    return '<button type="button" class="atl-tchip st-' + st + '" data-goto-config="' + esc(j.config ? "config:" + j.config : "") + '" title="' + esc(j.pipeline + " · " + st) + '">' +
+    return '<button type="button" class="atl-tchip st-' + st + '" data-assistant-control="open-running" data-assistant-label="Open a running job" data-assistant-item="' + esc(j.config || "") + '" data-goto-config="' + esc(j.config ? "config:" + j.config : "") + '" title="' + esc(j.pipeline + " · " + st) + '">' +
       '<span class="table-row-dot status-' + (st === "paused" ? "waiting" : st) + '"></span><span class="mono">' + esc(j.config || j.pipeline) + "</span>" +
       (it ? '<span class="mono small">' + esc(it.item) + "</span>" : "") +
       '<span class="atl-clock mono is-live" data-clock-start="' + esc(j.started_at || "") + '" data-clock-paused="' + (st === "paused" ? "1" : "") + '"></span></button>';
@@ -631,7 +631,7 @@ async function beatPresence() {
   const people = new Map();
   for (const p of state.presence) if (!people.has(p.user_id)) people.set(p.user_id, p);
   box.innerHTML = state.overlays.has("presence") ? [...people.values()].map((p) =>
-    '<button type="button" class="atl-avatar' + (p.mode === "edit" ? " is-edit" : "") + '" data-goto-node="' + esc(p.node || "") + '" title="' + esc(p.display_name + (p.node ? (p.mode === "edit" ? " is editing " : " is looking at ") + p.node : "")) + '">' +
+    '<button type="button" class="atl-avatar' + (p.mode === "edit" ? " is-edit" : "") + '" data-assistant-control="off" data-goto-node="' + esc(p.node || "") + '" title="' + esc(p.display_name + (p.node ? (p.mode === "edit" ? " is editing " : " is looking at ") + p.node : "")) + '">' +
     esc((p.display_name || "?").slice(0, 1).toUpperCase()) + "</button>").join("") : "";
   render();
 }

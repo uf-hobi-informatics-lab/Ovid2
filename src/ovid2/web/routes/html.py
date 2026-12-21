@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -56,6 +57,7 @@ from ovid2.web.services import (
     pipeline_inspect_svc,
     pipelines_meta_svc,
     pipelines_svc,
+    rename_svc,
     runs_svc,
     secrets_svc,
     settings_svc,
@@ -67,6 +69,25 @@ from ovid2.web.settings import DASHBOARD_POLL_MS, RUN_EVENTS_POLL_MS
 from ovid2.web.templating import templates
 
 logger = logging.getLogger(__name__)
+
+
+def _rename_from_form(kind: str, name: str, form: Any) -> str:
+    """Apply the edit form's *Name* field; return the item's name now.
+
+    An edit page shows Name pre-filled with the current name; a different
+    value renames the item and every reference to it first
+    (:func:`rename_svc.rename`), then the page saves its other fields under
+    the new name.
+
+    Raises:
+        rename_svc.RenameError: When the rename is refused (nothing changed).
+    """
+    new = str(form.get("name") or "").strip()
+    if not new or new == name:
+        return name
+    rename_svc.rename(kind, name, new, actor="web")
+    return new
+
 
 router = APIRouter()
 
@@ -486,6 +507,12 @@ async def address_update_post(request: Request, name: str) -> RedirectResponse:
     """
     form = dict(await request.form())
     form_str = {k: str(v) for k, v in form.items()}
+    try:
+        name = _rename_from_form("address", name, form_str)
+    except rename_svc.RenameError as exc:
+        return RedirectResponse(
+            url=f"/addresses/{name}/edit?error={quote(str(exc))}", status_code=303
+        )
     connection_name = form_str.get("connection", "").strip()
 
     if connection_name:
@@ -507,6 +534,7 @@ async def address_update_post(request: Request, name: str) -> RedirectResponse:
         addresses_svc.write_address(name, payload, actor="web")
     except (addresses_svc.AddressError, ValueError) as exc:
         return RedirectResponse(url=f"/addresses/{name}/edit?error={exc}", status_code=303)
+    assistant_drafts_svc.complete_from_form(request, form_str, {"name": name})
     return RedirectResponse(url=f"/addresses/{name}", status_code=303)
 
 
@@ -2924,6 +2952,12 @@ def connection_detail_page(request: Request, name: str) -> HTMLResponse:
 async def connection_update_post(request: Request, name: str) -> RedirectResponse:
     """Handle the edit-form submission for a connection."""
     form = dict(await request.form())
+    try:
+        name = _rename_from_form("connection", name, form)
+    except rename_svc.RenameError as exc:
+        return RedirectResponse(
+            url=f"/connections/{name}/edit?error={quote(str(exc))}", status_code=303
+        )
     type_name = str(form.get("type", "disc")).strip()
     args, secrets = _parse_connection_form({k: str(v) for k, v in form.items()})
     try:
@@ -2931,6 +2965,7 @@ async def connection_update_post(request: Request, name: str) -> RedirectRespons
         connections_svc.write_connection(name, payload, actor="web")
     except (connections_svc.ConnectionError, ValueError) as exc:
         return RedirectResponse(url=f"/connections/{name}/edit?error={exc}", status_code=303)
+    assistant_drafts_svc.complete_from_form(request, form, {"name": name})
     return RedirectResponse(url=f"/connections/{name}", status_code=303)
 
 
@@ -3127,6 +3162,12 @@ def engine_detail_page(request: Request, name: str, error: str | None = None) ->
 async def engine_update_post(request: Request, name: str) -> RedirectResponse:
     """Handle the edit-form submission for an engine."""
     form = dict(await request.form())
+    try:
+        name = _rename_from_form("engine", name, form)
+    except rename_svc.RenameError as exc:
+        return RedirectResponse(
+            url=f"/engines/{name}/edit?error={quote(str(exc))}", status_code=303
+        )
     type_name = str(form.get("type", "pyspark")).strip()
     args, secrets = _parse_connection_form({k: str(v) for k, v in form.items()})
     try:
@@ -3134,6 +3175,7 @@ async def engine_update_post(request: Request, name: str) -> RedirectResponse:
         engines_svc.write_engine(name, payload, actor="web")
     except (engines_svc.EngineError, ValueError) as exc:
         return RedirectResponse(url=f"/engines/{name}/edit?error={exc}", status_code=303)
+    assistant_drafts_svc.complete_from_form(request, form, {"name": name})
     return RedirectResponse(url=f"/engines/{name}", status_code=303)
 
 
@@ -4031,10 +4073,17 @@ async def pipeline_config_update_post(request: Request, name: str) -> RedirectRe
     raw_form = await request.form()
     form = _flatten_pipeline_edit_form(raw_form)
     try:
+        name = _rename_from_form("pipeline", name, form)
+    except rename_svc.RenameError as exc:
+        return RedirectResponse(
+            url=f"/pipelines/{name}/edit?error={quote(str(exc))}", status_code=303
+        )
+    try:
         payload = _build_pipeline_write(form)
         pipelines_svc.write_pipeline(name, payload, actor="web")
     except (pipelines_svc.PipelineError, ValueError) as exc:
         return RedirectResponse(url=f"/pipelines/{name}/edit?error={exc}", status_code=303)
+    assistant_drafts_svc.complete_from_form(request, form, {"name": name})
     return RedirectResponse(url=f"/pipelines/{name}", status_code=303)
 
 

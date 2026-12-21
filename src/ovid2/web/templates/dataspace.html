@@ -27,14 +27,14 @@
     <aside class="ds-nav card" aria-label="Storage accounts">
       <div class="ds-toolbar">
         <div class="ds-seg" role="group" aria-label="Group by">
-          <button type="button" class="ds-seg-btn" data-ds-group="type" aria-pressed="true">By type</button>
-          <button type="button" class="ds-seg-btn" data-ds-group="none" aria-pressed="false">A&ndash;Z</button>
+          <button type="button" class="ds-seg-btn" data-ds-group="type" data-assistant-control="group-by" data-assistant-item="type" data-assistant-label="Group the tree" aria-pressed="true">By type</button>
+          <button type="button" class="ds-seg-btn" data-ds-group="none" data-assistant-control="group-by" data-assistant-item="none" aria-pressed="false">A&ndash;Z</button>
         </div>
-        <button type="button" class="ds-icon-btn" data-ds-sort title="Sort by name" aria-label="Toggle sort order">
+        <button type="button" class="ds-icon-btn" data-ds-sort data-assistant-control="sort" title="Sort by name" aria-label="Toggle sort order">
           <span data-role="ds-sort-label">A&rarr;Z</span>
         </button>
-        <button type="button" class="ds-icon-btn" data-ds-expand-all title="Expand all groups">&#x229E;</button>
-        <button type="button" class="ds-icon-btn" data-ds-collapse-all title="Collapse all">&#x229F;</button>
+        <button type="button" class="ds-icon-btn" data-ds-expand-all data-assistant-control="expand-all" title="Expand all groups">&#x229E;</button>
+        <button type="button" class="ds-icon-btn" data-ds-collapse-all data-assistant-control="collapse-all" title="Collapse all">&#x229F;</button>
       </div>
       <input type="search" class="ds-filter" data-ds-filter placeholder="Filter accounts / loaded items&hellip;"
              aria-label="Filter storage accounts">
@@ -58,7 +58,7 @@
   <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="ds-export-title">
     <div class="modal-header">
       <h2 class="card-title" id="ds-export-title">Export <span class="mono" data-role="ds-export-name"></span></h2>
-      <button type="button" class="button small" data-ds-export-close aria-label="Close">&times;</button>
+      <button type="button" class="button small" data-ds-export-close data-assistant-control="off" aria-label="Close">&times;</button>
     </div>
     <form class="ds-export-form" data-ds-export-form>
       <fieldset class="ds-field">
@@ -105,7 +105,7 @@
       <p class="flash error small" data-role="ds-export-error" hidden></p>
       <p class="flash small" data-role="ds-export-ok" hidden></p>
       <div class="modal-footer">
-        <button type="button" class="button" data-ds-export-close>Cancel</button>
+        <button type="button" class="button" data-ds-export-close data-assistant-control="off">Cancel</button>
         <button type="submit" class="button primary" data-ds-export-go>Export</button>
       </div>
     </form>

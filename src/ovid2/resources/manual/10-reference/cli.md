@@ -37,6 +37,8 @@ Global flags: `--version` prints the installed version; `-v` / `--verbose` raise
 | [`ovid2 install`](#ovid2-install) | Assisted installer and launcher (quick test, and more). |
 | [`ovid2 launch`](#ovid2-launch) | Start, stop or look at an installed Ovid2 (web panel and worker). |
 | [`ovid2 selftest`](#ovid2-selftest) | Run the sample pipeline for real and check its output (the true test). |
+| [`ovid2 voice`](#ovid2-voice) | Local speech sidecar for the Voice page (Whisper + Kokoro on CPU). |
+| [`ovid2 demo`](#ovid2-demo) | Set up and reset the rehearsed demos (voice). |
 | [`ovid2 manual`](#ovid2-manual) | Build, check, preview or read the Ovid2 Manual. |
 | [`ovid2 help`](#ovid2-help) | Look something up in the Ovid2 Manual, in the terminal. |
 
@@ -961,6 +963,67 @@ Run the sample pipeline for real and check its output (the true test).
 | `--engine` `ENGINE` | Engine name (default: the default engine). |  |  |
 | `--keep` | Keep the output tables. |  |  |
 | `--timeout` `TIMEOUT` | Seconds to wait for the run. |  |  |
+| `--json` | Print the result as JSON. |  |  |
+
+## `ovid2 voice`
+
+Whisper + Kokoro on this host's CPU. Audio never leaves the host.
+
+### `ovid2 voice fetch-models`
+
+Download the speech models (one time).
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `--models-dir` `MODELS_DIR` | Voice-models folder (default: $OVID2_VOICE_MODELS_DIR, else $XDG_DATA_HOME/ovid2/voice-models). |  |  |
+| `--stt-model` `NAME` | Whisper model to fetch; repeatable (default: small.en). |  |  |
+| `--force` | Re-download present files. |  |  |
+
+### `ovid2 voice serve`
+
+Serve /stt, /tts, /split and /healthz.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `--bind` `BIND` | host:port (default: 127.0.0.1:8095). |  | `127.0.0.1:8095` |
+| `--allow-remote` | Allow a non-loopback bind. The sidecar does not authenticate callers. |  |  |
+| `--models-dir` `MODELS_DIR` | Voice-models folder (default: $OVID2_VOICE_MODELS_DIR, else $XDG_DATA_HOME/ovid2/voice-models). |  |  |
+| `--stt-model` `STT_MODEL` | faster-whisper model (default: small.en; base.en is the fallback). | `base.en`, `small.en` | `small.en` |
+| `--stt-threads` `STT_THREADS` | Whisper CPU threads. |  | `16` |
+| `--tts-threads` `TTS_THREADS` | Kokoro CPU threads (0 = onnxruntime default). |  |  |
+| `--voice` `VOICE` | Default Kokoro voice. |  | `am_echo` |
+| `--max-audio-seconds` `MAX_AUDIO_SECONDS` | Reject longer clips. |  | `60.0` |
+| `--max-audio-bytes` `MAX_AUDIO_BYTES` | Upload cap. |  | `10485760` |
+| `--max-text-chars` `MAX_TEXT_CHARS` | /tts text cap. |  | `2000` |
+
+### `ovid2 voice probe`
+
+Speak a fixed sentence, transcribe it back, report timings.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `--url` `URL` | Running sidecar to probe (default: http://127.0.0.1:8095). |  | `http://127.0.0.1:8095` |
+| `--in-process` | Load the models in this process instead of calling a server. |  |  |
+| `--models-dir` `MODELS_DIR` | Voice-models folder (default: $OVID2_VOICE_MODELS_DIR, else $XDG_DATA_HOME/ovid2/voice-models). |  |  |
+| `--stt-model` `STT_MODEL` | faster-whisper model (default: small.en; base.en is the fallback). | `base.en`, `small.en` | `small.en` |
+| `--voice` `VOICE` | Voice to speak with. |  | `am_echo` |
+
+## `ovid2 demo`
+
+`ovid2 demo`: set up and reset the rehearsed demos.
+
+### `ovid2 demo voice`
+
+The voice + generative-UI demo.
+
+#### `ovid2 demo voice reset`
+
+Put the voice demo back to its starting state.
+
+| Argument | Description | Choices | Default |
+| --- | --- | --- | --- |
+| `--root` `ROOT` | Demo storage root (default: state dir). |  |  |
+| `--engine` `ENGINE` | Engine config the runs use. |  |  |
 | `--json` | Print the result as JSON. |  |  |
 
 ## `ovid2 manual`

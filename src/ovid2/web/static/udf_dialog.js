@@ -124,7 +124,7 @@ export async function openUdfDialog({ pipeline, table, field, lineage }) {
     '<section data-mode="steps" hidden><ol class="pb-steps" data-steps></ol>' +
     '<div class="pb-add-row"><select data-add-op aria-label="Function to add">' +
     ops.map((o) => '<option value="' + esc(o.name) + '">' + esc(o.name) + " — " + esc(o.summary) + "</option>").join("") +
-    '</select><button type="button" class="button small" data-add>+ add</button></div></section>' +
+    '</select><button type="button" class="button small" data-add data-assistant-control="off">+ add</button></div></section>' +
 
     '<section data-mode="library" hidden><label class="pb-param is-wide"><span>chain</span><select data-chain>' +
     chains.map((c) => '<option value="' + esc(c.name) + '">' + esc(c.name) + " (" + esc(c.scope) + ", " + c.steps + " steps)</option>").join("") +
@@ -144,8 +144,8 @@ export async function openUdfDialog({ pipeline, table, field, lineage }) {
     '<option value="all_tables">every table (*)</option></select></label>' +
     '<ul class="pb-errors" data-errors hidden></ul>' +
     '<footer class="nv-udf-actions"><span class="pb-status small" data-status></span>' +
-    '<button type="button" class="button" value="cancel" data-cancel>Cancel</button>' +
-    '<button type="button" class="button primary" data-apply>Apply</button></footer></form>';
+    '<button type="button" class="button" value="cancel" data-cancel data-assistant-control="off">Cancel</button>' +
+    '<button type="button" class="button primary" data-apply data-assistant-control="off">Apply</button></footer></form>';
   document.body.appendChild(dlg);
   const $ = (s) => dlg.querySelector(s);
   const $$ = (s) => Array.from(dlg.querySelectorAll(s));
@@ -191,7 +191,7 @@ export async function openUdfDialog({ pipeline, table, field, lineage }) {
       ...columns.filter((c) => c.toLowerCase().startsWith(lw)).map((c) => ({ t: c, k: "col" })),
       ...fnCache.filter((f) => f.startsWith(lw)).map((f) => ({ t: f + "(", k: "fn" })),
     ].slice(0, 12);
-    box.innerHTML = hits.map((h) => '<button type="button" class="nv-ac is-' + h.k + '" data-ins="' + esc(h.t) + '">' + esc(h.t) + "</button>").join("");
+    box.innerHTML = hits.map((h) => '<button type="button" class="nv-ac is-' + h.k + '" data-ins="' + esc(h.t) + '" data-assistant-control="off">' + esc(h.t) + "</button>").join("");
     box.querySelectorAll("[data-ins]").forEach((b) => b.addEventListener("click", () => {
       const before = exprEl.value.slice(0, pos - word.length), after = exprEl.value.slice(pos);
       exprEl.value = before + b.dataset.ins + after;
@@ -214,7 +214,7 @@ export async function openUdfDialog({ pipeline, table, field, lineage }) {
       const li = document.createElement("li");
       li.className = "pb-step";
       li.innerHTML = '<div class="pb-step-head"><span class="pb-step-summary mono">' + esc(step.op) + '</span><span class="pb-step-tools">' +
-        '<button type="button" class="icon-button" data-up title="Move up">↑</button><button type="button" class="icon-button" data-rm title="Remove">✕</button></span></div>';
+        '<button type="button" class="icon-button" data-up title="Move up" data-assistant-control="off">↑</button><button type="button" class="icon-button" data-rm title="Remove" data-assistant-control="off">✕</button></span></div>';
       const body = document.createElement("div");
       body.className = "pb-form";
       const props = (op && op.params_schema.properties) || {};

@@ -38,6 +38,10 @@ relayed verbatim to the browser as Server-Sent Events by
                 web tier persists it and opens step 1 (+ ``plan_id``)
 ``refusal``     ``code`` (closed list), ``message`` — the request is not
                 supported; the turn ends without the general model
+``ui_component`` ``id``, ``component``, ``props`` — voice mode only: show one
+                existing catalogue component (``ovid2.genui``); the web tier
+                checks the references and the role, renders the existing
+                partial and adds ``html`` (or turns it into a ``refusal``)
 ``error``       ``code``, ``message``
 ``done``        ``route``, ``elapsed_ms``, ``ok``
 ==============  ==========================================================
@@ -76,6 +80,7 @@ EVENT_TYPES: frozenset[str] = frozenset(
         "draft_form",
         "plan",
         "refusal",
+        "ui_component",
     }
 )
 

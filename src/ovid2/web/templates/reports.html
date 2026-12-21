@@ -35,8 +35,8 @@
       </h1>
     </div>
     <div class="page-actions">
-      <button type="button" class="button" data-tab-btn="sources">{{ icons.icon("database", size=15) }} Sources</button>
-      <button type="button" class="button primary" data-new-report {% if not can_write %}disabled title="Requires the run-reports capability"{% endif %}>{{ icons.icon("plus", size=15) }} New report</button>
+      <button type="button" class="button" data-tab-btn="sources" data-assistant-control="show-sources" data-assistant-item="header">{{ icons.icon("database", size=15) }} Sources</button>
+      <button type="button" class="button primary" data-new-report data-assistant-control="off" {% if not can_write %}disabled title="Requires the run-reports capability"{% endif %}>{{ icons.icon("plus", size=15) }} New report</button>
     </div>
   </header>
 
@@ -45,23 +45,23 @@
   <div class="rs-layout">
     <nav class="rs-side" aria-label="Report library">
       <p class="rs-side-group">Library</p>
-      <button type="button" class="rs-side-item" data-scope="all" aria-current="true">{{ icons.icon("layers", size=15) }}<span>All reports</span><span class="rs-count" data-count="all"></span></button>
-      <button type="button" class="rs-side-item" data-scope="mine">{{ icons.icon("file", size=15) }}<span>My reports</span></button>
-      <button type="button" class="rs-side-item" data-scope="shared">{{ icons.icon("share", size=15) }}<span>Shared with me</span></button>
-      <button type="button" class="rs-side-item" data-scope="favorites">{{ icons.icon("star", size=15) }}<span>Favourites</span></button>
-      <button type="button" class="rs-side-item" data-scope="archived">{{ icons.icon("trash", size=15) }}<span>Archived</span></button>
+      <button type="button" class="rs-side-item" data-scope="all" data-assistant-control="scope" data-assistant-item="all" aria-current="true">{{ icons.icon("layers", size=15) }}<span>All reports</span><span class="rs-count" data-count="all"></span></button>
+      <button type="button" class="rs-side-item" data-scope="mine" data-assistant-control="scope" data-assistant-item="mine">{{ icons.icon("file", size=15) }}<span>My reports</span></button>
+      <button type="button" class="rs-side-item" data-scope="shared" data-assistant-control="scope" data-assistant-item="shared">{{ icons.icon("share", size=15) }}<span>Shared with me</span></button>
+      <button type="button" class="rs-side-item" data-scope="favorites" data-assistant-control="scope" data-assistant-item="favorites">{{ icons.icon("star", size=15) }}<span>Favourites</span></button>
+      <button type="button" class="rs-side-item" data-scope="archived" data-assistant-control="scope" data-assistant-item="archived">{{ icons.icon("trash", size=15) }}<span>Archived</span></button>
       <p class="rs-side-group">Folders</p>
       <div data-folders><p class="note small">No folders yet.</p></div>
       <p class="rs-side-group">Data</p>
-      <button type="button" class="rs-side-item" data-tab-btn="sources">{{ icons.icon("database", size=15) }}<span>Report sources</span></button>
+      <button type="button" class="rs-side-item" data-tab-btn="sources" data-assistant-control="show-sources" data-assistant-item="sidebar">{{ icons.icon("database", size=15) }}<span>Report sources</span></button>
     </nav>
 
     <div class="rs-main">
       <div data-tab="reports">
         <div class="rs-toolbar">
-          <input type="search" class="rs-search" placeholder="Search title, description, tags…" aria-label="Search reports" data-q>
-          <select data-tag aria-label="Filter by tag"><option value="">Any tag</option></select>
-          <select data-sort aria-label="Sort">
+          <input type="search" class="rs-search" placeholder="Search title, description, tags…" aria-label="Search reports" data-q data-url-filter>
+          <select data-tag data-assistant-control="tag-filter" aria-label="Filter by tag"><option value="">Any tag</option></select>
+          <select data-sort data-assistant-control="sort" aria-label="Sort">
             <option value="updated">Recently updated</option>
             <option value="title">Title</option>
             <option value="created">Recently created</option>
@@ -73,16 +73,16 @@
       <div data-tab="sources" hidden>
         <div class="rs-toolbar">
           <input type="search" class="rs-search" placeholder="Search sources (title, batch, id)…" aria-label="Search sources" data-src-q>
-          <select data-src-kind aria-label="Source kind"><option value="">All kinds</option></select>
-          <button type="button" class="button small" data-trend {% if not can_write %}disabled{% endif %} title="Combine 2+ health sources into a trend source">{{ icons.icon("activity", size=14) }} Build trend</button>
-          <button type="button" class="button small" data-tab-btn="reports">{{ icons.icon("chevron-left", size=14) }} Back to reports</button>
+          <select data-src-kind data-assistant-control="source-kind" aria-label="Source kind"><option value="">All kinds</option></select>
+          <button type="button" class="button small" data-trend data-assistant-control="off" {% if not can_write %}disabled{% endif %} title="Combine 2+ health sources into a trend source">{{ icons.icon("activity", size=14) }} Build trend</button>
+          <button type="button" class="button small" data-tab-btn="reports" data-assistant-control="back-to-reports">{{ icons.icon("chevron-left", size=14) }} Back to reports</button>
         </div>
         <p class="rs-ingest-row">
-          <select class="mono rs-ingest" data-ingest-id aria-label="Run to ingest">
+          <select class="mono rs-ingest" data-ingest-id data-assistant-control="off" aria-label="Run to ingest">
             <option value="">(choose a past run)</option>
             {% for r in ingestable_runs %}<option value="{{ r.instance_id }}">{{ r.instance_id }} &middot; {{ r.pipeline or '?' }} &middot; {{ r.status | lower }}</option>{% endfor %}
           </select>
-          <button type="button" class="button small" data-ingest-btn {% if not can_write %}disabled{% endif %}>Ingest</button>
+          <button type="button" class="button small" data-ingest-btn data-assistant-control="off" {% if not can_write %}disabled{% endif %}>Ingest</button>
           {{ help.tip("Sources are created automatically when a run finishes. Ingest an older run to add its artifacts as a source.") }}
         </p>
         <div class="rs-sources" data-sources><p class="note">Loading…</p></div>
@@ -105,8 +105,8 @@
       <label>Tags <input type="text" name="tags" placeholder="comma separated"></label>
       <ul class="pb-errors" data-new-errors hidden></ul>
       <div class="rs-dialog-actions">
-        <button type="button" class="button" value="cancel" data-close>Cancel</button>
-        <button type="submit" class="button primary" value="ok">{{ icons.icon("check", size=14) }} Create</button>
+        <button type="button" class="button" value="cancel" data-close data-assistant-control="off">Cancel</button>
+        <button type="submit" class="button primary" value="ok" data-assistant-control="off">{{ icons.icon("check", size=14) }} Create</button>
       </div>
     </form>
   </dialog>

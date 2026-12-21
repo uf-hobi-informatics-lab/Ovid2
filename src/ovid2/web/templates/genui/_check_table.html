@@ -1,0 +1,31 @@
+{#- Generative UI: check_table. Rows come from the run's repair context
+    (aggregate only, no row values); the model only named the run. -#}
+{% import "_cards.html" as cards %}
+{% import "_help.html" as help %}
+<div data-genui="check_table" data-genui-stage='{{ c.ids | tojson }}'>
+{% call cards.card(c.pipeline or c.instance_id, href=c.href, icon="shield-check", sub="Health report", pill=c.failures ~ " failed", pill_cls="is-err" if c.failures else "is-ok", tone="err" if c.failures else "ok") %}
+  {%- if c.rows %}
+  <table class="health-metric-table">
+    <thead>
+      <tr><th>Check</th><th>Severity</th><th>Source table</th><th>Metric</th><th>Columns</th><th>Value</th><th>Threshold</th><th>Fix</th></tr>
+    </thead>
+    <tbody>
+      {%- for r in c.rows %}
+      <tr class="health-metric-exc">
+        <td class="mono small">{{ r.check }}</td>
+        <td class="mono small">{{ r.severity }}</td>
+        <td class="mono small">{{ r.table or "—" }}</td>
+        <td class="mono small">{{ r.metric or "—" }}</td>
+        <td class="mono small">{{ r.columns or "—" }}</td>
+        <td class="mono small">{{ r.value if r.value is not none else "—" }}</td>
+        <td class="mono small">{{ r.threshold if r.threshold is not none else "—" }}</td>
+        <td class="mono small">{{ r.fix or "—" }}{% if r.hint %} {{ help.tip(r.hint) }}{% endif %}</td>
+      </tr>
+      {%- endfor %}
+    </tbody>
+  </table>
+  {%- else %}
+  <p class="small">No failed checks.</p>
+  {%- endif %}
+{% endcall %}
+</div>

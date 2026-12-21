@@ -265,6 +265,7 @@
     var closeBtn = el("button", "cmdk-close", "\u00d7");
     closeBtn.type = "button";
     closeBtn.setAttribute("data-cmdk-close", "");
+    closeBtn.setAttribute("data-assistant-control", "search-close");
     closeBtn.setAttribute("aria-label", "Close search");
     closeBtn.title = "Close (Esc)";
     head.appendChild(closeBtn);

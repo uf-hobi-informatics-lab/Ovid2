@@ -9,7 +9,7 @@
   {{ form.page_head(("New mapper for " ~ pipeline) if mode == 'new' else ("Edit mapper: " ~ pipeline ~ "/" ~ table),
                     back_url="/pipeline-packages/" ~ pipeline, back_label="back to " ~ pipeline, error=error) }}
 
-  <form method="post"
+  <form data-assistant-form method="post"
         action="{% if mode == 'new' %}/pipeline-packages/{{ pipeline }}/mappers/new{% else %}/pipeline-packages/{{ pipeline }}/mappers/{{ table }}/edit{% endif %}"
         class="edit-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

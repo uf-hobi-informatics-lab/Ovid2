@@ -640,7 +640,7 @@ class PipelineBuilder {
       }
       chips.innerHTML = c.map(([slot, label, value]) =>
         '<button type="button" class="graph-chip' + (value === "ok" ? " is-custom" : /error/.test(value) ? " is-missing" : "") +
-        '" data-goto="' + slot + '"><span class="graph-chip-label">' + esc(label) + '</span><span class="graph-chip-value">' + esc(value) + "</span></button>").join("");
+        '" data-goto="' + slot + '" data-assistant-control="graph-chip" data-assistant-item="' + slot + '"><span class="graph-chip-label">' + esc(label) + '</span><span class="graph-chip-value">' + esc(value) + "</span></button>").join("");
       chips.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => this.goTo(b.dataset.goto)));
     }
   }
@@ -674,6 +674,8 @@ class PipelineBuilder {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "builder-req-link";
+          btn.setAttribute("data-assistant-control", "requirement");
+          btn.setAttribute("data-assistant-item", r.step);
           btn.textContent = r.text;
           btn.addEventListener("click", () => this.goTo(r.step));
           li.appendChild(btn);

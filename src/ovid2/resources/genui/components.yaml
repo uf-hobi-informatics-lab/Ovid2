@@ -1,0 +1,65 @@
+# Generative-UI component catalogue (closed list).
+#
+# In voice mode Agent Ovid may only *pick* one of these existing
+# components (drawn as a card in the panel) and fill its props; it never
+# makes new UI. Each component's
+# props are checked against resources/schemas/genui/<id>.v1.json, then the
+# web tier (ovid2.web.services.genui_svc) checks every reference against
+# live names (`choices`: prop -> source), checks the user's own role holds
+# `capability`, reads the facts itself and renders the existing Jinja
+# partial templates/genui/_<id>.html.
+#
+# Schema: resources/schemas/genui/components.v1.json.
+# ADR: .opencode/knowledge/delta/adr-voice-genui.md.
+v: 1
+
+components:
+  - id: dataset_card
+    label: Dataset
+    summary: >-
+      Show one saved address (an input or output location) and the tables it
+      holds. Use it when the user asks to load, open or show data.
+    capability: view_runs
+    choices:
+      address: addresses
+
+  - id: run_form
+    label: Run form
+    summary: >-
+      A form, pre-filled, that starts a workflow (workflow) or a saved
+      pipeline config (pipeline_config), optionally on an input address.
+      Give exactly one of workflow / pipeline_config. The user presses Run;
+      you never start it yourself.
+    capability: submit_jobs
+    choices:
+      workflow: workflows
+      pipeline_config: pipeline_configs
+      input_address: addresses
+
+  - id: run_card
+    label: Run status
+    summary: >-
+      The live status card of one workflow run (workflow_run_id) or one job
+      (job_id). Use it to show how a run is going or how it ended.
+    capability: view_runs
+    choices: {}
+
+  - id: check_table
+    label: Failed checks
+    summary: >-
+      The failed health checks of one health run (instance_id of the health
+      job), with counts, severity and the recommended fix. Use it when the
+      user asks what went wrong.
+    capability: view_runs
+    choices: {}
+
+  - id: fix_form
+    label: Fix form
+    summary: >-
+      A form, pre-filled, that adds one fixer to a pipeline package's fixer
+      chain for one table and column. The fixer must be one the failed check
+      (instance_id) recommends. The user presses Apply; you never save it.
+    capability: manage_config
+    choices:
+      package: pipeline_packages
+      fixer: fixers

@@ -6,8 +6,8 @@
   <div class="page-header">
     <h1>ovid-mark {{ help.tip("Dev-only preview of the animated Ovid2 logo web component (static/ovid_mark.js). Pick a state, or let the autoplay loop cycle through every state. The same element drives the topbar mark and the favicon. Served only when OVID2_DEPLOYMENT=dev.") }}</h1>
     <div class="page-actions">
-      <label class="ovm-demo-auto"><input type="checkbox" data-ovm-autoplay> Autoplay</label>
-      <button class="button small" type="button" data-ovm-flick>flick()</button>
+      <label class="ovm-demo-auto"><input type="checkbox" data-ovm-autoplay data-assistant-control="autoplay"> Autoplay</label>
+      <button class="button small" type="button" data-ovm-flick data-assistant-control="flick">flick()</button>
     </div>
   </div>
 
@@ -16,7 +16,7 @@
     <div class="ovm-demo-states" role="group" aria-label="Mark state">
       {% for s in states %}
         <button class="button small{% if s == 'idle' %} primary{% endif %}" type="button"
-                data-ovm-state="{{ s }}" aria-pressed="{{ 'true' if s == 'idle' else 'false' }}">{{ s }}</button>
+                data-ovm-state="{{ s }}" data-assistant-control="mark-state" data-assistant-item="{{ s }}" aria-pressed="{{ 'true' if s == 'idle' else 'false' }}">{{ s }}</button>
       {% endfor %}
     </div>
     <p class="mono small" data-ovm-log>state: idle</p>

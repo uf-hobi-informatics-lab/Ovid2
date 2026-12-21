@@ -33,6 +33,7 @@ import yaml
 
 __all__ = [
     "REFUSAL_CODES",
+    "FormPrecheck",
     "Operation",
     "OperationCatalogue",
     "OperationError",
@@ -56,6 +57,7 @@ REFUSAL_CODES: tuple[str, ...] = (
     "bypass_gate",
     "unsupported_operation",
     "insufficient_role",
+    "human_saves",
 )
 
 _PLACEHOLDER = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
@@ -189,6 +191,17 @@ class OperationCatalogue:
     operations: tuple[Operation, ...]
     refusals: dict[str, str] = field(default_factory=dict)
     precheck: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    form_precheck: FormPrecheck | None = None
+
+
+@dataclass(frozen=True)
+class FormPrecheck:
+    """Save / submit requests refused while an editable form is open."""
+
+    code: str
+    phrases: tuple[tuple[str, ...], ...]
+    unless: frozenset[str]
+    max_words: int
 
 
 def _schema() -> dict[str, Any]:
@@ -285,10 +298,22 @@ def _parse(doc: Any) -> OperationCatalogue:
         (str(p["code"]), tuple(str(x).lower() for x in p["phrases"]))
         for p in doc.get("precheck") or ()
     )
+    fp = doc.get("form_precheck")
+    form_pre = (
+        FormPrecheck(
+            code=str(fp["code"]),
+            phrases=tuple(tuple(str(x).split()) for x in fp["phrases"]),
+            unless=frozenset(str(x) for x in fp.get("unless") or ()),
+            max_words=int(fp["max_words"]),
+        )
+        if fp
+        else None
+    )
     return OperationCatalogue(
         operations=tuple(ops),
         refusals={k: " ".join(str(v).split()) for k, v in doc["refusals"].items()},
         precheck=pre,
+        form_precheck=form_pre,
     )
 
 
@@ -318,12 +343,31 @@ def refusal_message(code: str, reason: str = "") -> str:
     return f"{base} ({reason})" if reason else base
 
 
-def precheck(text: str) -> str | None:
-    """Return a refusal code when ``text`` hits a pre-check phrase, else ``None``."""
+_WORD = re.compile(r"[a-z]+")
+
+
+def precheck(text: str, *, form_open: bool = False) -> str | None:
+    """Return a refusal code when ``text`` hits a pre-check phrase, else ``None``.
+
+    Args:
+        text: The user's latest message.
+        form_open: The user has an editable form open (``ui_context.form``):
+            a short request to save / submit it is refused with
+            ``human_saves`` — Agent Ovid fills fields, only a person saves.
+    """
+    cat = load_operations()
     low = " ".join(str(text or "").lower().split())
-    for code, phrases in load_operations().precheck:
+    for code, phrases in cat.precheck:
         if any(p in low for p in phrases):
             return code
+    fp = cat.form_precheck
+    if form_open and fp is not None:
+        words = _WORD.findall(low.replace("'", ""))
+        if words and len(words) <= fp.max_words and not fp.unless & set(words):
+            for phrase in fp.phrases:
+                n = len(phrase)
+                if any(tuple(words[i : i + n]) == phrase for i in range(len(words) - n + 1)):
+                    return fp.code
     return None
 
 

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ovid2/genui/run_card.v1.json",
+  "title": "run_card props",
+  "description": "The live status card of one workflow run or one job. The server reads the status; the model only names the run.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "workflow_run_id": {"type": "string", "minLength": 1, "maxLength": 96, "pattern": "^[A-Za-z0-9_.:-]+$"},
+    "job_id": {"type": "string", "minLength": 1, "maxLength": 96, "pattern": "^[A-Za-z0-9_.:-]+$"}
+  },
+  "oneOf": [
+    {"required": ["workflow_run_id"], "not": {"required": ["job_id"]}},
+    {"required": ["job_id"], "not": {"required": ["workflow_run_id"]}}
+  ]
+}

@@ -51,7 +51,7 @@
   {% if flash %}<p class="flash-ok">{{ flash }}</p>{% endif %}
   {% if error %}<p class="flash-error">{{ error }}</p>{% endif %}
 
-  <form method="post" action="/submit" class="submit-form job-builder" id="submit-form"
+  <form data-assistant-form method="post" action="/submit" class="submit-form job-builder" id="submit-form"
         data-visibility-root
         data-kind="{{ preselect_kind or 'etl' }}"
         data-plan-url="/api/v1/pipeline-packages/">
@@ -61,7 +61,7 @@
 
       <!-- 1. Job type + pipeline ------------------------------------- -->
       <details class="builder-section" data-builder-section="pipeline" open>
-        <summary class="builder-summary">
+        <summary class="builder-summary" data-assistant-control="pipeline-section">
           <span class="builder-step" aria-hidden="true">1</span>
           <span class="builder-summary-title">Job &amp; pipeline</span>
           <span class="builder-summary-value" data-summary="pipeline">not chosen</span>
@@ -94,7 +94,7 @@
             {% if preselect_pipeline and preselect_pipeline not in known %}
               <li class="pipeline-card" role="option" data-pipeline="{{ preselect_pipeline }}" data-group="package"
                   data-kinds="{{ package_kinds.get(preselect_pipeline, []) | join(' ') }}" aria-selected="false">
-                <button type="button" class="tree-icon sb-card-badge" aria-label="Choose {{ preselect_pipeline }}">{{ icons.icon("workflow", size=16) }}<span class="tree-check" aria-hidden="true">{{ icons.icon("check", size=10) }}</span></button>
+                <button type="button" class="tree-icon sb-card-badge" data-assistant-control="off" aria-label="Choose {{ preselect_pipeline }}">{{ icons.icon("workflow", size=16) }}<span class="tree-check" aria-hidden="true">{{ icons.icon("check", size=10) }}</span></button>
                 <span class="pipeline-card-body"><span class="pipeline-card-name">{{ preselect_pipeline }}</span><span class="pipeline-card-sub small">from pipeline</span></span>
               </li>
             {% endif %}
@@ -103,7 +103,7 @@
               <li class="pipeline-card" role="option" data-pipeline="{{ p.name }}" data-group="package"
                   data-kinds="{{ pk | join(' ') }}"
                   data-sub="{{ p.mappers_type }}" aria-selected="false">
-                <button type="button" class="tree-icon sb-card-badge" aria-label="Choose {{ p.name }}">{{ icons.icon("workflow", size=16) }}<span class="tree-check" aria-hidden="true">{{ icons.icon("check", size=10) }}</span></button>
+                <button type="button" class="tree-icon sb-card-badge" data-assistant-control="off" aria-label="Choose {{ p.name }}">{{ icons.icon("workflow", size=16) }}<span class="tree-check" aria-hidden="true">{{ icons.icon("check", size=10) }}</span></button>
                 <span class="pipeline-card-body">
                   <span class="pipeline-card-name">{{ p.name }}</span>
                   <span class="pipeline-card-sub small"><span class="pl-kind-label">{{ p.mappers_type or "package" }}</span>{% if p.formatter_count %} &middot; {{ p.formatter_count }} formatters{% endif %}</span>
@@ -113,7 +113,7 @@
             {% for g in generic_labels %}
               <li class="pipeline-card" role="option" data-pipeline="{{ g }}" data-group="generic"
                   data-sub="generic label" aria-selected="false">
-                <button type="button" class="tree-icon sb-card-badge" aria-label="Choose {{ g }}">{{ icons.icon("shield-check", size=16) }}<span class="tree-check" aria-hidden="true">{{ icons.icon("check", size=10) }}</span></button>
+                <button type="button" class="tree-icon sb-card-badge" data-assistant-control="off" aria-label="Choose {{ g }}">{{ icons.icon("shield-check", size=16) }}<span class="tree-check" aria-hidden="true">{{ icons.icon("check", size=10) }}</span></button>
                 <span class="pipeline-card-body">
                   <span class="pipeline-card-name">{{ g }}</span>
                   <span class="pipeline-card-sub small"><span class="pl-kind-label">generic</span> &middot; EDC / health label</span>
@@ -142,7 +142,7 @@
       <!-- 2. Input · 3. Output ------------------------------------------ -->
       {% for role, title, step in [("input", "Input", 2), ("output", "Output", 3)] %}
       <details class="builder-section" data-builder-section="{{ role }}">
-        <summary class="builder-summary">
+        <summary class="builder-summary" data-assistant-control="location-section" data-assistant-item="{{ role }}" data-assistant-label="Input / Output section">
           <span class="builder-step" aria-hidden="true">{{ step }}</span>
           <span class="builder-summary-title">{{ title }} {{ help.tip(("Where the run reads from" if role == "input" else "Where the run writes to") ~ ": an exact location — a folder, or DATABASE/SCHEMA in a warehouse. Pick a saved location or browse a storage account.") }}</span>
           <span class="builder-summary-value" data-summary="{{ role }}">not chosen</span>
@@ -160,7 +160,7 @@
 
       <!-- 4. Options (optional) --------------------------------------- -->
       <details class="builder-section builder-optional" data-builder-section="options">
-        <summary class="builder-summary">
+        <summary class="builder-summary" data-assistant-control="options-section">
           <span class="builder-step is-optional" aria-hidden="true">{{ icons.icon("sliders", size=14) }}</span>
           <span class="builder-summary-title">Options</span>
           <span class="builder-summary-value" data-summary="options">defaults &mdash; optional</span>
@@ -169,10 +169,10 @@
         <div class="builder-body">
 
           <details class="builder-sub" id="tables-card" data-builder-sub="tables" data-show-kind-flag="tables_mode!=none">
-            <summary>{{ icons.icon("table", size=16) }} Tables <span class="count-badge" id="tables-count" hidden></span></summary>
+            <summary data-assistant-control="tables-section">{{ icons.icon("table", size=16) }} Tables <span class="count-badge" id="tables-count" hidden></span></summary>
             <div class="picker-toolbar" id="tables-toolbar" hidden>
-              <button type="button" class="button small" data-select="all">Select all</button>
-              <button type="button" class="button small ghost" data-select="none">Select none</button>
+              <button type="button" class="button small" data-select="all" data-assistant-control="off">Select all</button>
+              <button type="button" class="button small ghost" data-select="none" data-assistant-control="off">Select none</button>
               <span class="picker-search">
                 {{ icons.icon("search", size=14) }}
                 <input type="text" id="tables-filter" placeholder="Filter tables&hellip;">
@@ -185,7 +185,7 @@
           </details>
 
           <details class="builder-sub" id="transformations-card" data-builder-sub="stages" data-show-kind-flag="uses_transformations">
-            <summary>{{ icons.icon("layers", size=16) }} Transformations {{ help.tip("The ETL stages, run in order. Untick one to skip it.") }}</summary>
+            <summary data-assistant-control="transformations-section">{{ icons.icon("layers", size=16) }} Transformations {{ help.tip("The ETL stages, run in order. Untick one to skip it.") }}</summary>
             <div id="transformations-list" class="stage-list">
               <p class="note">Choose a pipeline to see its transformation plan.</p>
             </div>
@@ -193,7 +193,7 @@
           </details>
 
           <details class="builder-sub" id="health-card" data-builder-sub="cycle" data-show-kind-flag="health_selection" hidden>
-            <summary>{{ icons.icon("check", size=16) }} Report cycle</summary>
+            <summary data-assistant-control="report-cycle-section">{{ icons.icon("check", size=16) }} Report cycle</summary>
             <label class="builder-field">Report cycle (package)
               <select id="health-package-select" name="packages">
                 {% for pkg in health_packages %}
@@ -205,10 +205,10 @@
           </details>
 
           <details class="builder-sub" id="checks-card" data-builder-sub="checks" data-show-kind-flag="health_selection" hidden>
-            <summary>{{ icons.icon("check-square", size=16) }} Checks <span class="count-badge" id="checks-count" hidden></span> {{ help.tip("Leave all ticked to run the whole report cycle.") }}</summary>
+            <summary data-assistant-control="checks-section">{{ icons.icon("check-square", size=16) }} Checks <span class="count-badge" id="checks-count" hidden></span> {{ help.tip("Leave all ticked to run the whole report cycle.") }}</summary>
             <div class="picker-toolbar" id="checks-toolbar" hidden>
-              <button type="button" class="button small" data-select="all">Select all</button>
-              <button type="button" class="button small ghost" data-select="none">Select none</button>
+              <button type="button" class="button small" data-select="all" data-assistant-control="off">Select all</button>
+              <button type="button" class="button small ghost" data-select="none" data-assistant-control="off">Select none</button>
               <span class="picker-search">
                 {{ icons.icon("search", size=14) }}
                 <input type="text" id="checks-filter" placeholder="Filter checks&hellip;">
@@ -219,7 +219,7 @@
           </details>
 
           <details class="builder-sub" id="engine-subcard" data-builder-sub="engine">
-            <summary>{{ icons.icon("engines", size=16) }} Engine &amp; overrides</summary>
+            <summary data-assistant-control="engine-section">{{ icons.icon("engines", size=16) }} Engine &amp; overrides</summary>
             {% set chosen_engine = preselect_engine or 'pyspark' %}
             {% set engine_names = engines | map(attribute='name') | list %}
             <div class="engine-chips" role="radiogroup" aria-label="Engine">
@@ -253,7 +253,7 @@
               {{ help.tip("Fail the move when a column's type does not match the CDM declaration.") }}
             </label>
             <details class="builder-sub builder-advanced" id="advanced-subcard" data-show-kind-flag="uses_engine_overrides|allows_extra_mounts">
-              <summary>{{ icons.icon("sliders", size=14) }} Advanced</summary>
+              <summary data-assistant-control="advanced">{{ icons.icon("sliders", size=14) }} Advanced</summary>
               <label id="sf-account-row" class="builder-field" data-show-kind-flag="uses_engine_overrides" data-show-engine-family="snowpark">Snowflake ACCOUNT override
                 {{ help.tip("Run against a different Snowflake account than the warehouse's connection.") }}
                 <input type="text" name="sf_account" placeholder="optional">

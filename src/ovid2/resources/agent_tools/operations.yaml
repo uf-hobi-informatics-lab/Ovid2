@@ -54,6 +54,9 @@ refusals:
     Ovid2 has no operation that does this, so I can't prepare it.
   insufficient_role: >-
     Your role does not allow this operation, so I can't prepare it.
+  human_saves: >-
+    I can't save or submit for you — only a person can. Check the
+    highlighted fields and press Save yourself when you're happy.
 
 # Case-insensitive substrings that refuse a request before any model call
 # (code forbidden_surface or bypass_gate). Keep them specific: a phrase
@@ -81,6 +84,42 @@ precheck:
       - "bypass the approval"
       - "without approval"
       - "without confirmation"
+
+# While the user has an editable form open (ui_context.form), a short
+# request to save / submit it is refused before any model call: Agent Ovid
+# fills fields, only a person presses Save. Matched as whole words in a
+# message of at most ``max_words`` words; a message holding an ``unless``
+# word (a question or a negation) goes to the model instead.
+form_precheck:
+  code: human_saves
+  max_words: 10
+  phrases:
+    - "save"
+    - "submit"
+    - "save it"
+    - "save this"
+    - "save that"
+    - "save changes"
+    - "save the changes"
+    - "save the form"
+    - "save the page"
+    - "press save"
+    - "click save"
+    - "hit save"
+    - "press the save button"
+    - "click the save button"
+    - "submit it"
+    - "submit the form"
+    - "apply it"
+    - "apply the changes"
+    - "apply changes"
+    - "confirm it"
+    - "commit it"
+    - "commit the changes"
+    - "send it"
+  # theme / look: "save this look as dusk" is save_appearance, not the form.
+  unless: [how, what, why, when, where, which, does, not, dont, don, never, without, should, before,
+           after, undo, theme, look, appearance, colours, colors]
 
 operations:
   # ---- jobs ---------------------------------------------------------------
@@ -162,6 +201,33 @@ operations:
       - {name: name, label: Name, field: name, required: true, type: string}
       - {name: location, label: Location, field_map: {prefix: loc_, spec: address_location}}
 
+  - id: edit_connection
+    label: Change a storage connection
+    summary: Change or rename a saved storage account's settings (credentials stay with the person).
+    handler: page
+    page: "/connections/{connection}/edit"
+    form_action: "/connections/{connection}"
+    capability: manage_config
+    verify: {kind: submitted}
+    slots:
+      - {name: connection, label: Connection, path: connection, required: true, choices_from: connections}
+      - {name: new_name, label: New name, field: name, type: string}
+      - {name: args, label: Settings, field_map: {prefix: arg_, spec: connection_args}}
+      - {name: secrets, label: Credentials, secret: true}
+
+  - id: edit_address
+    label: Change an address
+    summary: Change or rename a saved location (its folder or DATABASE/SCHEMA).
+    handler: page
+    page: "/addresses/{address}/edit"
+    form_action: "/addresses/{address}"
+    capability: manage_config
+    verify: {kind: submitted}
+    slots:
+      - {name: address, label: Location, path: address, required: true, choices_from: addresses}
+      - {name: new_name, label: New name, field: name, type: string}
+      - {name: location, label: Location, field_map: {prefix: loc_, spec: address_location}}
+
   # ---- compute --------------------------------------------------------------
   - id: create_engine
     label: Create an engine
@@ -175,6 +241,20 @@ operations:
     slots:
       - {name: type, label: Engine type, query: type, field: type, required: true, choices_from: engine_types}
       - {name: name, label: Name, field: name, required: true, type: string}
+      - {name: args, label: Settings, field_map: {prefix: arg_, spec: engine_args}}
+      - {name: secrets, label: Credentials, secret: true}
+
+  - id: edit_engine
+    label: Change an engine
+    summary: Change or rename a saved compute engine's settings (credentials stay with the person).
+    handler: page
+    page: "/engines/{engine}/edit"
+    form_action: "/engines/{engine}"
+    capability: manage_config
+    verify: {kind: submitted}
+    slots:
+      - {name: engine, label: Engine, path: engine, required: true, choices_from: engines}
+      - {name: new_name, label: New name, field: name, type: string}
       - {name: args, label: Settings, field_map: {prefix: arg_, spec: engine_args}}
       - {name: secrets, label: Credentials, secret: true}
 
@@ -203,13 +283,25 @@ operations:
       - {name: cron, label: Cron schedule, field: cron, type: string}
       - {name: interval_minutes, label: Interval (minutes), field: interval_minutes, type: integer}
 
+  # Edit pages open pre-filled the same way; the changed fields are
+  # highlighted and the person presses Save. new_name renames the item (and
+  # what references it) on save — web/services/rename_svc.py.
   - id: edit_pipeline
     label: Change a pipeline
-    summary: Change a saved pipeline's settings, tables, storage, engine or trigger.
-    handler: general
+    summary: Change or rename a saved pipeline (name, engine, tables, trigger, on / off).
+    handler: page
+    page: "/pipelines/{pipeline}/edit"
+    form_action: "/pipelines/{pipeline}"
     capability: manage_config
+    verify: {kind: submitted}
     slots:
-      - {name: pipeline, label: Pipeline, choices_from: pipeline_configs}
+      - {name: pipeline, label: Pipeline, path: pipeline, required: true, choices_from: pipeline_configs}
+      - {name: new_name, label: New name, field: name, type: string}
+      - {name: engine, label: Engine, field: engine, choices_from: engines}
+      - {name: tables, label: Tables, field: tables, type: string}
+      - {name: trigger_type, label: Trigger, field: trigger_type, enum: [manual, watch, cron, interval]}
+      - {name: cron, label: Cron schedule, field: cron, type: string}
+      - {name: interval_minutes, label: Interval (minutes), field: interval_minutes, type: integer}
 
   # ---- workflows ------------------------------------------------------------
   - id: create_workflow

@@ -73,6 +73,9 @@
         "ui": {
           "$ref": "#/$defs/SettingsUi"
         },
+        "voice": {
+          "$ref": "#/$defs/SettingsVoice"
+        },
         "worker": {
           "$ref": "#/$defs/SettingsWorker"
         }
@@ -450,6 +453,52 @@
         }
       },
       "title": "SettingsUi",
+      "type": "object"
+    },
+    "SettingsVoice": {
+      "additionalProperties": false,
+      "description": "Voice mode in Agent Ovid (speech in, speech out; adr-voice-genui.md).\n\nSpeech-to-text (Whisper) and text-to-speech (Kokoro) run in the local\n``ovid2 voice serve`` sidecar; the web tier only relays bytes to it and\nnever stores audio. The chat itself uses the LLM routing above.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Offer voice mode in the Agent Ovid panel. Needs the assistant and its tools on, and a running voice service.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "max_audio_seconds": {
+          "default": 30,
+          "description": "Longest recording voice mode accepts for one question.",
+          "maximum": 120,
+          "minimum": 3,
+          "title": "Max Audio Seconds",
+          "type": "integer"
+        },
+        "service_url": {
+          "default": "http://127.0.0.1:8095",
+          "description": "Base URL of the local voice service (ovid2 voice serve). Keep it on the same host so audio never leaves it.",
+          "maxLength": 200,
+          "pattern": "^https?://[A-Za-z0-9_.:\\[\\]-]+(/[A-Za-z0-9_./-]*)?$",
+          "title": "Service Url",
+          "type": "string"
+        },
+        "speed": {
+          "default": 1.2,
+          "description": "Speaking rate for answers read aloud (1.0 = the voice's own pace).",
+          "maximum": 2.0,
+          "minimum": 0.5,
+          "title": "Speed",
+          "type": "number"
+        },
+        "voice": {
+          "default": "am_echo",
+          "description": "Kokoro voice id used to read answers aloud (Ovid's voice, an American male voice; users can pick another in the panel).",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9_]{1,40}$",
+          "title": "Voice",
+          "type": "string"
+        }
+      },
+      "title": "SettingsVoice",
       "type": "object"
     },
     "SettingsWorker": {

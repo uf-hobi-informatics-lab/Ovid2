@@ -71,10 +71,10 @@ export class DsPicker {
     return '<li role="treeitem" class="atl-tnode" data-conn="' + esc(n.conn) + '" data-type="' + esc(n.type) + '" data-rule="' + esc(n.rule) +
       '" data-path="' + esc(n.path) + '" data-depth="' + n.depth + '"' + (open ? ' aria-expanded="false"' : "") + ">" +
       '<div class="atl-trow">' +
-      (open ? '<button type="button" class="atl-tchev" data-t-open aria-label="Open ' + esc(n.name) + '">' + logoSvg("chevron", 12) + "</button>" : '<span class="atl-tchev is-leaf"></span>') +
+      (open ? '<button type="button" class="atl-tchev" data-assistant-control="off" data-t-open aria-label="Open ' + esc(n.name) + '">' + logoSvg("chevron", 12) + "</button>" : '<span class="atl-tchev is-leaf"></span>') +
       '<span class="atl-tlogo" aria-hidden="true">' + logoSvg(n.logo, 15) + "</span>" +
-      '<button type="button" class="atl-tname" ' + (pick ? "data-t-pick" : "data-t-open") + ">" + esc(n.name) + "</button>" +
-      (pick ? '<button type="button" class="atl-tpick" data-t-pick title="' + esc("Use as " + this.role) + '">use</button>' : "") +
+      '<button type="button" class="atl-tname" data-assistant-control="off" ' + (pick ? "data-t-pick" : "data-t-open") + ">" + esc(n.name) + "</button>" +
+      (pick ? '<button type="button" class="atl-tpick" data-assistant-control="off" data-t-pick title="' + esc("Use as " + this.role) + '">use</button>' : "") +
       '</div><ul role="group" class="atl-tkids" hidden></ul></li>';
   }
 

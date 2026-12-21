@@ -24,6 +24,17 @@
 {% import "_icons.html" as icons %}
 {% import "_help.html" as help %}
 
+{#- Name of an existing item on its edit page: saving a new name renames it
+    and every reference to it (web/services/rename_svc.py). ``refs`` names
+    what is updated, for the "?" tip. -#}
+{%- macro rename_row(name, refs="") -%}
+<div class="form-row">
+  <label for="name">Name {{ help.tip("Saving under a new name renames it" ~ ((" and updates " ~ refs) if refs else "") ~ ". Run history keeps the old name.") }}</label>
+  <input type="text" id="name" name="name" required pattern="[A-Za-z0-9._-]+" maxlength="128"
+         value="{{ name }}" class="mono" autocomplete="off">
+</div>
+{%- endmacro -%}
+
 {#- Back link + header + flash. -#}
 {%- macro page_head(title, back_url="", back_label="", help_text="", help_label="More information", error="", notice="") -%}
 {%- if back_url %}
@@ -48,7 +59,7 @@
 {#- Rarely used knobs, closed by default (U1). -#}
 {%- macro advanced(title="Advanced", open=False) -%}
 <details class="form-advanced"{{ ' open' if open }}>
-  <summary>{{ icons.icon("sliders", size=15) }} {{ title }}</summary>
+  <summary data-assistant-control="advanced" data-assistant-item="{{ title }}" data-assistant-label="Advanced settings">{{ icons.icon("sliders", size=15) }} {{ title }}</summary>
   <div class="form-advanced-body">{{ caller() }}</div>
 </details>
 {%- endmacro -%}

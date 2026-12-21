@@ -10,7 +10,7 @@
         "v": {"type": "integer", "const": 1},
         "refusals": {
             "type": "object",
-            "propertyNames": {"enum": ["off_topic", "forbidden_surface", "bypass_gate", "unsupported_operation", "insufficient_role"]},
+            "propertyNames": {"enum": ["off_topic", "forbidden_surface", "bypass_gate", "unsupported_operation", "insufficient_role", "human_saves"]},
             "additionalProperties": {"type": "string", "minLength": 10}
         },
         "precheck": {
@@ -23,6 +23,18 @@
                     "code": {"enum": ["forbidden_surface", "bypass_gate"]},
                     "phrases": {"type": "array", "items": {"type": "string", "minLength": 4}}
                 }
+            }
+        },
+        "form_precheck": {
+            "type": "object",
+            "description": "Refuse a short save / submit request while an editable form is open (ui_context.form).",
+            "required": ["code", "phrases", "max_words"],
+            "additionalProperties": false,
+            "properties": {
+                "code": {"enum": ["human_saves"]},
+                "max_words": {"type": "integer", "minimum": 1, "maximum": 20},
+                "phrases": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z]+( [a-z]+)*$"}},
+                "unless": {"type": "array", "items": {"type": "string", "pattern": "^[a-z]+$"}}
             }
         },
         "operations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/operation"}}

@@ -54,7 +54,7 @@
   {% if ws.status == 'active' %}
   <h2 class="small">Add a member {% call help.tip_block() %}Pick from the users known to Ovid2. Someone who has never signed in is not listed yet: ask them to sign in once (a pending user can be added before an administrator activates them).{% endcall %}</h2>
   {% if candidates %}
-  <form action="/workspaces/{{ ws.workspace_id }}/members" method="post" class="form-grid">
+  <form data-assistant-form="off" action="/workspaces/{{ ws.workspace_id }}/members" method="post" class="form-grid">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>User
       <select name="user_id" required>
@@ -77,7 +77,7 @@
 
   {% if is_system_admin %}
   <h2 class="small">Settings</h2>
-  <form action="/workspaces/{{ ws.workspace_id }}/edit" method="post" class="form-grid">
+  <form data-assistant-form="off" action="/workspaces/{{ ws.workspace_id }}/edit" method="post" class="form-grid">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Name <input type="text" name="display_name" value="{{ ws.display_name }}" required maxlength="80"></label>
     <label>Description <input type="text" name="description" value="{{ ws.description }}" maxlength="500"></label>

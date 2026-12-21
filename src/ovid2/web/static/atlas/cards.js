@@ -92,10 +92,10 @@ function transport(n, job) {
   const live = st === "running" || st === "queued" || st === "paused";
   const pausable = job && job.pausable;
   let html = '<span class="atl-transport">';
-  if (!live) html += '<button type="button" class="atl-tbtn" data-act="run" title="Run now">▶</button>';
-  if (live && pausable && st !== "paused") html += '<button type="button" class="atl-tbtn" data-act="pause" title="Pause after the current table">‖</button>';
-  if (st === "paused") html += '<button type="button" class="atl-tbtn is-resume" data-act="resume" title="Resume">▶</button>';
-  if (live) html += '<button type="button" class="atl-tbtn is-stop" data-act="cancel" title="Cancel the run">■</button>';
+  if (!live) html += '<button type="button" class="atl-tbtn" data-assistant-control="off" data-act="run" title="Run now">▶</button>';
+  if (live && pausable && st !== "paused") html += '<button type="button" class="atl-tbtn" data-assistant-control="off" data-act="pause" title="Pause after the current table">‖</button>';
+  if (st === "paused") html += '<button type="button" class="atl-tbtn is-resume" data-assistant-control="off" data-act="resume" title="Resume">▶</button>';
+  if (live) html += '<button type="button" class="atl-tbtn is-stop" data-assistant-control="off" data-act="cancel" title="Cancel the run">■</button>';
   return html + "</span>";
 }
 
@@ -297,7 +297,7 @@ function clockHtml(v) {
 }
 
 export function tbtn(act, icon, label, cls) {
-  return '<button type="button" class="atl-c-btn' + (cls ? " " + cls : "") + '" data-act="' + esc(act) + '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' + svg12(icon) + "</button>";
+  return '<button type="button" class="atl-c-btn' + (cls ? " " + cls : "") + '" data-assistant-control="off" data-act="' + esc(act) + '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' + svg12(icon) + "</button>";
 }
 
 function pcTransport(n, job, st) {
@@ -371,7 +371,7 @@ export function locButton(role, loc, opts = {}) {
   const cls = "atl-loc is-" + role + " is-" + loc.state + (t.twoLine ? " is-2l" : "") + (opts.cls ? " " + opts.cls : "");
   const attrs = ' data-role="' + esc(role) + '"' + (opts.step ? ' data-step="' + esc(opts.step) + '" data-config="' + esc(opts.config || "") + '"' : "");
   if (!loc.id) return '<span class="' + cls + '"' + attrs + ' title="' + esc(title) + '">' + inner + "</span>";
-  return '<button type="button" class="' + cls + '" data-part-id="' + esc(loc.id) + '"' + attrs + drag + ' title="' + esc(title) + '">' + inner + "</button>";
+  return '<button type="button" class="' + cls + '" data-assistant-control="select-part" data-assistant-label="Select a part" data-assistant-item="' + esc(loc.id) + '" data-part-id="' + esc(loc.id) + '"' + attrs + drag + ' title="' + esc(title) + '">' + inner + "</button>";
 }
 
 /* The nodes / labels a pipeline line draws (shared by cards and workflow chains). */
@@ -409,7 +409,7 @@ export function wireHtml(a, b, cls) {
  */
 export function triggerHtml(meta, ownerId) {
   const t = triggerModel(meta, fmtWhen);
-  return '<button type="button" class="atl-trig t-' + esc(t.type) + (t.off ? " is-off" : "") + '" data-trigger-of="' + esc(ownerId) + '" title="' + esc(t.title) + '" aria-label="' + esc(t.title) + '">' +
+  return '<button type="button" class="atl-trig t-' + esc(t.type) + (t.off ? " is-off" : "") + '" data-assistant-control="show-trigger" data-assistant-item="' + esc(ownerId) + '" data-trigger-of="' + esc(ownerId) + '" title="' + esc(t.title) + '" aria-label="' + esc(t.title) + '">' +
     '<span class="tr1"><span class="tk" aria-hidden="true">start</span>' + (t.next ? '<span class="tn">next ' + esc(t.next) + "</span>" : "") + "</span>" +
     '<span class="tr2"><span class="atl-ico is-trig" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false">' + ICONS[t.icon] + "</svg></span>" +
     '<span class="tt">' + esc(t.text) + "</span></span></button>";
@@ -498,14 +498,14 @@ function algoHtml(b, vis) {
   }
   if (vis.shape && b.pkg) {
     parts.push(b.pkgId
-      ? '<button type="button" class="atl-bpart is-pkg" data-part-id="' + esc(b.pkgId) + '" title="' + esc("algorithm · package " + b.pkg) + '">' + esc(b.pkg) + "</button>"
+      ? '<button type="button" class="atl-bpart is-pkg" data-assistant-control="select-part" data-assistant-item="' + esc(b.pkgId) + '" data-part-id="' + esc(b.pkgId) + '" title="' + esc("algorithm · package " + b.pkg) + '">' + esc(b.pkg) + "</button>"
       : '<span class="atl-bpart is-pkg" title="' + esc("package " + b.pkg) + '">' + esc(b.pkg) + "</span>");
   }
   if (vis.fill && b.engName) {
     const drag = b.engId && state.caps.write ? ' draggable="true" data-drag-id="' + esc(b.engId) + '"' : "";
     const title = "engine " + b.engName + (b.engType && b.engType !== b.engName ? " (" + b.engType + ")" : "") + (b.engId && state.caps.write ? " — drag onto another pipeline to re-bind its engine" : "");
     parts.push((parts.length ? '<span class="atl-bsep" aria-hidden="true">·</span>' : "") +
-      (b.engId ? '<button type="button" class="atl-bpart is-eng" style="--eng:' + b.fill + '" data-part-id="' + esc(b.engId) + '" data-engine-id="' + esc(b.engId) + '"' + drag + ' title="' + esc(title) + '">' + esc(b.engName) + "</button>"
+      (b.engId ? '<button type="button" class="atl-bpart is-eng" style="--eng:' + b.fill + '" data-assistant-control="select-part" data-assistant-item="' + esc(b.engId) + '" data-part-id="' + esc(b.engId) + '" data-engine-id="' + esc(b.engId) + '"' + drag + ' title="' + esc(title) + '">' + esc(b.engName) + "</button>"
         : '<span class="atl-bpart is-eng" style="--eng:' + b.fill + '" title="' + esc(title) + '">' + esc(b.engName) + "</span>"));
   }
   return parts.join("");

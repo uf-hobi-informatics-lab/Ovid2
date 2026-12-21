@@ -2281,14 +2281,29 @@ def api_patch_pipeline_config(
 ) -> WriteResult:
     """Partial update: only the fields in the body change.
 
+    ``name`` renames the config first (``rename_svc``: the workflow steps
+    that run it follow); the other fields are then saved under it.
     Changed bindings are checked like ``POST /atlas/rebind:check`` first;
     an incompatible one answers 400 and nothing is saved. 404 for an
     unknown config.
     """
     if pipelines_svc.get_pipeline(name) is None:
         raise HTTPException(status_code=404, detail=f"Pipeline '{name}' not found.")
+    changes = payload.changes()
+    new_name = changes.pop("name", None)
+    if new_name and new_name != name:
+        from ovid2.web.services import rename_svc
+
+        try:
+            rename_svc.rename("pipeline", name, new_name, actor=_actor(ctx))
+        except rename_svc.RenameError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        name = new_name
+        if not changes:
+            detail = pipelines_svc.get_pipeline(name)
+            return WriteResult(name=name, path=detail.path if detail else "", action="updated")
     try:
-        return pipelines_svc.patch_pipeline(name, payload.changes(), actor=_actor(ctx))
+        return pipelines_svc.patch_pipeline(name, changes, actor=_actor(ctx))
     except pipelines_svc.PipelineError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

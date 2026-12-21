@@ -1,0 +1,14 @@
+v: 1
+formatter: demographic
+adapter: source_passthrough
+input_file_name: "*demographic*.csv"
+sources:
+  demographic:
+    glob: "*demographic*.csv"
+    lowercase_columns: true
+projections:
+  PATID: patid
+  BIRTH_DATE: birth_date
+  SEX: sex
+  HISPANIC: hispanic
+  RACE: race

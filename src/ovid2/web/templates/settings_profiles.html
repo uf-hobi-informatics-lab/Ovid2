@@ -35,8 +35,8 @@
   <section id="sp-editor" hidden>
     <h2>Profile <code id="sp-name"></code></h2>
     <div class="pb-tabs" role="tablist">
-      <button type="button" class="pb-tab" role="tab" data-tab="form" aria-selected="true">Form</button>
-      <button type="button" class="pb-tab" role="tab" data-tab="yaml" aria-selected="false">YAML</button>
+      <button type="button" class="pb-tab" role="tab" data-tab="form" aria-selected="true" data-assistant-control="profile-tab" data-assistant-item="form" data-assistant-label="Profile view">Form</button>
+      <button type="button" class="pb-tab" role="tab" data-tab="yaml" aria-selected="false" data-assistant-control="profile-tab" data-assistant-item="yaml" data-assistant-label="Profile view">YAML</button>
     </div>
     <div id="sp-form" data-panel="form"></div>
     <div id="sp-yaml" data-panel="yaml" hidden>
@@ -44,8 +44,8 @@
     </div>
 
     <div class="form-row">
-      <button type="button" id="sp-save">Save profile</button>
-      <button type="button" id="sp-preview">Preview changes</button>
+      <button type="button" id="sp-save" data-assistant-control="off">Save profile</button>
+      <button type="button" id="sp-preview" data-assistant-control="off">Preview changes</button>
     </div>
 
     <div id="sp-issues" hidden>
@@ -79,10 +79,10 @@
       </div>
       <div id="sp-auth-off" hidden>
         <p class="flash error">This profile switches sign-in OFF. After that, everyone who can reach this panel is a full administrator. A second approval on the Approvals page is required.</p>
-        <label><input type="checkbox" id="sp-auth-confirm"> I understand; request the approval and switch sign-in off</label>
+        <label><input type="checkbox" id="sp-auth-confirm" data-assistant-control="off"> I understand; request the approval and switch sign-in off</label>
       </div>
       <div class="form-row">
-        <button type="button" id="sp-apply" disabled>Apply profile</button>
+        <button type="button" id="sp-apply" data-assistant-control="off" disabled>Apply profile</button>
       </div>
     </div>
   </section>

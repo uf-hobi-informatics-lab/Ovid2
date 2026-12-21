@@ -474,11 +474,16 @@ def _future_date(ctx: OpContext, spec: CheckSpec) -> list[MetricRow]:
         total = ctx.rows(df)
         # Build a lazy OR of "any date column is in the future".
         cond = None
+        per_col: dict[str, Any] = {}
         for c in date_cols:
             parsed = fn.to_date(fn.col(c))
             this = parsed.isNotNull() & (parsed > run_lit)
+            per_col[c] = this
             cond = this if cond is None else (cond | this)
         future = ctx.rows(df.filter(cond)) if cond is not None else 0
+        # Which columns carry the future dates (only counted when there are
+        # any): aggregate counts, so a remediation can name the column.
+        by_column = {c: ctx.rows(df.filter(this)) for c, this in per_col.items()} if future else {}
         pct = (100.0 * future / total) if total else 0.0
         rows.append(_mk(spec, source_table=table, metric="TOTAL_ROWS", value_num=float(total)))
         rows.append(
@@ -489,7 +494,10 @@ def _future_date(ctx: OpContext, spec: CheckSpec) -> list[MetricRow]:
                 value_num=float(future),
                 threshold_num=(float(rows_threshold) if rows_threshold is not None else None),
                 exception_flag=(rows_threshold is not None and future > float(rows_threshold)),
-                details={"date_columns": date_cols},
+                details={
+                    "date_columns": date_cols,
+                    "future_by_column": {c: n for c, n in by_column.items() if n},
+                },
             )
         )
         rows.append(

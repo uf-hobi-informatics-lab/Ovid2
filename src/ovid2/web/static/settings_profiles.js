@@ -91,6 +91,8 @@ async function refreshList() {
     const row = document.createElement("tr");
     const open = document.createElement("button");
     open.type = "button";
+    open.setAttribute("data-assistant-control", "open-profile");
+    open.setAttribute("data-assistant-item", item.name);
     open.textContent = item.name;
     open.addEventListener("click", () => openProfile(item.name));
     const first = document.createElement("td");
@@ -107,6 +109,7 @@ async function refreshList() {
     if (!item.active) {
       const remove = document.createElement("button");
       remove.type = "button";
+      remove.setAttribute("data-assistant-control", "off");
       remove.textContent = "Delete";
       remove.addEventListener("click", () => deleteProfile(item.name));
       actions.append(remove);

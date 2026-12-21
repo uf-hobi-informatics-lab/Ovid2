@@ -26,6 +26,10 @@
     "/addresses/new/step2",
     "/engines/new",
     "/pipelines/new",
+    "/pipelines/{pipeline}/edit",
+    "/connections/{connection}/edit",
+    "/addresses/{address}/edit",
+    "/engines/{engine}/edit",
     "/workflows/{workflow}",
     "/settings",
     "/llms/new"
@@ -179,6 +183,7 @@
     var stay = document.createElement("button");
     stay.type = "button";
     stay.className = "button small secondary";
+    stay.setAttribute("data-assistant-control", "off");
     stay.textContent = "Stay here";
     stay.addEventListener("click", function () {
       if (pending) { window.clearTimeout(pending); pending = null; }

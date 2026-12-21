@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ovid2/genui/run_form.v1.json",
+  "title": "run_form props",
+  "description": "A pre-filled form that starts a workflow or a saved pipeline config. Nothing runs until the human presses Run.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "workflow": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9_.-]+$"},
+    "pipeline_config": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9_.-]+$"},
+    "input_address": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9_.-]+$"}
+  },
+  "oneOf": [
+    {"required": ["workflow"], "not": {"required": ["pipeline_config"]}},
+    {"required": ["pipeline_config"], "not": {"required": ["workflow"]}}
+  ]
+}

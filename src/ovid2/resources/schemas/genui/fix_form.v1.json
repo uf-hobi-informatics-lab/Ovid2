@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ovid2/genui/fix_form.v1.json",
+  "title": "fix_form props",
+  "description": "A pre-filled form that adds one remediation fixer to a pipeline package's fixer chain. The fixer must be one the failed check recommends. Nothing is saved until the human presses Apply.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["instance_id", "package", "table", "fixer", "column"],
+  "properties": {
+    "instance_id": {"type": "string", "minLength": 1, "maxLength": 96, "pattern": "^[A-Za-z0-9_.:-]+$"},
+    "package": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_]+$"},
+    "table": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_]+$"},
+    "fixer": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9_]+$"},
+    "column": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_]+$"}
+  }
+}

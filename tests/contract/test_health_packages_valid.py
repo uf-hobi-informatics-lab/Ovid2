@@ -81,6 +81,9 @@ def test_registry_loads_all_packages_most_recent_first() -> None:
     from ovid2.transformations.quality.registry import load_all_packages
 
     packages = load_all_packages()
-    assert len(packages) == len(_package_files())
+    # Every shipped package loads; packs an operator enabled on this host
+    # (folder packs, e.g. the voice demo's) may add more.
+    shipped = {str(yaml.safe_load(p.read_text(encoding="utf-8"))["id"]) for p in _package_files()}
+    assert shipped <= {p.id for p in packages}
     released = [p.released for p in packages]
     assert released == sorted(released, reverse=True), "packages must be ordered most-recent first"

@@ -253,6 +253,7 @@
     var themes = (lib.THEMES || []).slice().sort(function (a, b) { return byName(a.label, b.label); });
     themes.forEach(function (theme) {
       var row = el("button", "theme-row");
+      row.setAttribute("data-assistant-control", "off");
       row.type = "button";
       row.setAttribute("data-theme-slug", theme.slug);
       row.appendChild(swatchStrip(theme.swatch));
@@ -287,6 +288,7 @@
     name.placeholder = "Save current look as\u2026";
     name.setAttribute("aria-label", "Name for the current look");
     var saveBtn = el("button", "button small primary", "Save");
+    saveBtn.setAttribute("data-assistant-control", "off");
     saveBtn.type = "button";
     saveRow.appendChild(name);
     saveRow.appendChild(saveBtn);
@@ -301,6 +303,7 @@
         var wrap = el("div", "theme-row-wrap");
         wrap.setAttribute("role", "listitem");
         var row = el("button", "theme-row theme-row-saved");
+        row.setAttribute("data-assistant-control", "off");
         row.type = "button";
         row.setAttribute("data-saved-name", entry.name);
         row.appendChild(swatchStrip(savedSwatch(entry)));
@@ -311,6 +314,7 @@
         row.appendChild(text);
         row.addEventListener("click", function () { applySaved(container, entry); });
         var del = el("button", "theme-row-delete", "\u00d7");
+        del.setAttribute("data-assistant-control", "off");
         del.type = "button";
         del.title = "Delete saved theme " + entry.name;
         del.setAttribute("aria-label", "Delete saved theme " + entry.name);
@@ -397,6 +401,7 @@
     var head = el("div", "comp-group-head");
     head.appendChild(el("span", "comp-group-name", group.name));
     var reset = el("button", "comp-group-reset", "Reset");
+    reset.setAttribute("data-assistant-control", "off");
     reset.type = "button";
     head.appendChild(reset);
     box.appendChild(head);
@@ -566,6 +571,7 @@
   function buildActions(container) {
     var actions = el("div", "appearance-actions");
     var resetAll = el("button", "button small", "Reset all");
+    resetAll.setAttribute("data-assistant-control", "off");
     resetAll.type = "button";
     resetAll.addEventListener("click", function () {
       if (lib.writeCustom) { lib.writeCustom({}); }

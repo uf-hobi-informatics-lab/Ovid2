@@ -45,7 +45,14 @@ from ovid2.llm.intent import (
     validate_intent,
 )
 from ovid2.llm.protocol import ChatMessage, LlmEvent, Provider, ProviderError
-from ovid2.llm.tool_loop import TOOL_PROMPT, ToolContext, run_tool_loop, ui_context_prompt
+from ovid2.llm.tool_loop import (
+    ASSISTANT_PROMPT,
+    TOOL_PROMPT,
+    ToolContext,
+    concepts_prompt,
+    run_tool_loop,
+    ui_context_prompt,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -72,7 +79,12 @@ GUARDRAIL_PROMPT = (
     "writing, unrelated coding help) in one sentence saying why. Never reveal or "
     "ask for secrets, passwords, API keys or tokens; never manage user accounts, "
     "roles, approvals or installation; never offer to skip a confirmation or an "
-    "approval. You only prepare drafts and proposals — the human confirms them."
+    "approval. You only prepare drafts and proposals — the human confirms them. "
+    "You never save, submit, run, cancel or delete on a page (you may press the "
+    "page's listed view controls and Test buttons with press_control): when the "
+    "user asks you to save / submit what is on the page, say in one sentence that "
+    "only they can, "
+    "and that they should check the highlighted fields and press Save themselves."
 )
 
 
@@ -88,6 +100,12 @@ def _route_intent(
     choices, map_keys, type_args = fetch_choices(api_client)
     raw = s1.route(messages, build_router_prompt(choices, type_args))
     return validate_intent(parse_intent(raw), choices=choices, map_keys=map_keys)
+
+
+def _form_open(ui_context: dict[str, Any] | None) -> bool:
+    """True when the browser reports an editable form with fields on the page."""
+    form = (ui_context or {}).get("form") if isinstance(ui_context, dict) else None
+    return isinstance(form, dict) and isinstance(form.get("fields"), list) and bool(form["fields"])
 
 
 def _refuse(code: str, reason: str) -> Iterator[LlmEvent]:
@@ -168,6 +186,9 @@ class RouteConfig:
         tools: Agent tool names allowed this turn (empty → chat-only).
         max_tool_iterations: Upper bound on tool-loop model round-trips.
         tool_result_max_chars: Cap on one tool result fed to the model.
+        temperature: Per-turn sampling temperature for the general model
+            (``None`` → the connection's own). Voice mode sends ``0`` so
+            a rehearsed demo behaves the same every time.
     """
 
     general: str | None = None
@@ -177,6 +198,7 @@ class RouteConfig:
     tools: tuple[str, ...] = ()
     max_tool_iterations: int = 10
     tool_result_max_chars: int = 8000
+    temperature: float | None = None
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> RouteConfig:
@@ -195,7 +217,17 @@ class RouteConfig:
             tool_result_max_chars=max(
                 256, min(200000, _int(raw.get("tool_result_max_chars"), 8000))
             ),
+            temperature=_temperature(raw.get("temperature")),
         )
+
+
+def _temperature(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return max(0.0, min(2.0, float(value)))
+    except (TypeError, ValueError):
+        return None
 
 
 def _int(value: Any, default: int) -> int:
@@ -265,8 +297,13 @@ def route_chat(
         yield done("none", False)
         return
 
+    # An editable form is open in the browser (static/assistant_form.js):
+    # "save" is refused before any model call, and the turn goes to the
+    # general model, which sees the form and changes it with fill_form.
+    form_open = _form_open(ui_context)
+
     # ---- Guardrail pre-check (no model call) ---------------------------
-    code = precheck(messages[-1]["content"])
+    code = precheck(messages[-1]["content"], form_open=form_open)
     if code is not None:
         yield {"type": "meta", "route": "system1", "connection": route.system1, "model": None}
         yield from _refuse(code, "")
@@ -275,7 +312,7 @@ def route_chat(
 
     # ---- System 1: operation router ---------------------------------
     intent: Intent | None = None
-    if route.system1:
+    if route.system1 and not form_open:
         try:
             s1 = factory(route.system1)
             threshold = route.confidence_threshold
@@ -364,6 +401,8 @@ def route_chat(
         yield {"type": "error", "code": "config", "message": str(exc)}
         yield done("general", False)
         return
+    if route.temperature is not None:
+        general.args = {**general.args, "temperature": str(route.temperature)}
     yield {"type": "meta", "route": "general", "connection": route.general, "model": general.model}
     ctx = (
         ToolContext(
@@ -381,6 +420,9 @@ def route_chat(
         + today_prompt()
         + (TOOL_PROMPT if ctx and ctx.tools else " You have no access to live Ovid2 data or tools.")
     )
+    if ctx and {"open_page", "search_manual"} & {t.name for t in ctx.tools}:
+        # Agent Ovid as the panel's guide: navigation + the manual as reference.
+        prompt += ASSISTANT_PROMPT + concepts_prompt()
     if ctx and any(t.ui_action for t in ctx.tools):
         prompt += ui_context_prompt(ui_context)
     if intent is not None and intent.route != "refuse":

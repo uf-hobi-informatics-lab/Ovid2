@@ -44,7 +44,7 @@ from ovid2.web.auth.deps import require_capability
 from ovid2.web.auth.roles import Capability
 from ovid2.web.templating import templates
 
-__all__ = ["router"]
+__all__ = ["loaded_manual", "router"]
 
 router = APIRouter(
     dependencies=[Depends(require_capability(Capability.VIEW_PUBLIC))],
@@ -61,6 +61,11 @@ def _manual() -> Manual:
     if os.environ.get("OVID2_MANUAL_RELOAD") == "1":
         return load_manual()
     return _cached_manual()
+
+
+def loaded_manual() -> Manual:
+    """Return the loaded manual (shared with :mod:`ovid2.web.routes.manual_api`)."""
+    return _manual()
 
 
 @lru_cache(maxsize=1)

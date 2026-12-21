@@ -1,0 +1,12 @@
+# Fix chains of the voice demo. `future_date_to_null` is deliberately left
+# out of the encounter chain: the demo's health step fails FUTURE_DATE on
+# ENCOUNTER until the presenter adds it. `ovid2.demo.voice_reset` restores
+# this file before every rehearsal.
+v: 1
+fixer_chains:
+  encounter:
+    - {fix: patid_orphans, src1: demographic}
+  diagnosis:
+    - {fix: patid_orphans, src1: demographic}
+    - {fix: encounterid_orphans, src1: encounter}
+multi_table_fixes: []

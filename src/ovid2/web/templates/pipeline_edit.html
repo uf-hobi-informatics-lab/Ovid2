@@ -19,7 +19,7 @@
   {{ form.page_head(('New pipeline' if mode == 'new' else 'Edit pipeline: ' ~ name),
                     back_url="/pipelines", back_label="all pipelines", error=error) }}
 
-  <form method="post"
+  <form data-assistant-form method="post"
         action="{% if mode == 'new' %}/pipelines{% else %}/pipelines/{{ name }}{% endif %}"
         class="edit-form" data-visibility-root data-kind="{{ pipeline_config.kind }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -31,6 +31,8 @@
         <input type="text" id="name" name="name" required pattern="[A-Za-z0-9._-]+"
                placeholder="e.g. demo_nightly">
       </div>
+    {% else %}
+      {{ form.rename_row(name, "the workflows that run it") }}
     {% endif %}
 
     <div class="form-row">

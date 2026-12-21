@@ -143,7 +143,7 @@
     frame = document.createElement("iframe");
     frame.id = FRAME_ID;
     frame.title = document.title || "Ovid2";
-    frame.setAttribute("allow", "fullscreen; clipboard-read; clipboard-write");
+    frame.setAttribute("allow", "fullscreen; clipboard-read; clipboard-write; microphone; autoplay");  // microphone + autoplay: voice mode
     frame.addEventListener("load", onFrameLoad);
     frame.src = window.location.href;
     document.body.appendChild(frame);

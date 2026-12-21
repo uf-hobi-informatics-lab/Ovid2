@@ -328,6 +328,7 @@ function stepsEditor(steps, ops, onChange, opts = {}) {
       const btn = (label, title, fn, disabled) => {
         const b = document.createElement("button");
         b.type = "button"; b.className = "icon-button"; b.textContent = label; b.title = title;
+        b.setAttribute("data-assistant-control", "off");
         b.disabled = !!disabled;
         b.addEventListener("click", fn);
         tools.appendChild(b);
@@ -470,7 +471,7 @@ const DOCS = {
           }
           const tools = document.createElement("span");
           tools.className = "pb-step-tools";
-          tools.innerHTML = '<button type="button" class="icon-button" title="Remove">✕</button>';
+          tools.innerHTML = '<button type="button" class="icon-button" title="Remove" data-assistant-control="off">✕</button>';
           tools.querySelector("button").addEventListener("click", () => {
             entries.splice(i, 1);
             if (!entries.length) delete data.tables[t]; else data.tables[t] = entries;
@@ -690,6 +691,7 @@ const DOCS = {
             ki.className = "mono"; ki.setAttribute("aria-label", "column");
             const vi = document.createElement("input"); vi.value = v; vi.className = "mono"; vi.setAttribute("aria-label", "expression for " + k);
             const rm = document.createElement("button"); rm.type = "button"; rm.className = "icon-button"; rm.textContent = "✕";
+            rm.setAttribute("data-assistant-control", "off");
             let key = k;
             ki.addEventListener("change", () => { const val = proj[key]; delete proj[key]; key = ki.value.toUpperCase(); proj[key] = val; data.projections = { ...proj }; onChange(data); draw(); });
             vi.addEventListener("input", () => { proj[key] = vi.value; data.projections = { ...proj }; onChange(data); });
@@ -698,6 +700,7 @@ const DOCS = {
           }
           const add = document.createElement("button");
           add.type = "button"; add.className = "button small"; add.textContent = "+ column";
+          add.setAttribute("data-assistant-control", "off");
           add.addEventListener("click", () => {
             const free = cols.find((c) => !(c in proj));
             let n = free || "NEW_COLUMN", i = 1;
@@ -1078,7 +1081,7 @@ async function bootPipeline() {
       '<div class="pl-card-head"><span class="pl-card-badge">⚡</span><span class="pl-card-title"><span class="pl-card-name mono">' + esc(c.name) + "</span>" +
       '<span class="pl-card-sub">' + c.steps + " steps</span></span></div><p class=\"pb-lib-desc small\">" + esc(c.description) + '</p>' +
       '<div class="pb-lib-ops">' + c.ops.map((o) => '<span class="nw-chip is-tx">' + esc(o) + "</span>").join("") + "</div></div>").join("") +
-      "</div>" + (CAN_WRITE ? '<div class="pb-add-row" style="margin-top:.7rem"><input type="text" placeholder="new_chain_name" data-new-private aria-label="New chain name"><button type="button" class="button" data-create-private>+ New private chain</button></div>' : "") +
+      "</div>" + (CAN_WRITE ? '<div class="pb-add-row" style="margin-top:.7rem"><input type="text" placeholder="new_chain_name" data-new-private aria-label="New chain name"><button type="button" class="button" data-create-private data-assistant-control="off">+ New private chain</button></div>' : "") +
       '<p class="small"><a href="/transforms">Transform library</a> ' +
       (window.Ovid2HelpTip ? window.Ovid2HelpTip.html("Private chains override library chains of the same name for this pipeline only. Shared chains live in the transform library.") : "") + "</p>";
     $$("[data-open-private]", editor.body).forEach((c) => c.addEventListener("click", () =>
@@ -1148,7 +1151,7 @@ async function bootLibrary() {
     tree.innerHTML = Object.entries(groups).map(([scope, label]) => {
       const items = lib.filter((c) => c.scope === scope && (!q || c.name.includes(q)));
       return '<p class="pb-tree-group">' + esc(label) + "</p>" + (items.length ? items.map((c) =>
-        '<button type="button" class="pb-tree-item" data-lib="' + esc(c.name) + '" data-scope="' + esc(c.scope) + '">⚡<span class="pb-tree-name">' +
+        '<button type="button" class="pb-tree-item" data-lib="' + esc(c.name) + '" data-scope="' + esc(c.scope) + '" data-assistant-control="open-transform" data-assistant-item="' + esc(c.name) + '">⚡<span class="pb-tree-name">' +
         esc(c.name) + '</span><span class="nw-muted small">' + c.steps + "</span></button>").join("") : '<p class="nw-muted small" style="padding:0 .45rem">none</p>');
     }).join("");
   };
@@ -1196,6 +1199,7 @@ async function bootLibrary() {
       editor.setStatus("Shipped chain — read-only. Duplicate it to customise.", "");
       const dup = document.createElement("button");
       dup.type = "button"; dup.className = "button"; dup.textContent = "Duplicate…";
+      dup.setAttribute("data-assistant-control", "off");
       dup.addEventListener("click", () => {
         const nn = window.prompt("Name for the copy", name + "_copy");
         if (nn) openLib(nn, { text: editor.cm.getValue(), path: "(new) " + nn + ".yaml", isNew: true });

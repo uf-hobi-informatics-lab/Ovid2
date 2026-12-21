@@ -392,7 +392,7 @@ function renderPalette() {
       `<span class="wf-palette-body"><span class="wf-palette-name">${esc(p.name)}</span>` +
       `<span class="wf-palette-meta"><span class="wf-kind-tag">${esc(p.kind.replace("_", " "))}</span>` +
       `<span class="mono">${esc(p.input_address || "open")} \u2192 ${esc(p.output_address || "open")}</span></span></span>` +
-      (CAN_WRITE ? `<button type="button" class="icon-button wf-palette-add" title="Add to the canvas" aria-label="Add ${esc(p.name)}">+</button>` : "");
+      (CAN_WRITE ? `<button type="button" class="icon-button wf-palette-add" data-assistant-control="off" title="Add to the canvas" aria-label="Add ${esc(p.name)}">+</button>` : "");
     li.addEventListener("dragstart", (ev) => {
       ev.dataTransfer.setData("text/x-ovid2-pipeline", p.name);
       ev.dataTransfer.effectAllowed = "copy";
@@ -640,7 +640,7 @@ function renderProbes(step) {
     const needsCol = (p.agg || "count") !== "count";
     return `<li class="wf-probe" data-probe="${i}">` +
       `<div class="wf-probe-row"><input type="text" class="mono" data-probe-field="name" value="${esc(p.name || "")}" placeholder="name" aria-label="Probe name" data-allow-new>` +
-      `<button type="button" class="icon-button small" data-probe-del title="Remove probe" aria-label="Remove probe">&times;</button></div>` +
+      `<button type="button" class="icon-button small" data-probe-del data-assistant-control="off" title="Remove probe" aria-label="Remove probe">&times;</button></div>` +
       `<div class="wf-probe-row"><select data-probe-field="agg" aria-label="Aggregate">` +
       (CONDS.probe_aggs || ["count"]).map((a) => `<option value="${a}"${a === (p.agg || "count") ? " selected" : ""}>${esc(AGG_LABEL[a] || a)}</option>`).join("") +
       `</select>` +

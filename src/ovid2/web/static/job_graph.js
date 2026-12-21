@@ -156,7 +156,7 @@ export class JobGraph {
     if (this.chips) {
       this.chips.innerHTML = (state.chips || []).filter((c) => !c.hidden).map((c) =>
         '<button type="button" class="graph-chip' + (c.custom ? " is-custom" : "") +
-        (c.done === false ? " is-missing" : "") + '" data-slot="' + c.slot + '">' +
+        (c.done === false ? " is-missing" : "") + '" data-slot="' + c.slot + '" data-assistant-control="graph-chip" data-assistant-item="' + c.slot + '" data-assistant-label="Go to a job part">' +
         logoSvg(c.logo || "unknown", 14) +
         '<span class="graph-chip-label">' + c.label + "</span>" +
         '<span class="graph-chip-value">' + String(c.value || "")

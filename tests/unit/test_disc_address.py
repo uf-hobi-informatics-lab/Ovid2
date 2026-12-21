@@ -162,3 +162,22 @@ def test_write_path_is_address_directory(tmp_path: Path) -> None:
     """``_get_write_path`` ignores pipeline / batch — the address is exact."""
     addr = DiscAddress({"path": str(tmp_path / "out")})
     assert addr._get_write_path("demo", "20260101") == str(tmp_path / "out")
+
+
+@pytest.mark.unit
+def test_resolve_read_path_reads_what_a_writer_persisted(tmp_path: Path) -> None:
+    """A plain table name finds the ``{table}.{fmt}`` a writer wrote, in the same folder."""
+    from ovid2.drivers.disc.spark import resolve_read_path
+
+    written = tmp_path / "encounter.csv"
+    written.write_text("a\n1\n", encoding="utf-8")
+    part_dir = tmp_path / "diagnosis.parquet"
+    part_dir.mkdir()
+
+    assert resolve_read_path(str(tmp_path), "encounter") == str(written)
+    assert resolve_read_path(str(tmp_path), "diagnosis") == str(part_dir)
+    exact = tmp_path / "encounter"
+    exact.write_text("a\n1\n", encoding="utf-8")
+    assert resolve_read_path(str(tmp_path), "encounter") == str(exact)  # exact name wins
+    with pytest.raises(FileNotFoundError):
+        resolve_read_path(str(tmp_path), "vital")

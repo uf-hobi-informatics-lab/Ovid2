@@ -1,0 +1,17 @@
+v: 1
+formatter: harvest
+adapter: source_passthrough
+input_file_name: "*harvest*.csv"
+sources:
+  harvest:
+    glob: "*harvest*.csv"
+    lowercase_columns: true
+projections:
+  NETWORKID: networkid
+  NETWORK_NAME: network_name
+  DATAMARTID: datamartid
+  DATAMART_NAME: datamart_name
+  CDM_VERSION: cdm_version
+  REFRESH_DEMOGRAPHIC_DATE: refresh_demographic_date
+  REFRESH_ENCOUNTER_DATE: refresh_encounter_date
+  REFRESH_DIAGNOSIS_DATE: refresh_diagnosis_date

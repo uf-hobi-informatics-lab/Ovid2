@@ -18,7 +18,7 @@
   <div style="display: flex; justify-content: space-between; align-items: center;
               gap: 1em; margin-bottom: 0.75em;">
     <h3 style="margin: 0;">Pick a directory</h3>
-    <button type="button" class="button"
+    <button type="button" class="button" data-assistant-control="off"
             onclick="document.getElementById('fs-picker-modal').style.display='none';
                      document.getElementById('fs-picker-modal').innerHTML='';">
       Close
@@ -48,14 +48,14 @@
 
     <div style="display: flex; gap: 0.5em; margin-bottom: 0.75em; flex-wrap: wrap;">
       {% if listing.parent %}
-        <button type="button" class="button"
+        <button type="button" class="button" data-assistant-control="off"
                 hx-get="/fs/picker?path={{ listing.parent|urlencode }}&target={{ target }}"
                 hx-target="#fs-picker-modal"
                 hx-swap="innerHTML">
           &uarr; Up
         </button>
       {% endif %}
-      <button type="button" class="button primary"
+      <button type="button" class="button primary" data-assistant-control="off"
               onclick="(function(){
                 var input = document.getElementById('{{ target }}');
                 if (input) { input.value = '{{ listing.path|e }}'; input.dispatchEvent(new Event('change')); }
@@ -66,7 +66,7 @@
       </button>
       {% if roots %}
         <details style="align-self: center;">
-          <summary class="small" style="cursor: pointer;">Jump to&hellip;</summary>
+          <summary class="small" data-assistant-control="off" style="cursor: pointer;">Jump to&hellip;</summary>
           <ul class="mono" style="margin: 0.5em 0 0 0; padding-left: 1.5em;">
             {% for r in roots %}
               <li>

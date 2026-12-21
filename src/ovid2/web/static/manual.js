@@ -169,6 +169,7 @@
       var btn = document.createElement("button");
       btn.type = "button";
       btn.className = "om-copy";
+      btn.setAttribute("data-assistant-control", "off");
       btn.textContent = "copy";
       btn.setAttribute("aria-label", "Copy code to clipboard");
       btn.addEventListener("click", function () {

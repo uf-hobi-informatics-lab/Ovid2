@@ -397,7 +397,10 @@ def _double_text_udf() -> Any:
         return hit[1]
     from ovid2.core.engines._duck_udf import java_double_text
 
-    def _render(value: float | None) -> str | None:
+    # Unannotated on purpose: Snowpark parses a registered UDF's annotations,
+    # and on Python 3.11 it rejects a PEP 604 union given as a string
+    # ("str | None"). input_types / return_type below carry the types.
+    def _render(value):  # type: ignore[no-untyped-def]  # Snowpark inspects annotations
         return None if value is None else java_double_text(value)
 
     # ``java_double_text`` (and its module) travel inside the pickle.

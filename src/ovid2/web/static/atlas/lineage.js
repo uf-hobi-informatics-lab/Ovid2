@@ -43,7 +43,7 @@ function chipHtml(s, field) {
   const cls = ["nv-chip", "is-" + s.stage, role, s.opaque ? "is-opaque" : "", s.editable ? "" : "is-readonly", s.filters_rows ? "is-filter" : ""].filter(Boolean).join(" ");
   const t = [s.op, s.chain ? "chain " + s.chain : "", s.reads.length ? "reads " + s.reads.join(", ") : "", s.writes.length ? "writes " + s.writes.join(", ") : "",
     s.tables.length ? "uses " + s.tables.join(", ") : "", s.filters_rows ? "drops rows" : "", s.note].filter(Boolean).join("\n");
-  return '<button type="button" class="' + cls + '" data-step="' + esc(s.id) + '" data-field="' + esc(field || "") + '" title="' + esc(t) + '">' +
+  return '<button type="button" class="' + cls + '" data-assistant-control="lineage-step" data-assistant-label="A step of the field chain" data-assistant-item="' + esc(s.id) + '" data-step="' + esc(s.id) + '" data-field="' + esc(field || "") + '" title="' + esc(t) + '">' +
     (s.filters_rows ? "⊘ " : "") + esc(s.label) + "</button>";
 }
 
@@ -85,17 +85,17 @@ export async function drawLanes(host, p, t, { health = [], canWrite = false, onO
     const steps = f.steps.map((id) => byId[id]).filter(Boolean);
     const status = f.status !== "ok" ? '<span class="nv-flag is-' + (f.status === "extra" ? "info" : "warn") + '">' + esc(f.status) + "</span>" : "";
     return '<div class="nv-lane nv-lane-field" style="grid-template-columns:' + grid + '" data-lane="' + esc(f.name) + '">' +
-      '<div class="nv-lane-name"><button type="button" class="nv-field-link mono" data-field-name="' + esc(f.name) + '">' + esc(f.name) + "</button>" +
+      '<div class="nv-lane-name"><button type="button" class="nv-field-link mono" data-assistant-control="lineage-field" data-assistant-label="Trace a field" data-assistant-item="' + esc(f.name) + '" data-field-name="' + esc(f.name) + '">' + esc(f.name) + "</button>" +
       (f.is_key ? '<span class="nv-flag">key</span>' : "") + status +
-      (udf ? '<button type="button" class="nv-udf-add" data-udf-field="' + esc(f.name) + '" title="Apply a UDF to ' + esc(f.name) + '">+ƒ</button>' : "") + "</div>" +
+      (udf ? '<button type="button" class="nv-udf-add" data-assistant-control="off" data-udf-field="' + esc(f.name) + '" title="Apply a UDF to ' + esc(f.name) + '">+ƒ</button>' : "") + "</div>" +
       cols.map((st) => '<div class="nv-lane-cell">' + steps.filter((s) => s.stage === st).map((s) => chipHtml(s, f.name)).join("") + "</div>").join("") + "</div>";
   }).join("");
   const healthHtml = health.length ? '<div class="atl-health-list small">' + health.map((h) =>
     '<span class="atl-badge is-health sev-' + esc(h.severity) + '" title="' + esc((h.remediation && h.remediation.hint) || "") + '">✚ ' + esc(h.check_id) + " · " + esc(h.name || "") + " · " + h.exceptions + "</span>" +
-    ((h.remediation && h.remediation.fixers || []).length ? ' <button type="button" class="button small" data-remediate="fixers" title="Open the fix chain">fix: ' + esc(h.remediation.fixers.join(", ")) + "</button>" : "")).join(" ") + "</div>" : "";
+    ((h.remediation && h.remediation.fixers || []).length ? ' <button type="button" class="button small" data-assistant-control="off" data-remediate="fixers" title="Open the fix chain">fix: ' + esc(h.remediation.fixers.join(", ")) + "</button>" : "")).join(" ") + "</div>" : "";
   host.innerHTML = '<div class="nv-lanes-wrap"><div class="nv-lanes-tools">' +
     '<span class="mono">' + esc(p) + " · " + esc(t) + "</span>" +
-    (udf ? '<button type="button" class="button small" data-udf-table>+ UDF for ' + esc(t) + "</button>" : "") +
+    (udf ? '<button type="button" class="button small" data-assistant-control="off" data-udf-table>+ UDF for ' + esc(t) + "</button>" : "") +
     (L.editable ? "" : '<span class="nv-flag">read-only port</span>') +
     (L.warnings.length ? '<span class="flash error small">' + esc(L.warnings.join("; ")) + "</span>" : "") +
     tip("Hover a field to see everything downstream of it (its blast radius). Click a chip to open the YAML that defines it.") +

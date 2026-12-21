@@ -39,7 +39,7 @@
     </header>
 
     {% if templates %}
-      <form method="post" action="/pipeline-packages/new" class="sc-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <form data-assistant-form method="post" action="/pipeline-packages/new" class="sc-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-row">
           <label for="name">Pipeline name</label>
           <input type="text" id="name" name="name" required

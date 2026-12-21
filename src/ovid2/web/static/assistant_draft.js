@@ -6,8 +6,9 @@
  * this page, validated server-side) when the URL carries
  * ?assistant_draft=<id>. This script:
  *   1. finds the page's form(s) posting to the draft's form_action;
- *   2. sets each pre-filled field (selects only to an existing option —
- *      U2; password / secret fields are never touched);
+ *   2. sets each pre-filled field through Ovid2PageForm.setField (selects
+ *      only to an existing option — U2; password / secret fields are never
+ *      touched) and highlights it (Ovid2PageForm.mark);
  *   3. marks the still-missing fields (data-assistant-missing) and focuses
  *      the first one;
  *   4. adds a hidden assistant_draft input so the page's own POST records
@@ -36,40 +37,10 @@
     });
   }
 
-  function fire(el) {
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-
-  function isSecret(el, name) {
-    return el.type === "password" || /^sec_/.test(name) || name === "csrf_token";
-  }
-
-  function setField(form, name, value) {
-    var els = Array.prototype.filter.call(form.elements, function (e) { return e.name === name; });
-    var applied = false;
-    els.forEach(function (el) {
-      if (isSecret(el, name)) return;
-      var v = String(value);
-      if (el.type === "radio") {
-        if (el.value === v) { el.checked = true; applied = true; fire(el); }
-        return;
-      }
-      if (el.type === "checkbox") {
-        el.checked = ["1", "true", "yes", "on"].indexOf(v.toLowerCase()) >= 0;
-        applied = true; fire(el);
-        return;
-      }
-      if (el.tagName === "SELECT") {
-        var opt = Array.prototype.find.call(el.options, function (o) { return o.value === v; });
-        if (!opt) return;
-        el.value = v; applied = true; fire(el);
-        return;
-      }
-      el.value = v; applied = true; fire(el);
-    });
-    return applied;
-  }
+  // Field setting and the "Changed by Agent Ovid" highlight are shared with
+  // fill_form (static/assistant_form.js, loaded first), so a draft-opened
+  // page and a live edit behave and look the same.
+  function pageForm() { return window.Ovid2PageForm || null; }
 
   function markMissing(form, name) {
     var hit = null;
@@ -91,8 +62,11 @@
     var values = draft.values || {};
     var missing = (draft.missing_fields || []).slice();
     forms.forEach(function (form) {
+      var pf = pageForm();
+      if (!pf) return;
       Object.keys(values).forEach(function (name) {
-        if (!setField(form, name, values[name]) && missing.indexOf(name) < 0) missing.push(name);
+        if (pf.setField(form, name, values[name])) pf.mark(form, name);
+        else if (missing.indexOf(name) < 0) missing.push(name);
       });
       if (!form.querySelector('input[name="assistant_draft"]')) {
         var hidden = document.createElement("input");

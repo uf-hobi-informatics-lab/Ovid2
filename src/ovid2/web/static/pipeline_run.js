@@ -3,6 +3,7 @@
  * Each pipeline row carries a Run icon-button:
  *
  *   <button data-run-pipeline="<name>"
+ *           data-assistant-control="off"
  *           data-input-open="true|false"
  *           data-output-open="true|false"> … </button>
  *

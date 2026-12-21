@@ -41,36 +41,36 @@
     </div>
     <div class="rs-studio-actions">
       {% if can_edit %}
-      <button type="button" class="button small icon-button" data-undo title="Undo (Ctrl+Z)" aria-label="Undo" disabled>{{ icons.icon("undo", size=15) }}</button>
-      <button type="button" class="button small icon-button" data-redo title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>{{ icons.icon("redo", size=15) }}</button>
+      <button type="button" class="button small icon-button" data-undo data-assistant-control="off" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>{{ icons.icon("undo", size=15) }}</button>
+      <button type="button" class="button small icon-button" data-redo data-assistant-control="off" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>{{ icons.icon("redo", size=15) }}</button>
       {% endif %}
-      <button type="button" class="button small" data-versions>{{ icons.icon("clock", size=14) }} History</button>
+      <button type="button" class="button small" data-versions data-assistant-control="history">{{ icons.icon("clock", size=14) }} History</button>
       {% if is_owner %}
-      <button type="button" class="button small" data-share>{{ icons.icon("share", size=14) }} Share</button>
+      <button type="button" class="button small" data-share data-assistant-control="off">{{ icons.icon("share", size=14) }} Share</button>
       {% endif %}
       <div class="rs-menu">
-        <button type="button" class="button small" data-export-toggle aria-haspopup="true" aria-expanded="false">{{ icons.icon("download", size=14) }} Export {{ icons.icon("chevron-down", size=12) }}</button>
+        <button type="button" class="button small" data-export-toggle data-assistant-control="off" aria-haspopup="true" aria-expanded="false">{{ icons.icon("download", size=14) }} Export {{ icons.icon("chevron-down", size=12) }}</button>
         <div class="rs-menu-list" data-export-menu hidden role="menu"></div>
       </div>
       <div class="rs-menu">
-        <button type="button" class="button small icon-button" data-more-toggle aria-haspopup="true" aria-expanded="false" aria-label="More">…</button>
+        <button type="button" class="button small icon-button" data-more-toggle data-assistant-control="more-menu" aria-haspopup="true" aria-expanded="false" aria-label="More">…</button>
         <div class="rs-menu-list" data-more-menu hidden role="menu">
-          <button type="button" role="menuitem" data-duplicate>{{ icons.icon("copy", size=14) }} Duplicate</button>
-          {% if can_edit %}<button type="button" role="menuitem" data-save-template>{{ icons.icon("layers", size=14) }} Save as template…</button>{% endif %}
-          {% if is_owner %}<button type="button" role="menuitem" data-organise>{{ icons.icon("folder", size=14) }} Folder &amp; tags…</button>{% endif %}
-          {% if is_owner %}<button type="button" role="menuitem" class="danger" data-archive>{{ icons.icon("trash", size=14) }} Archive</button>{% endif %}
+          <button type="button" role="menuitem" data-duplicate data-assistant-control="off">{{ icons.icon("copy", size=14) }} Duplicate</button>
+          {% if can_edit %}<button type="button" role="menuitem" data-save-template data-assistant-control="off">{{ icons.icon("layers", size=14) }} Save as template…</button>{% endif %}
+          {% if is_owner %}<button type="button" role="menuitem" data-organise data-assistant-control="off">{{ icons.icon("folder", size=14) }} Folder &amp; tags…</button>{% endif %}
+          {% if is_owner %}<button type="button" role="menuitem" class="danger" data-archive data-assistant-control="off">{{ icons.icon("trash", size=14) }} Archive</button>{% endif %}
         </div>
       </div>
       {% if can_edit %}
       <span class="rs-autosave">
         <label class="rs-autosave-switch" title="Autosave">
-          <input type="checkbox" role="switch" data-autosave aria-label="Autosave">
+          <input type="checkbox" role="switch" data-autosave data-assistant-control="off" aria-label="Autosave">
           <span>Autosave</span>
         </label>
         {{ help.tip("When on, your edits are saved automatically a few seconds after you stop editing, and when you leave the page. Each autosave is a new version marked “Autosave” in History. If someone else saved in the meantime, or a save fails, autosave pauses until you reload. Your choice is remembered in this browser.") }}
         <span class="note small" data-save-state hidden aria-live="polite"></span>
       </span>
-      <button type="button" class="button small primary" data-save disabled>{{ icons.icon("check", size=14) }} Save</button>
+      <button type="button" class="button small primary" data-save data-assistant-control="off" disabled>{{ icons.icon("check", size=14) }} Save</button>
       {% endif %}
     </div>
   </header>
@@ -88,12 +88,12 @@
           are visible to you only.
         {% endcall %}
       </div>
-      <button type="button" class="rs-outline-report" data-select-report>{{ icons.icon("report", size=15) }} Report settings</button>
+      <button type="button" class="rs-outline-report" data-select-report data-assistant-control="report-settings">{{ icons.icon("report", size=15) }} Report settings</button>
       <ol class="rs-tree" data-outline></ol>
       {% if can_edit %}
       <div class="rs-outline-add">
-        <button type="button" class="button small" data-add-section>{{ icons.icon("plus", size=14) }} Section</button>
-        <button type="button" class="button small" data-add-notes-section>{{ icons.icon("edit", size=14) }} Notes section</button>
+        <button type="button" class="button small" data-add-section data-assistant-control="off">{{ icons.icon("plus", size=14) }} Section</button>
+        <button type="button" class="button small" data-add-notes-section data-assistant-control="off">{{ icons.icon("edit", size=14) }} Notes section</button>
       </div>
       {% endif %}
     </aside>
@@ -101,12 +101,12 @@
     <div class="rs-canvas-wrap">
       <div class="rs-canvas-bar" role="toolbar" aria-label="Canvas">
         <div class="rs-seg" role="radiogroup" aria-label="View" data-view-switch>
-          <button type="button" role="radio" aria-checked="true" data-view="continuous">{{ icons.icon("file", size=14) }} Continuous</button>
-          <button type="button" role="radio" aria-checked="false" data-view="pages">{{ icons.icon("layers", size=14) }} Pages</button>
+          <button type="button" role="radio" aria-checked="true" data-view="continuous" data-assistant-control="view" data-assistant-item="continuous">{{ icons.icon("file", size=14) }} Continuous</button>
+          <button type="button" role="radio" aria-checked="false" data-view="pages" data-assistant-control="view" data-assistant-item="pages">{{ icons.icon("layers", size=14) }} Pages</button>
         </div>
         <label class="rs-zoom" title="Zoom">
           <span class="sr-only">Zoom</span>
-          <select data-zoom aria-label="Zoom">
+          <select data-zoom data-assistant-control="zoom" aria-label="Zoom">
             <option value="fit">Fit</option>
             <option value="0.75">75%</option>
             <option value="1" selected>100%</option>
@@ -116,11 +116,11 @@
         <span class="rs-canvas-spacer"></span>
         {% if can_edit %}
         <label class="rs-toggle" title="Show hidden sections and blocks (dimmed)">
-          <input type="checkbox" role="switch" data-toggle-hidden> <span>Hidden</span>
+          <input type="checkbox" role="switch" data-toggle-hidden data-assistant-control="show-hidden"> <span>Hidden</span>
         </label>
         {% endif %}
         <label class="rs-toggle" title="Show your private notes">
-          <input type="checkbox" role="switch" data-toggle-private checked> <span>My notes</span>
+          <input type="checkbox" role="switch" data-toggle-private data-assistant-control="show-my-notes" checked> <span>My notes</span>
         </label>
         <span class="rs-theme-chip" data-theme-label></span>
         {% call help.tip_block(label="Canvas") %}
@@ -145,10 +145,10 @@
   <dialog class="rs-dialog" data-export-dialog>
     <div class="rs-dialog-body">
       <h2>Export <span data-export-format></span></h2>
-      <label class="rs-check"><input type="checkbox" data-export-private> Include my private notes marked “in export”</label>
+      <label class="rs-check"><input type="checkbox" data-export-private data-assistant-control="off"> Include my private notes marked “in export”</label>
       <div class="rs-dialog-actions">
-        <button type="button" class="button" data-close>Cancel</button>
-        <button type="button" class="button primary" data-export-go>Export</button>
+        <button type="button" class="button" data-close data-assistant-control="off">Cancel</button>
+        <button type="button" class="button primary" data-export-go data-assistant-control="off">Export</button>
       </div>
     </div>
   </dialog>
@@ -157,7 +157,7 @@
     <div class="rs-dialog-body">
       <h2>Version history</h2>
       <ol class="rs-versions" data-versions-list></ol>
-      <div class="rs-dialog-actions"><button type="button" class="button" data-close>Close</button></div>
+      <div class="rs-dialog-actions"><button type="button" class="button" data-close data-assistant-control="close-history">Close</button></div>
     </div>
   </dialog>
 
@@ -186,10 +186,10 @@
           <option value="view">can view</option>
           <option value="edit">can edit</option>
         </select>
-        <button type="submit" class="button primary small">Share</button>
+        <button type="submit" class="button primary small" data-assistant-control="off">Share</button>
       </div>
       <ul class="pb-errors" data-share-errors hidden></ul>
-      <div class="rs-dialog-actions"><button type="button" class="button" data-close>Done</button></div>
+      <div class="rs-dialog-actions"><button type="button" class="button" data-close data-assistant-control="off">Done</button></div>
     </form>
   </dialog>
 
@@ -201,8 +201,8 @@
       <label class="rs-check"><input type="checkbox" name="shared"> Share with every user</label>
       <ul class="pb-errors" data-template-errors hidden></ul>
       <div class="rs-dialog-actions">
-        <button type="button" class="button" data-close>Cancel</button>
-        <button type="submit" class="button primary">Save template</button>
+        <button type="button" class="button" data-close data-assistant-control="off">Cancel</button>
+        <button type="submit" class="button primary" data-assistant-control="off">Save template</button>
       </div>
     </form>
   </dialog>
@@ -215,8 +215,8 @@
       <label>Description <textarea name="description" rows="3" maxlength="2000">{{ report.description }}</textarea></label>
       <ul class="pb-errors" data-organise-errors hidden></ul>
       <div class="rs-dialog-actions">
-        <button type="button" class="button" data-close>Cancel</button>
-        <button type="submit" class="button primary">Save</button>
+        <button type="button" class="button" data-close data-assistant-control="off">Cancel</button>
+        <button type="submit" class="button primary" data-assistant-control="off">Save</button>
       </div>
     </form>
   </dialog>

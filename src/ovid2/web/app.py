@@ -30,7 +30,9 @@ from ovid2.web.routes import (
     branding,
     html,
     llm_html,
+    manual_api,
     manual_html,
+    voice_html,
     workflows_html,
     workspaces_html,
 )
@@ -116,6 +118,7 @@ def create_app() -> FastAPI:
         app.mount("/static", NoCacheStaticFiles(directory=str(static_path)), name="static")
 
     app.include_router(llm_html.router)
+    app.include_router(voice_html.router)
     app.include_router(workflows_html.router)
     app.include_router(workspaces_html.router)
     app.include_router(html.router)
@@ -123,6 +126,7 @@ def create_app() -> FastAPI:
     app.include_router(atlas_api.router)
     app.include_router(branding.router)
     app.include_router(manual_html.router)
+    app.include_router(manual_api.router)
     app.include_router(auth.router)
 
     # Added after the routers, but a ``BaseHTTPMiddleware`` still wraps the

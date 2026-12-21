@@ -203,7 +203,7 @@ export function mountSchemaForm(container, rootSchema, initial, options = {}) {
       const draw = () => {
         entries.replaceChildren();
         for (const name of Object.keys(value).filter((key) => !(key in known))) {
-          const remove = el("button", { type: "button", text: "Remove " + name });
+          const remove = el("button", { type: "button", text: "Remove " + name, "data-assistant-control": "off" });
           remove.addEventListener("click", () => { delete value[name]; changed(); draw(); });
           entries.append(field(name, schema.additionalProperties, path + "." + name, value), remove);
         }
@@ -211,7 +211,7 @@ export function mountSchemaForm(container, rootSchema, initial, options = {}) {
       draw();
       const what = title(path.split(".").pop() || "profile");
       const nameInput = el("input", { type: "text", autocomplete: "off", "aria-label": "New entry name in " + what });
-      const add = el("button", { type: "button", text: "Add to " + what });
+      const add = el("button", { type: "button", text: "Add to " + what, "data-assistant-control": "off" });
       add.addEventListener("click", () => {
         const name = nameInput.value.trim();
         if (!name || name in value) return;

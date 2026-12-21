@@ -232,6 +232,7 @@
       </div>
       <button type="button"
               id="check-follow-toggle"
+              data-assistant-control="follow-check"
               class="table-follow-toggle"
               aria-pressed="true"
               aria-label="Follow the running check"
@@ -263,6 +264,7 @@
       </div>
       <button type="button"
               id="table-follow-toggle"
+              data-assistant-control="follow-table"
               class="table-follow-toggle"
               aria-pressed="true"
               aria-label="Follow the running table"
@@ -306,7 +308,7 @@
          aria-describedby="overwrite-modal-body">
       <div class="modal-header">
         <h2 id="overwrite-modal-title" class="card-title">Overwrite existing data?</h2>
-        <button type="button" class="icon-button" data-overwrite-cancel
+        <button type="button" class="icon-button" data-overwrite-cancel data-assistant-control="off"
                 aria-label="Close">{{ icons.icon("close", size=18) }}</button>
       </div>
       <div id="overwrite-modal-body">
@@ -324,8 +326,8 @@
         <p class="flash-error small" data-overwrite-error hidden></p>
       </div>
       <div class="modal-footer">
-        <button type="button" class="button" data-overwrite-cancel>Cancel</button>
-        <button type="button" class="button danger" data-overwrite-confirm>
+        <button type="button" class="button" data-overwrite-cancel data-assistant-control="off">Cancel</button>
+        <button type="button" class="button danger" data-overwrite-confirm data-assistant-control="off">
           Overwrite and run
         </button>
       </div>

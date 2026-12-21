@@ -84,7 +84,7 @@
       <a href="/pipeline-packages/{{ pipeline.name }}/formatters/new"
          class="button primary small">+ New</a>
       <button type="button"
-              class="secondary small"
+              class="secondary small" data-assistant-control="off"
               hx-post="/pipeline-packages/{{ pipeline.name }}/formatters/validate"
               hx-target="#formatter-validation"
               hx-swap="innerHTML">
@@ -123,7 +123,7 @@
       <a href="/pipeline-packages/{{ pipeline.name }}/mappers/new"
          class="button primary small">+ New</a>
       <button type="button"
-              class="secondary small"
+              class="secondary small" data-assistant-control="off"
               hx-post="/pipeline-packages/{{ pipeline.name }}/mappers/validate"
               hx-target="#mapper-validation"
               hx-swap="innerHTML">

@@ -325,6 +325,17 @@ def _register_globals() -> None:
     templates.env.globals["workspace_menu"] = workspace_menu
     templates.env.globals["assistant_draft"] = assistant_draft
     templates.env.globals["assistant_active_plan"] = assistant_active_plan
+    templates.env.globals["voice_enabled"] = voice_enabled
+
+
+def voice_enabled() -> bool:
+    """``True`` when the Voice page is turned on (settings.voice.enabled)."""
+    try:
+        from ovid2.web.services import settings_svc
+
+        return bool(settings_svc.get_settings().voice.enabled)
+    except Exception:  # a settings problem must never break page rendering
+        return False
 
 
 def assistant_draft(request: object) -> dict[str, Any] | None:

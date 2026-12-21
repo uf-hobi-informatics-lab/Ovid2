@@ -53,6 +53,7 @@
     <div class="atlas-bar-mid" role="group" aria-label="Layers">
       {% for layer, label in layers %}
         <button type="button" class="atlas-layer-btn is-on" data-layer-toggle="{{ layer }}"
+                data-assistant-control="layer" data-assistant-item="{{ layer }}" data-assistant-label="Show / hide a layer"
                 aria-pressed="true" title="Show / hide the {{ label }} layer (double-click to isolate)">
           <span class="atlas-layer-swatch is-{{ layer }}"></span>{{ label }}
         </button>
@@ -63,32 +64,32 @@
       <input type="search" class="atlas-search mono" placeholder="find… (/)" data-atlas-search
              aria-label="Find a node" autocomplete="off">
       <label class="atlas-toggle mono" title="Float lines with a running, queued or paused job to the top (t)">
-        <input type="checkbox" data-atlas-float-running checked> running on top
+        <input type="checkbox" data-atlas-float-running data-assistant-control="running-on-top" checked> running on top
       </label>
-      <button type="button" class="term-prompt-btn atlas-btn" data-atlas-focus-running
+      <button type="button" class="term-prompt-btn atlas-btn" data-atlas-focus-running data-assistant-control="focus-running"
               title="Scroll to and open what is running now (r)">{{ icons.icon("activity", size=14) }} running</button>
-      <button type="button" class="term-prompt-btn atlas-btn" data-atlas-fold-all aria-pressed="false"
+      <button type="button" class="term-prompt-btn atlas-btn" data-atlas-fold-all data-assistant-control="fold-all" aria-pressed="false"
               title="Collapse or expand every line (each one also folds on its own)">{{ icons.icon("layers", size=14) }} <span data-fold-all-label>collapse all</span></button>
-      <button type="button" class="term-prompt-btn atlas-btn" data-atlas-collapse
+      <button type="button" class="term-prompt-btn atlas-btn" data-atlas-collapse data-assistant-control="clear"
               title="Clear search and highlights, back to the top (c)">{{ icons.icon("close", size=14) }} clear</button>
       <details class="atlas-menu">
-        <summary class="term-prompt-btn atlas-btn" title="Overlays and views">{{ icons.icon("layers", size=14) }} overlays</summary>
+        <summary class="term-prompt-btn atlas-btn" title="Overlays and views" data-assistant-control="overlays">{{ icons.icon("layers", size=14) }} overlays</summary>
         <div class="atlas-menu-body">
           <fieldset class="atlas-overlays" aria-label="Overlays">
-            <label><input type="checkbox" data-overlay="heat"> heat (time / failures)</label>
-            <label><input type="checkbox" data-overlay="health"> data health</label>
-            <label><input type="checkbox" data-overlay="drift"> changed since last success</label>
-            <label><input type="checkbox" data-overlay="presence" checked> who is here</label>
+            <label><input type="checkbox" data-overlay="heat" data-assistant-control="overlay" data-assistant-item="heat" data-assistant-label="Overlay"> heat (time / failures)</label>
+            <label><input type="checkbox" data-overlay="health" data-assistant-control="overlay" data-assistant-item="health"> data health</label>
+            <label><input type="checkbox" data-overlay="drift" data-assistant-control="overlay" data-assistant-item="drift"> changed since last success</label>
+            <label><input type="checkbox" data-overlay="presence" data-assistant-control="overlay" data-assistant-item="presence" checked> who is here</label>
           </fieldset>
           {{ help.tip("Heat colours run configs and tables by their median duration over the last 30 days and marks failure rates. Data health pins the latest failed checks on the locations and tables they flag. Changed since last success badges anything edited after a config last ran cleanly. Who is here shows the other members looking at or editing a node.") }}
           <div class="atlas-views">
             <label class="atlas-tool">
               <span class="atlas-tool-label">saved view</span>
-              <select data-atlas-view aria-label="Saved views"><option value="">—</option></select>
+              <select data-atlas-view data-assistant-control="saved-view" aria-label="Saved views"><option value="">—</option></select>
             </label>
             {% if can_write %}
-            <button type="button" class="button small" data-atlas-save-view>Save view…</button>
-            <button type="button" class="button small" data-atlas-delete-view hidden>Delete</button>
+            <button type="button" class="button small" data-atlas-save-view data-assistant-control="off">Save view…</button>
+            <button type="button" class="button small" data-atlas-delete-view data-assistant-control="off" hidden>Delete</button>
             {% endif %}
           </div>
         </div>
@@ -104,10 +105,10 @@
       <div class="atlas-presence" data-atlas-presence aria-label="Who is here"></div>
       <div class="atlas-transport" data-atlas-transport hidden aria-label="Running jobs"></div>
       <div class="atlas-scrubber" data-atlas-scrubber hidden>
-        <button type="button" class="term-prompt-btn" data-scrub-play aria-label="Play">▶</button>
+        <button type="button" class="term-prompt-btn" data-scrub-play data-assistant-control="replay-play" aria-label="Play">▶</button>
         <input type="range" min="0" max="1000" value="1000" data-scrub-range aria-label="Replay position">
         <span class="mono small" data-scrub-clock>live</span>
-        <button type="button" class="term-prompt-btn" data-scrub-close aria-label="Back to live">live</button>
+        <button type="button" class="term-prompt-btn" data-scrub-close data-assistant-control="back-to-live" aria-label="Back to live">live</button>
       </div>
     </div>
 
@@ -118,8 +119,8 @@
       <div class="atlas-dock-head">
         <div class="atlas-tabs" role="tablist" data-atlas-tabs></div>
         <span class="pl-flex"></span>
-        <button type="button" class="term-prompt-btn" data-atlas-dock-max title="Maximise the panel">▢</button>
-        <button type="button" class="term-prompt-btn" data-atlas-dock-min title="Collapse the panel" aria-label="Collapse the panel">▁</button>
+        <button type="button" class="term-prompt-btn" data-atlas-dock-max data-assistant-control="dock-maximise" title="Maximise the panel">▢</button>
+        <button type="button" class="term-prompt-btn" data-atlas-dock-min data-assistant-control="dock-collapse" title="Collapse the panel" aria-label="Collapse the panel">▁</button>
       </div>
       <div class="atlas-dock-body" data-atlas-dock-body>
         <p class="empty">Select a pipeline.</p>
@@ -134,8 +135,8 @@
           <span class="nw-muted small mono" data-editor-path></span>
         </div>
         <div class="pb-tabs" role="tablist" data-editor-tabs hidden>
-          <button type="button" class="pb-tab" role="tab" data-tab="form" aria-selected="true">{{ icons.icon("sliders", size=14) }} Form</button>
-          <button type="button" class="pb-tab" role="tab" data-tab="yaml" aria-selected="false">{{ icons.icon("file", size=14) }} YAML</button>
+          <button type="button" class="pb-tab" role="tab" data-tab="form" data-assistant-control="editor-tab" data-assistant-item="form" data-assistant-label="Spec editor view" aria-selected="true">{{ icons.icon("sliders", size=14) }} Form</button>
+          <button type="button" class="pb-tab" role="tab" data-tab="yaml" data-assistant-control="editor-tab" data-assistant-item="yaml" aria-selected="false">{{ icons.icon("file", size=14) }} YAML</button>
           <span class="pl-flex"></span>
         </div>
         <div data-editor-body></div>
@@ -145,9 +146,9 @@
         <ul class="pb-errors" data-editor-errors hidden></ul>
         <div class="pb-editor-actions" data-editor-actions hidden>
           <span class="pb-status small" data-editor-status></span>
-          <button type="button" class="button danger" data-editor-delete hidden>{{ icons.icon("trash", size=14) }} Delete</button>
-          <button type="button" class="button" data-editor-revert>Revert</button>
-          <button type="button" class="button primary" data-editor-save {% if not can_write %}disabled title="Requires the manage-config capability"{% endif %}>{{ icons.icon("check", size=14) }} Save</button>
+          <button type="button" class="button danger" data-editor-delete data-assistant-control="off" hidden>{{ icons.icon("trash", size=14) }} Delete</button>
+          <button type="button" class="button" data-editor-revert data-assistant-control="off">Revert</button>
+          <button type="button" class="button primary" data-editor-save data-assistant-control="off" {% if not can_write %}disabled title="Requires the manage-config capability"{% endif %}>{{ icons.icon("check", size=14) }} Save</button>
         </div>
       </section>
     </section>

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -124,7 +125,7 @@ def test_pipelines_page_uses_native_details(web_client: object, two_pipelines: s
     body = web_client.get("/pipelines").text  # type: ignore[attr-defined]
     # Native <details>/<summary> collapse — no third-party JS needed.
     assert "<details" in body
-    assert "<summary>" in body
+    assert re.search(r"<summary[\s>]", body)  # may carry data-assistant-control
 
 
 @pytest.mark.unit

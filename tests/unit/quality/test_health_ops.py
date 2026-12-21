@@ -159,6 +159,27 @@ def test_future_date_flags(spark, cdm) -> None:
     assert fut and fut[0].value_num == 1.0 and fut[0].exception_flag
 
 
+def test_future_date_names_the_columns(spark, cdm) -> None:
+    _register(
+        spark,
+        "ENCOUNTER",
+        [
+            ("E1", "2020-01-01", "2020-01-02"),
+            ("E2", "2999-12-31", "2020-01-02"),
+            ("E3", "2999-12-31", "2999-12-31"),
+        ],
+        ["ENCOUNTERID", "ADMIT_DATE", "DISCHARGE_DATE"],
+    )
+    spec = get_spec("health.future_date")
+    rows = get_operator("future_date")(_ctx(spark, cdm, {"ENCOUNTER"}), spec)
+    fut = next(r for r in rows if r.metric == "FUTURE_DATE_ROWS")
+    details = (
+        fut.details if isinstance(fut.details, dict) else __import__("json").loads(fut.details)
+    )
+    assert fut.value_num == 2.0
+    assert details["future_by_column"] == {"ADMIT_DATE": 2, "DISCHARGE_DATE": 1}
+
+
 def test_orphan_fk_detects_dangling(spark, cdm) -> None:
     _register(spark, "DEMOGRAPHIC", [("P1",), ("P2",)], ["PATID"])
     _register(

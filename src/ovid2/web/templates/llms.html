@@ -3,6 +3,7 @@
 {% block title %}LLMs &mdash; Ovid2{% endblock %}
 {% block content %}
 {% import "_help.html" as help %}
+{% import "_cards.html" as cards with context %}
 {#
   LLMs index — same visual language as the Pipelines page: stat strip,
   a routing panel box (System 1 -> threshold -> General flow graphic
@@ -66,7 +67,7 @@
     </div>
   </div>
 
-  <form method="post" action="/llms/routing" class="edit-form llm-routing pl-panel" data-llm-routing>
+  <form data-assistant-form method="post" action="/llms/routing" class="edit-form llm-routing pl-panel" data-llm-routing>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="pl-panel-head">
       <span class="pl-card-badge">{{ icons.icon("sliders", size=16) }}</span>
@@ -157,6 +158,7 @@
       <span class="pl-group-rule" aria-hidden="true"></span>
     </div>
   {% if llms %}
+    {{ cards.filter("Filter LLM connections…") }}
     <div class="pl-grid">
       {% for x in llms %}
         <article class="pl-card" data-llm-row="{{ x.name }}" data-llm-role="{{ x.role }}">
@@ -194,7 +196,7 @@
             <div class="row-actions pl-actions">
               <button type="button" class="icon-button pl-run" title="Test"
                       aria-label="Test {{ x.name }}"
-                      data-test-llm="{{ x.name }}">{{ icons.icon("activity", size=15) }}</button>
+                      data-test-llm="{{ x.name }}" data-assistant-control="test-llm" data-assistant-item="{{ x.name }}" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }}</button>
               <a href="/llms/{{ x.name }}/edit" class="icon-button"
                  title="Edit" aria-label="Edit {{ x.name }}">{{ icons.icon("edit", size=15) }}</a>
             </div>

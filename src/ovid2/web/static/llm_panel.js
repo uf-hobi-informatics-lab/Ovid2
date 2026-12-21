@@ -46,6 +46,14 @@
  *             outcomes go back to the model in one follow-up turn.
  * - Context:  every turn sends ui_context (current theme, overrides, saved
  *             theme names) so the model can answer "make it darker".
+ * - Voice:    llm_voice.js (window.Ovid2Voice, loaded only when voice is on)
+ *             owns voice mode. While it is active, ui_context carries
+ *             voice_mode + the ids of the cards shown; ui_component events
+ *             are kept on the message as meta.components ({component,
+ *             props}) and drawn by Ovid2Voice.cards() (server-rendered HTML
+ *             only). Every turn dispatches "ovid2:llm-turn" on document
+ *             (detail: {phase: "start" | "delta" | "end", text, ok}) so voice
+ *             mode can read the answer aloud as it streams; open / close dispatch "ovid2:llm-panel".
  *
  * All model output is rendered through a small escaping Markdown
  * renderer — raw HTML from the model is never injected.
@@ -335,9 +343,11 @@
     li.appendChild(main);
     var acts = el("span", "llm-history-actions");
     var ren = el("button", "llm-icon-btn", "\u270E");
+    ren.setAttribute("data-assistant-control", "off");
     ren.type = "button"; ren.title = "Rename"; ren.setAttribute("aria-label", "Rename session");
     ren.addEventListener("click", function (ev) { ev.stopPropagation(); startRename(li, r, title); });
     var del = el("button", "llm-icon-btn danger", "\u2715");
+    del.setAttribute("data-assistant-control", "off");
     del.type = "button"; del.title = "Delete"; del.setAttribute("aria-label", "Delete session");
     del.addEventListener("click", function (ev) { ev.stopPropagation(); deleteSession(r); });
     acts.appendChild(ren); acts.appendChild(del);
@@ -498,7 +508,133 @@
    * /api/v1/me/appearance), so applyUiAction itself never fetches. */
 
   var UI_ACTIONS = ["set_appearance", "save_appearance", "apply_saved_appearance", "edit_report_layout",
-                    "open_workflow_canvas", "focus_navigator"];
+                    "open_workflow_canvas", "focus_navigator", "open_page", "fill_form",
+                    "press_control"];
+
+  // open_page: the URL is built only from a link in this user's own left
+  // menu (#site-nav), so a page their role cannot see cannot be opened.
+  // An item opens one thing on that page; view "edit" opens its edit page
+  // (PAGE_EDIT); a filter opens the list as <page>?q=<filter>
+  // (static/url_filter.js). Storage items are "connection:NAME" or
+  // "address:NAME". Pinned by test_agent_tools_catalogue.py.
+  var PAGE_ITEMS = { runs: 1, pipelines: 1, workflows: 1, packages: 1, reports: 1, manual: 1,
+                     engines: 1, llms: 1, storage: 1 };
+  var PAGE_FILTERS = ["pipelines", "workflows", "reports", "storage", "engines", "llms", "packages", "health"];
+  var PAGE_EDIT = { "pipelines": "/pipelines/{item}/edit", "engines": "/engines/{item}/edit",
+                    "llms": "/llms/{item}/edit", "workflows": "/workflows/{item}",
+                    "storage:connection": "/connections/{item}/edit",
+                    "storage:address": "/addresses/{item}/edit" };
+  var STORAGE_DETAIL = { connection: "/connections/{item}", address: "/addresses/{item}" };
+  var PAGE_ITEM = /^[A-Za-z0-9_.:-]{1,128}$/;
+  var STORAGE_ITEM = /^(connection|address):([A-Za-z0-9_.-]{1,128})$/;
+  var PAGE_FILTER = /^[A-Za-z0-9 _.:-]{1,64}$/;
+  var MANUAL_KEY = /^[a-z0-9][a-z0-9-]{0,80}\/[a-z0-9][a-z0-9-]{0,80}$/;
+  // open_page dataspace: a Data Space path (/<account>/<folder…>) and the
+  // table tab to show. Pinned against the catalogue by test_agent_tools_catalogue.py.
+  var DS_PATH = /^\/[A-Za-z0-9_.:$-]{1,128}(\/[A-Za-z0-9_.:$ -]{1,128}){0,8}$/;
+  var DS_TABS = ["fields", "sample", "ddl"];
+  function dataSpaceLib() { return window.Ovid2DataSpace || null; }
+
+  function navLink(page) {
+    if (typeof page !== "string" || !/^[a-z][a-z-]{1,30}$/.test(page)) return null;
+    return document.querySelector('#site-nav a.nav-item[data-nav="' + page + '"]');
+  }
+
+  // {key, name} for an item: the PAGE_EDIT key and the bare item name.
+  function pageItem(args) {
+    if (args.page !== "storage") return { key: args.page, name: args.item };
+    var m = STORAGE_ITEM.exec(args.item);
+    return m ? { key: "storage:" + m[1], kind: m[1], name: m[2] } : null;
+  }
+
+  function checkPageArgs(args) {
+    if (!isObj(args) || onlyKeys(args, ["page", "item", "filter", "view", "path", "tab"])) return "unexpected arguments";
+    var link = navLink(args.page);
+    if (!link) return "there is no " + String(args.page) + " page in your menu";
+    if (args.path !== undefined || args.tab !== undefined) {
+      if (args.page !== "dataspace") return "path and tab are for the Data Space page only";
+      if (args.item !== undefined || args.filter !== undefined || args.view !== undefined) return "a Data Space path needs no item, filter or view";
+      if (args.path !== undefined && (typeof args.path !== "string" || !DS_PATH.test(args.path))) return "bad Data Space path";
+      if (args.tab !== undefined && DS_TABS.indexOf(args.tab) === -1) return "bad tab";
+      if (args.tab !== undefined && args.path === undefined) return "say which table (path) to open on that tab";
+      var ds = dataSpaceLib();
+      if (ds && args.path !== undefined) {
+        var acct = args.path.split("/")[1], known = ds.accounts();
+        var hit = known.filter(function (n) { return n.toLowerCase() === acct.toLowerCase(); })[0];
+        if (!hit) return "there is no storage account \u201c" + acct + "\u201d (accounts: " + known.slice(0, 20).join(", ") + ")";
+      }
+      return "";
+    }
+    if (args.filter !== undefined) {
+      if (args.item !== undefined || args.view !== undefined) return "a filter opens the list, not an item";
+      if (PAGE_FILTERS.indexOf(args.page) === -1) return "the " + args.page + " page has no filter";
+      if (typeof args.filter !== "string" || !PAGE_FILTER.test(args.filter)) return "bad filter";
+      return "";
+    }
+    if (args.view !== undefined && args.view !== "detail" && args.view !== "edit") return "bad view";
+    if (args.item === undefined) return args.view === "edit" ? "say which item to edit" : "";
+    if (!PAGE_ITEMS[args.page]) return "the " + args.page + " page has no items to open";
+    if (typeof args.item !== "string") return "bad item";
+    if (args.page === "manual" ? !MANUAL_KEY.test(args.item) : !PAGE_ITEM.test(args.item)) return "bad item " + args.item;
+    var it = pageItem(args);
+    if (!it) return "a storage item is connection:NAME or address:NAME";
+    if (args.view === "edit" && !PAGE_EDIT[it.key]) return "the " + args.page + " page has no edit view";
+    return "";
+  }
+
+  function pageUrl(args) {
+    var base = navLink(args.page).getAttribute("href") || "/";
+    if (base.charAt(0) !== "/" || base.charAt(1) === "/") return null;
+    if (args.filter !== undefined) return base + "?q=" + encodeURIComponent(args.filter);
+    if (args.path !== undefined) {
+      return base.replace(/\/$/, "") + args.path.split("/").map(encodeURIComponent).join("/") +
+        (args.tab ? "?tab=" + encodeURIComponent(args.tab) : "");
+    }
+    if (args.item === undefined) return base;
+    var it = pageItem(args);
+    if (args.view === "edit") return PAGE_EDIT[it.key].replace("{item}", encodeURIComponent(it.name));
+    if (it.kind) return STORAGE_DETAIL[it.kind].replace("{item}", encodeURIComponent(it.name));
+    var tail = args.page === "manual"
+      ? args.item.split("/").map(encodeURIComponent).join("/")
+      : encodeURIComponent(args.item);
+    return base.replace(/\/$/, "") + "/" + tail;
+  }
+
+  function pageLabel(args) {
+    var link = navLink(args.page);
+    var label = link ? link.textContent.replace(/\s+/g, " ").trim() : args.page;
+    if (args.filter) return label + " (filtered to \u201c" + args.filter + "\u201d)";
+    if (args.path) {
+      var tabName = { fields: "fields", sample: "sample data", ddl: "definition" }[args.tab];
+      return label + " \u203a " + args.path.replace(/^\//, "").split("/").join(" \u203a ") + (tabName ? " (" + tabName + ")" : "");
+    }
+    if (!args.item) return label;
+    return label + " \u203a " + args.item + (args.view === "edit" ? " \u203a edit" : "");
+  }
+
+  function applyPageOpen(u) {
+    var ds = dataSpaceLib();
+    if (u.args.page === "dataspace" && u.args.path !== undefined && ds) {
+      // Already on the Data Space: move the explorer in place (no reload).
+      var prevPath = ds.current();
+      var parts = u.args.path.split("/");
+      var canon = ds.accounts().filter(function (n) { return n.toLowerCase() === parts[1].toLowerCase(); })[0];
+      if (canon) parts[1] = canon;
+      ds.navigate(parts.join("/"), { tab: u.args.tab });
+      u.before = { dsPath: prevPath };
+      u.state = "applied";
+      u.outcome = "Showing " + pageLabel(u.args) + ".";
+      return;
+    }
+    var url = pageUrl(u.args);
+    if (!url) { u.state = "refused"; u.outcome = "Refused: that menu link is not a page here."; return; }
+    var here = window.location.pathname + window.location.search;
+    u.before = { url: here };
+    u.state = "applied";
+    if (url === here) { u.outcome = "Already on " + pageLabel(u.args) + "."; u.before = null; return; }
+    u.outcome = "Opening " + pageLabel(u.args) + "\u2026";
+    state.pendingNav = url;
+  }
   // Methods a proposal card may run (DELETE only on approval-gated routes —
   // pinned by test_agent_tools_catalogue.py; the server gate is the guard).
   var PROPOSAL_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
@@ -550,7 +686,77 @@
     var nav = navLib();
     var navCtx = nav && nav.context ? nav.context() : null;
     if (navCtx) { ctx = ctx || {}; ctx.navigator = navCtx; }
+    var vo = voiceLib();
+    if (vo && vo.active()) {
+      ctx = ctx || {};
+      ctx.voice_mode = true;
+      ctx.voice = vo.shownIds();
+    }
+    var pf = pageFormLib();
+    var formCtx = pf && pf.outline ? pf.outline() : null;
+    if (formCtx) { ctx = ctx || {}; ctx.form = formCtx; }
+    // The page's own controls (static/assistant_controls.js): only those
+    // marked data-assistant-control, never Save / Run / Delete.
+    var dsl = dataSpaceLib();
+    var dsCtx = dsl && dsl.context ? dsl.context() : null;
+    if (dsCtx) { ctx = ctx || {}; ctx.dataspace = dsCtx; }
+    var pc = pageControlsLib();
+    var controls = pc && pc.outline ? pc.outline() : null;
+    if (controls && controls.length) { ctx = ctx || {}; ctx.controls = controls; }
+    // Where the user is, so "what am I looking at?" and navigation make sense.
+    var path = window.location.pathname.slice(0, 200);
+    if (/^\/[A-Za-z0-9\/_.:%~-]{0,200}$/.test(path)) {
+      ctx = ctx || {};
+      ctx.location = { path: path, title: String(document.title || "").replace(/[<>\n\r]/g, " ").slice(0, 120) };
+    }
     return ctx;
+  }
+
+  function voiceLib() { return window.Ovid2Voice || null; }
+  // The form on the current page (static/assistant_form.js): fill_form
+  // changes its fields in front of the user; only the person saves.
+  function pageFormLib() { return window.Ovid2PageForm || null; }
+  // The page's marked controls (static/assistant_controls.js): press_control
+  // presses a view control or a Test probe; never Save, Run or Delete.
+  function pageControlsLib() { return window.Ovid2PageControls || null; }
+
+  function checkControlArgs(args) {
+    var pc = pageControlsLib();
+    if (!pc || !pc.check) return "this page has no controls Agent Ovid can press";
+    return pc.check(args);
+  }
+
+  function applyControlPress(u) {
+    var pc = pageControlsLib();
+    var res;
+    try { res = pc.press(u.args); } catch (e) {
+      u.state = "refused";
+      u.outcome = "Failed: " + ((e && e.message) || "error") + ".";
+      return;
+    }
+    u.before = res.before;
+    u.state = "applied";
+    u.outcome = (u.args.note || res.outcome) + ".";
+  }
+
+  /* The newest card already in the chat, if the model shows the very same one
+     again (same component, same props): drawing it twice only adds noise. */
+  function sameAsLastCard(ev) {
+    var key;
+    try { key = ev.component + " " + JSON.stringify(ev.props || {}); } catch (e) { return false; }
+    for (var i = state.messages.length - 1; i >= 0; i--) {
+      var cs = (state.messages[i].meta && state.messages[i].meta.components) || [];
+      if (cs.length) {
+        var last = cs[cs.length - 1];
+        try { return key === last.component + " " + JSON.stringify(last.props || {}); } catch (e) { return false; }
+      }
+    }
+    return false;
+  }
+
+  function turnEvent(detail) {
+    try { document.dispatchEvent(new CustomEvent("ovid2:llm-turn", { detail: detail })); }
+    catch (e) { /* ignore */ }
   }
 
   // focus_navigator: structure check here; the navigator re-checks every id
@@ -681,6 +887,9 @@
     if (name === "edit_report_layout") return checkReportArgs(args);
     if (name === "open_workflow_canvas") return checkCanvasArgs(args);
     if (name === "focus_navigator") return checkNavArgs(args);
+    if (name === "open_page") return checkPageArgs(args);
+    if (name === "fill_form") return checkFormArgs(args);
+    if (name === "press_control") return checkControlArgs(args);
     var t = themeLib(), a = appLib();
     if (!t || !a || !a.repaint) return "appearance controls are not loaded on this page";
     if (UI_ACTIONS.indexOf(name) === -1) return "unknown UI action " + name;
@@ -711,6 +920,45 @@
       } else return "unknown argument " + k;
     }
     return "";
+  }
+
+  // fill_form: {fields: {name: value}, note?}; every name / value is
+  // re-checked against the live form by Ovid2PageForm.check.
+  function checkFormArgs(args) {
+    if (!isObj(args) || onlyKeys(args, ["fields", "note"])) return "unexpected arguments";
+    if (args.note !== undefined && (typeof args.note !== "string" || args.note.length > 200 || /[<>]/.test(args.note))) {
+      return "bad note";
+    }
+    var pf = pageFormLib();
+    if (!pf || !pf.check) return "this page has no form Agent Ovid may fill";
+    return pf.check(args.fields);
+  }
+
+  function describeFill(args) {
+    var pf = pageFormLib(), f = pf && pf.form ? pf.form() : null;
+    var names = Object.keys(args.fields || {});
+    var bits = names.slice(0, 4).map(function (name) {
+      var el = f ? Array.prototype.filter.call(f.elements, function (e) { return e.name === name; })[0] : null;
+      var label = el && pf.labelOf ? pf.labelOf(el) : name;
+      var v = args.fields[name];
+      var shown = Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "on" : "off") : String(v);
+      return label + " \u2192 " + shown.slice(0, 60);
+    });
+    if (names.length > 4) bits.push("+" + (names.length - 4) + " more");
+    return bits.join("; ");
+  }
+
+  function applyFormFill(u) {
+    var pf = pageFormLib();
+    try {
+      u.before = pf.apply(u.args.fields);
+    } catch (e) {
+      u.state = "refused";
+      u.outcome = "Failed: " + ((e && e.message) || "error") + ".";
+      return;
+    }
+    u.state = "applied";
+    u.outcome = "Changed " + describeFill(u.args) + " (not saved \u2014 check it and press Save yourself).";
   }
 
   function snapshot(withSaved) {
@@ -767,6 +1015,9 @@
     if (u.name === "edit_report_layout") { applyReportEdit(u); return; }
     if (u.name === "open_workflow_canvas") { applyCanvasPrefill(u); return; }
     if (u.name === "focus_navigator") { applyNavFocus(u); return; }
+    if (u.name === "open_page") { applyPageOpen(u); return; }
+    if (u.name === "fill_form") { applyFormFill(u); return; }
+    if (u.name === "press_control") { applyControlPress(u); return; }
     var t = themeLib(), a = appLib(), args = u.args;
     var before = snapshot(u.name === "save_appearance");
     try {
@@ -864,6 +1115,25 @@
       save(); renderAll();
       return;
     }
+    if (u.name === "open_page" && u.before.dsPath !== undefined) {
+      var dsl = dataSpaceLib();
+      if (!dsl) { u.outcome = "Can't undo: the Data Space is no longer open."; save(); renderAll(); return; }
+      dsl.navigate(u.before.dsPath, {});
+      u.state = "undone";
+      u.outcome = "Went back to " + (u.before.dsPath === "/" ? "the Data Space" : u.before.dsPath) + ".";
+      save(); renderAll();
+      return;
+    }
+    if (u.name === "open_page") {
+      u.state = "undone";
+      u.outcome = "Went back from " + pageLabel(u.args) + ".";
+      save(); renderAll();
+      var prev = u.before.url || "/";
+      if (prev.charAt(0) !== "/" || prev.charAt(1) === "/") prev = "/";
+      if (state.pendingNav && state.pendingNav !== prev) state.pendingNav = null;
+      if (window.location.pathname + window.location.search !== prev) window.location.assign(prev);
+      return;
+    }
     if (u.name === "open_workflow_canvas") {
       try { sessionStorage.removeItem(WF_PREFILL_KEY); } catch (e) { /* ignore */ }
       if (state.pendingNav === WF_PREFILL_URL) state.pendingNav = null;
@@ -873,6 +1143,30 @@
       var back = u.before.url || "/workflows";
       if (back.charAt(0) !== "/" || back.charAt(1) === "/") back = "/workflows";
       if (window.location.pathname + window.location.search !== back) window.location.assign(back);
+      return;
+    }
+    if (u.name === "fill_form") {
+      var pf = pageFormLib();
+      var why = pf && pf.restore ? pf.restore(u.before) : "that form is no longer open";
+      if (why) {
+        u.outcome = "Can't undo: " + why + ".";
+      } else {
+        u.state = "undone";
+        u.outcome = "Put back " + describeFill(u.args).replace(/ \u2192 [^;]*/g, "") + ".";
+      }
+      save(); renderAll();
+      return;
+    }
+    if (u.name === "press_control") {
+      var pc = pageControlsLib();
+      var whyNot = pc && pc.restore ? pc.restore(u.before) : "that page is no longer open";
+      if (whyNot) {
+        u.outcome = "Can't undo: " + whyNot + ".";
+      } else {
+        u.state = "undone";
+        u.outcome = (u.outcome || "Control").replace(/\.$/, "") + " \u2014 undone.";
+      }
+      save(); renderAll();
       return;
     }
     if (u.name === "edit_report_layout") {
@@ -904,6 +1198,7 @@
     box.appendChild(head);
     if (u.state === "applied" && u.before) {
       var undo = el("button", "button small", "Undo");
+      undo.setAttribute("data-assistant-control", "off");
       undo.type = "button";
       undo.title = "Restore the look from just before this change";
       undo.addEventListener("click", function () { undoUiAction(u); });
@@ -946,6 +1241,7 @@
 
   function openButton(target, text) {
     var b = el("button", "button small", text);
+    b.setAttribute("data-assistant-control", "off");
     b.type = "button";
     b.addEventListener("click", function () {
       if (!window.Ovid2Assistant) return;
@@ -981,7 +1277,8 @@
 
   function refusalCard(r) {
     var card = el("div", "llm-block llm-refusal");
-    card.appendChild(el("div", "llm-block-title", "Not supported"));
+    // human_saves: Agent Ovid fills forms; only the person presses Save.
+    card.appendChild(el("div", "llm-block-title", r.code === "human_saves" ? "Only you can save" : "Not supported"));
     card.appendChild(el("div", null, r.message || r.code));
     return card;
   }
@@ -1087,6 +1384,7 @@
       }
       var hrow = el("div", "llm-proposal-actions");
       var now = el("button", "button small", "Open now");
+      now.setAttribute("data-assistant-control", "off");
       now.type = "button";
       now.disabled = state.busy;
       now.addEventListener("click", function () { p.state = "running"; save(); renderAll(); openDraft(p); });
@@ -1150,10 +1448,12 @@
       var row = el("div", "llm-proposal-actions");
       var run = el("button", "button small " + (isDelete ? "danger" : "primary"),
                    p.state === "awaiting" ? "Run again (after approval)" : (isDelete ? "Delete" : "Run"));
+      run.setAttribute("data-assistant-control", "off");
       run.type = "button";
       run.disabled = state.busy;
       run.addEventListener("click", function () { runProposal(m, p); });
       var dis = el("button", "button small", "Dismiss");
+      dis.setAttribute("data-assistant-control", "off");
       dis.type = "button";
       dis.addEventListener("click", function () { p.state = "dismissed"; save(); renderAll(); proposalsSettled(m); });
       row.appendChild(run);
@@ -1198,6 +1498,8 @@
     var body = el("div", "llm-body");
     body.innerHTML = markdown(m.content);
     box.appendChild(body);
+    if (meta.voiceNote) box.classList.add("voice-note");
+    if ((meta.components || []).length && voiceLib()) box.appendChild(voiceLib().cards(meta.components));
     (meta.proposals || []).forEach(function (p) { box.appendChild(proposalCard(m, p)); });
     (meta.drafts || []).forEach(function (d) { box.appendChild(draftCard(d)); });
     if (meta.plan) box.appendChild(planCard(meta.plan));
@@ -1376,7 +1678,7 @@
     if (opts && opts.kind) userMsg.meta = { kind: opts.kind };
     state.messages.push(userMsg);
     var reply = { role: "assistant", content: "",
-                  meta: { notices: [], reasoning: "", tools: [], proposals: [], uiActions: [], drafts: [] } };
+                  meta: { notices: [], reasoning: "", tools: [], proposals: [], uiActions: [], drafts: [], components: [] } };
     state.messages.push(reply);
     renderAll();
     save();
@@ -1411,6 +1713,7 @@
     state.controller = new AbortController();
     setBusy(true);
     repaint();
+    turnEvent({ phase: "start", text: text });
 
     function onEvent(ev) {
       var m = reply.meta;
@@ -1432,7 +1735,10 @@
           if (ev.open && (ev.open.url || ev.open.draft)) state.pendingOpen = ev.open;
           break;
         case "reasoning": m.reasoning += ev.text || ""; break;
-        case "delta": reply.content += ev.text || ""; break;
+        case "delta":
+          reply.content += ev.text || "";
+          turnEvent({ phase: "delta", text: reply.content });
+          break;
         case "usage": m.completion_tokens = ev.completion_tokens; m.prompt_tokens = ev.prompt_tokens; break;
         case "error": m.error = ev.message || ev.code; break;
         case "tool_call":
@@ -1455,6 +1761,13 @@
                      body: ev.body, state: "running", draft: true };
           m.proposals.push(dp);
           state.pendingDrafts.push(dp);
+          break;
+        case "ui_component":
+          // Server-checked: only {component, props} is kept; the card's HTML
+          // is drawn (and redrawn on replay) by Ovid2Voice through the gate.
+          if (ev.component && typeof ev.html === "string" && !sameAsLastCard(ev)) {
+            m.components.push({ component: ev.component, props: ev.props || {}, html: ev.html });
+          }
           break;
         case "ui_action":
           // Applied once, live, as the event arrives — never on replay.
@@ -1518,11 +1831,17 @@
       renderSessionChrome();
       if (!reply.content && !reply.meta.error && !reply.meta.decision &&
           !reply.meta.proposals.length && !reply.meta.uiActions.length &&
-          !reply.meta.drafts.length && !reply.meta.plan && !reply.meta.refusal) {
+          !reply.meta.drafts.length && !reply.meta.plan && !reply.meta.refusal &&
+          !reply.meta.components.length) {
         reply.content = "_(no answer)_";
       }
+      // The first render used the event's HTML; keep only the references.
+      reply.meta.components.forEach(function (c) { delete c.html; });
       save();
       repaint();
+      turnEvent({ phase: "end", text: reply.content === "_(no answer)_" ? "" : reply.content,
+                  ok: !reply.meta.error,
+                  notice: reply.meta.error || (reply.meta.refusal && reply.meta.refusal.message) || "" });
       var opening = state.pendingOpen;
       state.pendingOpen = null;
       if (opening && window.Ovid2Assistant && !pendingForms(reply).length) {
@@ -1546,7 +1865,13 @@
       if (drafts.length) { state.pendingNav = null; openDraft(drafts[0]); return; }
       var nav = state.pendingNav;
       state.pendingNav = null;
-      if (nav === WF_PREFILL_URL) { window.location.assign(nav); return; }
+      if (nav && nav.charAt(0) === "/" && nav.charAt(1) !== "/") {
+        // In voice mode Ovid finishes what he was saying on the new page.
+        var vo = voiceLib();
+        if (vo && vo.active() && vo.carryOver) vo.carryOver();
+        window.location.assign(nav);
+        return;
+      }
       var input = $("llm-input");
       if (input) input.focus();
     });
@@ -1633,6 +1958,7 @@
     html.classList.add("llm-panel-open");
     try { localStorage.setItem(OPEN_KEY, "1"); } catch (e) { /* ignore */ }
     setExpanded(true);
+    try { document.dispatchEvent(new CustomEvent("ovid2:llm-panel", { detail: { open: true } })); } catch (e) { /* ignore */ }
     fetchStatus();
     renderAll();
     var input = $("llm-input");
@@ -1643,6 +1969,7 @@
     html.classList.remove("llm-panel-open");
     try { localStorage.setItem(OPEN_KEY, "0"); } catch (e) { /* ignore */ }
     setExpanded(false);
+    try { document.dispatchEvent(new CustomEvent("ovid2:llm-panel", { detail: { open: false } })); } catch (e) { /* ignore */ }
   }
 
   function toggle() {
@@ -1668,16 +1995,21 @@
     }, true);
 
     var form = $("llm-form"), input = $("llm-input");
-    form.addEventListener("submit", function (ev) {
-      ev.preventDefault();
+    // Enter sends straight away (no synthetic form submit: assistant code
+    // never submits a form — test_assistant_never_submits.py).
+    function sendInput() {
       var text = input.value;
       input.value = "";
       send(text);
+    }
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      sendInput();
     });
     input.addEventListener("keydown", function (ev) {
       if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
         ev.preventDefault();
-        form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event("submit"));
+        sendInput();
       }
     });
     $("llm-stop").addEventListener("click", function () {
@@ -1719,6 +2051,30 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 
+  /* A line voice mode said outside a model turn (e.g. "The run finished."):
+     written in the chat too, so nothing is only heard. Kept on the open
+     session as a note on the newest assistant message. */
+  function addVoiceNote(text) {
+    text = String(text || "").trim();
+    if (!text) return;
+    var last = null;
+    for (var i = state.messages.length - 1; i >= 0; i--) {
+      if (state.messages[i].role === "assistant") { last = state.messages[i]; break; }
+    }
+    if (last && last.meta) {
+      last.meta.notices = (last.meta.notices || []).concat([text]);
+      save();
+    } else {
+      state.messages.push({ role: "assistant", content: text, meta: { notices: [], voiceNote: true } });
+    }
+    renderAll();
+  }
+
   window.Ovid2Llm = { open: open, close: close, toggle: toggle, newSession: newSession,
-                      openSession: openSession, _markdown: markdown };
+                      openSession: openSession, _markdown: markdown,
+                      send: function (text) { send(String(text || "")); },
+                      busy: function () { return state.busy; },
+                      isOpen: function () { return html.classList.contains("llm-panel-open"); },
+                      addVoiceNote: addVoiceNote, save: save, rerender: renderAll,
+                      stop: function () { if (state.controller) state.controller.abort(); } };
 })();

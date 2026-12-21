@@ -61,7 +61,7 @@
 {#- Collapsible group of cards (call block holds the cards). -#}
 {%- macro group(title, count, icon="layers", key="", open=True, tiles=False) -%}
 <details class="pipeline-group pl-group"{% if key %} data-group="{{ key }}"{% endif %}{{ ' open' if open }}>
-  <summary>
+  <summary data-assistant-control="card-group" data-assistant-item="{{ key or title }}" data-assistant-label="Group of cards">
     <span class="pl-group-icon">{{ icons.icon(icon, size=16) }}</span>
     <span class="group-kind">{{ title }}</span>
     <span class="group-count">{{ count }}</span>
@@ -90,6 +90,19 @@
   </header>
   {%- if caller is defined %}{{ caller() }}{% endif %}
 </article>
+{%- endmacro -%}
+
+{#- Name filter for a card list. Follows ``?q=`` (static/url_filter.js), so
+    Agent Ovid's open_page {filter} and a shared link open the list filtered. -#}
+{%- macro filter(placeholder="Filter by name…", label="Filter by name") -%}
+<div class="pl-toolbar filter-bar" data-card-filter-bar>
+  <label class="pl-search">
+    {{ icons.icon("search", size=15) }}
+    <input type="search" data-url-filter data-card-filter placeholder="{{ placeholder }}"
+           autocomplete="off" aria-label="{{ label }}">
+  </label>
+</div>
+<p class="muted small" data-card-filter-none hidden>No matches.</p>
 {%- endmacro -%}
 
 {#- A chip in a card's flow strip. -#}

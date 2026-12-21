@@ -12,7 +12,7 @@
     <form method="get" action="/llms/new" id="provider-form" hidden></form>
   {% endif %}
 
-  <form method="post" action="{% if mode == 'new' %}/llms{% else %}/llms/{{ name }}{% endif %}" class="edit-form" autocomplete="off">
+  <form data-assistant-form method="post" action="{% if mode == 'new' %}/llms{% else %}/llms/{{ name }}{% endif %}" class="edit-form" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="provider" value="{{ provider }}">
 
@@ -31,6 +31,8 @@
           <input type="text" id="name" name="name" required pattern="[A-Za-z0-9._-]+"
                  placeholder="{{ 'system1' if provider == 'jev' else 'general' }}">
         </div>
+      {% else %}
+        {{ form.rename_row(name, "the assistant routing that uses it") }}
       {% endif %}
       <div class="form-row">
         <label for="role">Role</label>

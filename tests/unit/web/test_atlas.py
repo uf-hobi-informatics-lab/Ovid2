@@ -496,7 +496,8 @@ def test_page_embeds_graph_and_old_links_work(web_client, seeded: Path) -> None:
     assert r.headers["cache-control"] == "no-store"
     # The lane board: no free-canvas camera, a "running on top" toggle.
     assert "data-atlas-lanes" in body and "data-atlas-minimap" not in body
-    assert re.search(r'<input type="checkbox" data-atlas-float-running checked>', body)
+    # Page-control markers (data-assistant-control) may sit between the attributes.
+    assert re.search(r'<input type="checkbox" data-atlas-float-running[^>]*\bchecked>', body)
 
 
 def test_api_routes(web_client, seeded: Path) -> None:  # type: ignore[no-untyped-def]

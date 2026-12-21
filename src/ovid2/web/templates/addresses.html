@@ -16,7 +16,7 @@
                        help_label="What is a location?") %}
     {% if has_connection_addresses %}
       <button type="button" id="test-all-btn" class="button small"
-              data-test-all="addresses">{{ icons.icon("activity", size=15) }} Test all</button>
+              data-test-all="addresses" data-assistant-control="test-all" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }} Test all</button>
     {% endif %}
   {% endcall %}
   {% include "_storage_tabs.html" %}
@@ -29,6 +29,7 @@
       {"icon": "database", "value": n_accounts, "label": "storage accounts"},
     ] + ([{"icon": "clock", "value": n_legacy, "label": "legacy", "tone": "warn"}] if n_legacy else []),
     label="Location summary") }}
+    {{ cards.filter("Filter locations…") }}
     <div id="test-all-summary" class="flash" hidden></div>
     <div class="pl-grid">
       {% for a in addresses %}
@@ -48,7 +49,7 @@
             <div class="row-actions pl-actions">
               {% if a.connection %}
                 <button type="button" class="icon-button pl-run" title="Test" aria-label="Test {{ a.name }}"
-                        data-test-address="{{ a.name }}" data-connection="{{ a.connection }}">{{ icons.icon("activity", size=15) }}</button>
+                        data-test-address="{{ a.name }}" data-connection="{{ a.connection }}" data-assistant-control="test-address" data-assistant-item="{{ a.name }}" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }}</button>
               {% endif %}
               <a href="/addresses/{{ a.name }}/edit" class="icon-button" title="Edit" aria-label="Edit {{ a.name }}">{{ icons.icon("edit", size=15) }}</a>
               <form action="/addresses/{{ a.name }}/delete" method="post" class="pl-inline-form"

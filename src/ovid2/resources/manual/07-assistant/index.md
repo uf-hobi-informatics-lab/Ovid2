@@ -89,6 +89,20 @@ Open the robot button on the right rail.
 - The **footer** names the routed models (*System 1: … · General: …*).
   Hover over an answer to see which model wrote it and how long it took.
 
+Agent Ovid is also your guide to the panel:
+
+- **Ask him to take you somewhere.** "Show me the navigator", "open the
+  pipelines" or "take me to the manual page on storage" opens that page
+  (only pages in your own menu). Undo on the chip goes back.
+- **Ask what something is or how to do it.** He searches this manual and
+  answers from it, then offers to open the page. He knows which page you
+  are on, so "what am I looking at?" works too.
+- **Ask him to find and edit things.** "Show me the acme pipeline" opens the
+  list filtered to it; "edit it" opens its edit page; "rename it to acme_v2"
+  changes the field in front of you. Only you press **Save**. See
+  [Editing pages with Agent Ovid](edit-pages.md).
+- **Talk to him** with [voice mode](voice.md).
+
 Every conversation is saved as a session. Close the panel, move between
 pages or come back tomorrow, and it is still there. Start a **new
 session** when you change topic or when the context meter turns amber.

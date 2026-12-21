@@ -80,4 +80,5 @@ if (bar) {
   };
   bar.addEventListener("input", apply);
   bar.addEventListener("change", apply);
+  apply();  // ?q= (url_filter.js) may have pre-filled the name box
 }

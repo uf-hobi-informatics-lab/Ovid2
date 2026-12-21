@@ -36,7 +36,7 @@
         {% endcall %}
       </h1>
     </div>
-    <button type="button" class="button primary" data-lib-new {% if not can_write %}disabled{% endif %}>{{ icons.icon("plus", size=15) }} New transform</button>
+    <button type="button" class="button primary" data-lib-new data-assistant-control="off" {% if not can_write %}disabled{% endif %}>{{ icons.icon("plus", size=15) }} New transform</button>
   </header>
 
   <div class="pb-layout">
@@ -44,7 +44,7 @@
       <input type="search" class="pb-tree-search" placeholder="Filter…" aria-label="Filter transforms" data-tree-filter>
       <div data-lib-tree><p class="note small">Loading…</p></div>
       <p class="pb-tree-group">Op catalogue</p>
-      <button type="button" class="pb-tree-item" data-doc="catalogue">{{ icons.icon("book", size=15) }}<span class="pb-tree-name">All ops</span></button>
+      <button type="button" class="pb-tree-item" data-doc="catalogue" data-assistant-control="op-catalogue">{{ icons.icon("book", size=15) }}<span class="pb-tree-name">All ops</span></button>
     </nav>
 
     <div class="pb-main">
@@ -55,8 +55,8 @@
           <span class="nw-muted small mono" data-editor-path></span>
         </div>
         <div class="pb-tabs" role="tablist" data-editor-tabs hidden>
-          <button type="button" class="pb-tab" role="tab" data-tab="form" aria-selected="true">{{ icons.icon("sliders", size=14) }} Form</button>
-          <button type="button" class="pb-tab" role="tab" data-tab="yaml" aria-selected="false">{{ icons.icon("file", size=14) }} YAML</button>
+          <button type="button" class="pb-tab" role="tab" data-tab="form" aria-selected="true" data-assistant-control="editor-tab" data-assistant-item="form" data-assistant-label="Editor view">{{ icons.icon("sliders", size=14) }} Form</button>
+          <button type="button" class="pb-tab" role="tab" data-tab="yaml" aria-selected="false" data-assistant-control="editor-tab" data-assistant-item="yaml" data-assistant-label="Editor view">{{ icons.icon("file", size=14) }} YAML</button>
         </div>
         <div data-editor-body>
           <div class="pb-lib-grid" data-lib-grid></div>
@@ -67,9 +67,9 @@
         <ul class="pb-errors" data-editor-errors hidden></ul>
         <div class="pb-editor-actions" data-editor-actions hidden>
           <span class="pb-status small" data-editor-status></span>
-          <button type="button" class="button danger" data-editor-delete hidden>{{ icons.icon("trash", size=14) }} Delete</button>
-          <button type="button" class="button" data-editor-revert>Revert</button>
-          <button type="button" class="button primary" data-editor-save {% if not can_write %}disabled title="Requires the manage-config capability"{% endif %}>{{ icons.icon("check", size=14) }} Save</button>
+          <button type="button" class="button danger" data-editor-delete data-assistant-control="off" hidden>{{ icons.icon("trash", size=14) }} Delete</button>
+          <button type="button" class="button" data-editor-revert data-assistant-control="off">Revert</button>
+          <button type="button" class="button primary" data-editor-save data-assistant-control="off" {% if not can_write %}disabled title="Requires the manage-config capability"{% endif %}>{{ icons.icon("check", size=14) }} Save</button>
         </div>
       </section>
 
@@ -79,14 +79,14 @@
           <h2>Assign to a pipeline</h2>
         </div>
         <div class="pb-add-row">
-          <select data-assign-pipeline aria-label="Pipeline">
+          <select data-assign-pipeline data-assistant-control="off" aria-label="Pipeline">
             <option value="">(choose a pipeline package)</option>
             {% for p in pipelines %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
           </select>
-          <select data-assign-tables multiple size="6" aria-label="Tables" disabled>
+          <select data-assign-tables data-assistant-control="off" multiple size="6" aria-label="Tables" disabled>
             <option value="*">* (every table)</option>
           </select>
-          <button type="button" class="button" data-assign-go {% if not can_write %}disabled{% endif %}>Assign</button>
+          <button type="button" class="button" data-assign-go data-assistant-control="off" {% if not can_write %}disabled{% endif %}>Assign</button>
         </div>
         <p class="small" data-usage></p>
         <p class="pb-status small" data-assign-status></p>

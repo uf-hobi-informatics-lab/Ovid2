@@ -88,7 +88,7 @@ const ICON = {
 };
 
 function rowHtml({ caret, icon, name, mono, badge, flags, cls, title }) {
-  return '<button type="button" class="nv-row ' + (cls || "") + '" data-toggle data-select' + (title ? ' title="' + esc(title) + '"' : "") + ">" +
+  return '<button type="button" class="nv-row ' + (cls || "") + '" data-toggle data-select data-assistant-control="tree-row" data-assistant-item="' + esc(name) + '"' + (title ? ' title="' + esc(title) + '"' : "") + ">" +
     '<span class="nv-caret">' + (caret ? ICON.chev : "") + "</span>" + (icon || "") +
     '<span class="nv-name' + (mono ? " mono" : "") + '">' + esc(name) + "</span>" + (flags || "") +
     (badge !== undefined && badge !== "" ? '<span class="nv-badge">' + esc(badge) + "</span>" : "") + "</button>";
@@ -164,7 +164,7 @@ async function fillTable(node) {
   const stepNode = (s, fieldKey) => '<div class="nv-node nv-step" role="treeitem" data-node="step" data-stage="' + s.stage + '" data-step="' + esc(s.id) +
     '" data-pipeline="' + esc(p) + '" data-table="' + esc(t) + '" data-field="' + esc(fieldKey || "") + '" data-search="' + esc((s.op + " " + s.label + " " + (s.chain || "")).toLowerCase()) +
     '" data-opaque="' + (s.opaque ? "1" : "") + '" data-udf="' + (s.kind === "transform" ? "1" : "") + '">' +
-    '<button type="button" class="nv-row" data-select><span class="nv-caret"></span><span class="nv-stage-pill is-' + s.stage + '">' + STAGE_SHORT[s.stage] + "</span>" +
+    '<button type="button" class="nv-row" data-select data-assistant-control="step-row" data-assistant-item="' + esc(s.id) + '"><span class="nv-caret"></span><span class="nv-stage-pill is-' + s.stage + '">' + STAGE_SHORT[s.stage] + "</span>" +
     '<span class="nv-name">' + esc(s.label) + "</span>" + (s.opaque ? '<span class="nv-flag">py</span>' : "") + "</button></div>";
   const tableWide = L.table_steps.map((id) => byId[id]).filter(Boolean);
   box.innerHTML = (tableWide.length ? '<div class="nv-node nv-tablewide" role="treeitem" aria-expanded="false" data-node="tablewide" data-key="w:' + esc(p + "/" + t) + '">' +
@@ -409,7 +409,7 @@ function chipHtml(s, field, L) {
   const cls = ["nv-chip", "is-" + s.stage, role, s.opaque ? "is-opaque" : "", s.editable ? "" : "is-readonly", s.filters_rows ? "is-filter" : ""].filter(Boolean).join(" ");
   const tipText = [s.op, s.chain ? "chain " + s.chain : "", s.reads.length ? "reads " + s.reads.join(", ") : "", s.writes.length ? "writes " + s.writes.join(", ") : "",
     s.tables.length ? "uses " + s.tables.join(", ") : "", s.filters_rows ? "drops rows" : "", s.note].filter(Boolean).join("\n");
-  return '<button type="button" class="' + cls + '" data-step="' + esc(s.id) + '" data-field="' + esc(field || "") + '" title="' + esc(tipText) + '">' +
+  return '<button type="button" class="' + cls + '" data-assistant-control="step-chip" data-assistant-item="' + esc(s.id) + '" data-step="' + esc(s.id) + '" data-field="' + esc(field || "") + '" title="' + esc(tipText) + '">' +
     (s.filters_rows ? "⊘ " : "") + esc(s.label) + "</button>";
 }
 
@@ -430,13 +430,13 @@ function drawLanes(L) {
     return '<div class="nv-lane nv-lane-field' + (state.sel.f === f.name ? " is-current" : "") + '" style="grid-template-columns:' + grid + '" data-lane="' + esc(f.name) + '" data-search="' +
       esc((f.name + " " + steps.map((s) => s.op + " " + s.label).join(" ")).toLowerCase()) + '" data-udf="' + (steps.some((s) => s.kind === "transform") ? "1" : "") +
       '" data-opaque="' + (steps.some((s) => s.opaque) ? "1" : "") + '" data-unmapped="' + (["unmapped", "constant"].includes(f.status) ? "1" : "") + '">' +
-      '<div class="nv-lane-name"><button type="button" class="nv-field-link mono" data-goto-field="' + esc(f.name) + '">' + esc(f.name) + "</button>" +
+      '<div class="nv-lane-name"><button type="button" class="nv-field-link mono" data-goto-field="' + esc(f.name) + '" data-assistant-control="goto-field" data-assistant-item="' + esc(f.name) + '">' + esc(f.name) + "</button>" +
       (f.is_key ? '<span class="nv-flag">key</span>' : "") + status +
-      (udfBtn ? '<button type="button" class="nv-udf-add" data-udf-field="' + esc(f.name) + '" title="Apply a UDF to ' + esc(f.name) + '">+ƒ</button>' : "") + "</div>" +
+      (udfBtn ? '<button type="button" class="nv-udf-add" data-assistant-control="off" data-udf-field="' + esc(f.name) + '" title="Apply a UDF to ' + esc(f.name) + '">+ƒ</button>' : "") + "</div>" +
       cols.map((st) => '<div class="nv-lane-cell">' + steps.filter((s) => s.stage === st).map((s) => chipHtml(s, f.name, L)).join("") + "</div>").join("") + "</div>";
   }).join("");
   host.innerHTML = '<div class="nv-lanes-wrap"><div class="nv-lanes-tools">' +
-    (udfBtn ? '<button type="button" class="button small" data-udf-table>' + "+ UDF for " + esc(L.table) + "</button>" : "") +
+    (udfBtn ? '<button type="button" class="button small" data-udf-table data-assistant-control="off">' + "+ UDF for " + esc(L.table) + "</button>" : "") +
     (L.editable ? "" : '<span class="nv-flag">read-only</span>') +
     (L.warnings.length ? '<span class="flash error small">' + esc(L.warnings.join("; ")) + "</span>" : "") +
     '<a class="small" href="/pipeline-packages/' + enc(L.pipeline) + "/builder?table=" + enc(L.table) + '">open in builder</a></div>' +
@@ -536,7 +536,7 @@ function drawPackagePanel(summary, facts) {
     (summary.multi_table_fixes.length ? "<dt>multi-table fixes</dt><dd>" + summary.multi_table_fixes.map((x) => '<span class="nv-chip is-fix">' + esc(x) + "</span>").join(" ") + "</dd>" : "") +
     "<dt>editing</dt><dd>" + (summary.editable ? (CAN_WRITE ? "editable" : "read-only (needs manage-config)") : "generated port — read-only") + "</dd></dl>" +
     '<p class="nv-links small"><a href="/pipeline-packages/' + enc(summary.pipeline) + '">package hub</a> · <a href="/pipeline-packages/' + enc(summary.pipeline) + '/builder">builder</a></p>' +
-    (CAN_WRITE && !facts.protected ? '<p><button type="button" class="button small danger" data-nv-delete-pkg="' + esc(summary.pipeline) + '">Delete package</button> ' +
+    (CAN_WRITE && !facts.protected ? '<p><button type="button" class="button small danger" data-assistant-control="off" data-nv-delete-pkg="' + esc(summary.pipeline) + '">Delete package</button> ' +
       tip("Moves the package folder to the trash ($XDG_STATE_HOME/ovid2/trash/pipelines/, restore with mv) together with the run configs that use it.") + "</p>" : ""));
 }
 
@@ -571,7 +571,7 @@ function drawTablePanel(L) {
 
 function chainHtml(L, steps, field) {
   return '<ol class="nv-chain">' + steps.map((s) => '<li class="is-' + s.stage + '"><span class="nv-stage-pill is-' + s.stage + '">' + esc(s.stage) + "</span>" + chipHtml(s, field, L) +
-    (s.reads.filter((r) => r !== field).length ? ' <span class="small nw-muted">← ' + s.reads.filter((r) => r !== field).map((r) => '<button type="button" class="nv-field-link mono" data-goto-field="' + esc(r) + '">' + esc(r) + "</button>").join(", ") + "</span>" : "") + "</li>").join("") + "</ol>";
+    (s.reads.filter((r) => r !== field).length ? ' <span class="small nw-muted">← ' + s.reads.filter((r) => r !== field).map((r) => '<button type="button" class="nv-field-link mono" data-goto-field="' + esc(r) + '" data-assistant-control="goto-field" data-assistant-item="' + esc(r) + '">' + esc(r) + "</button>").join(", ") + "</span>" : "") + "</li>").join("") + "</ol>";
 }
 
 function drawFieldPanel(L, name) {
@@ -585,8 +585,8 @@ function drawFieldPanel(L, name) {
     (f.sources.length ? '<p class="small">from source <code>' + f.sources.map(esc).join("</code>, <code>") + "</code></p>" : "") +
     (steps.length ? chainHtml(L, steps, f.name) : '<p class="empty">No step touches this field.</p>') +
     (usedBy.length ? '<p class="small">read by ' + usedBy.map((s) => chipHtml(s, f.name, L)).join(" ") + "</p>" : "") +
-    (f.valueset.length ? '<details class="nv-valueset"><summary class="small">valueset (' + f.valueset.length + ")</summary><p>" + f.valueset.map((v) => "<code>" + esc(v) + "</code>").join(" ") + "</p></details>" : "") +
-    (CAN_WRITE && L.editable ? '<p><button type="button" class="button small" data-udf-field="' + esc(f.name) + '">+ Apply UDF to ' + esc(f.name) + "</button></p>" : ""));
+    (f.valueset.length ? '<details class="nv-valueset"><summary class="small" data-assistant-control="valueset">valueset (' + f.valueset.length + ")</summary><p>" + f.valueset.map((v) => "<code>" + esc(v) + "</code>").join(" ") + "</p></details>" : "") +
+    (CAN_WRITE && L.editable ? '<p><button type="button" class="button small" data-assistant-control="off" data-udf-field="' + esc(f.name) + '">+ Apply UDF to ' + esc(f.name) + "</button></p>" : ""));
 }
 
 /* Open the document that defines a step, scrolled to it. */
@@ -717,7 +717,7 @@ async function showStep(L, id) {
   const s = L.steps.find((x) => x.id === id);
   if (!s) return;
   const params = Object.keys(s.params).length ? (await yamlMod()).yamlStringify(s.params, { lineWidth: 0 }) : "";
-  const link = (c) => '<button type="button" class="nv-field-link mono" data-goto-field="' + esc(c) + '">' + esc(c) + "</button>";
+  const link = (c) => '<button type="button" class="nv-field-link mono" data-goto-field="' + esc(c) + '" data-assistant-control="goto-field" data-assistant-item="' + esc(c) + '">' + esc(c) + "</button>";
   panel('<span class="nv-stage-pill is-' + s.stage + '">' + esc(s.stage) + "</span> " + esc(s.label), s.kind + (s.chain ? " · chain " + s.chain : ""),
     '<dl class="nv-facts">' +
     (s.writes.length ? "<dt>writes</dt><dd>" + s.writes.map(link).join(", ") + "</dd>" : "") +

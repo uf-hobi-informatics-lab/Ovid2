@@ -1474,6 +1474,14 @@ class PipelinePatch(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    name: str | None = Field(
+        None,
+        pattern=r"^[A-Za-z0-9._-]{1,128}$",
+        description=(
+            "New name: renames the config and the workflow steps that run it "
+            "(run history keeps the old name)."
+        ),
+    )
     input_address: str | None = Field(None, description="Address the config reads.")
     output_address: str | None = Field(None, description="Address the config writes.")
     engine: str | None = Field(None, description="Engine config / type name.")
@@ -2120,6 +2128,47 @@ class SettingsLlm(BaseModel):
     )
 
 
+class SettingsVoice(BaseModel):
+    """Voice mode in Agent Ovid (speech in, speech out; adr-voice-genui.md).
+
+    Speech-to-text (Whisper) and text-to-speech (Kokoro) run in the local
+    ``ovid2 voice serve`` sidecar; the web tier only relays bytes to it and
+    never stores audio. The chat itself uses the LLM routing above.
+    """
+
+    enabled: bool = Field(
+        default=False,
+        description="Offer voice mode in the Agent Ovid panel. Needs the assistant "
+        "and its tools on, and a running voice service.",
+    )
+    service_url: str = Field(
+        default="http://127.0.0.1:8095",
+        max_length=200,
+        pattern=r"^https?://[A-Za-z0-9_.:\[\]-]+(/[A-Za-z0-9_./-]*)?$",
+        description="Base URL of the local voice service (ovid2 voice serve). "
+        "Keep it on the same host so audio never leaves it.",
+    )
+    voice: str = Field(
+        default="am_echo",
+        max_length=40,
+        pattern=r"^[a-z0-9_]{1,40}$",
+        description="Kokoro voice id used to read answers aloud (Ovid's voice, an "
+        "American male voice; users can pick another in the panel).",
+    )
+    speed: float = Field(
+        default=1.2,
+        ge=0.5,
+        le=2.0,
+        description="Speaking rate for answers read aloud (1.0 = the voice's own pace).",
+    )
+    max_audio_seconds: int = Field(
+        default=30,
+        ge=3,
+        le=120,
+        description="Longest recording voice mode accepts for one question.",
+    )
+
+
 class GlobalSettings(BaseModel):
     """Top-level runtime preferences persisted in ``settings.json``."""
 
@@ -2133,6 +2182,7 @@ class GlobalSettings(BaseModel):
     admin: SettingsAdmin = Field(default_factory=SettingsAdmin)
     auth: SettingsAuth = Field(default_factory=SettingsAuth)
     llm: SettingsLlm = Field(default_factory=SettingsLlm)
+    voice: SettingsVoice = Field(default_factory=SettingsVoice)
 
 
 # ---------------------------------------------------------------------------
@@ -2345,6 +2395,52 @@ class AppearancePrefs(BaseModel):
     saved_themes: list[SavedAppearance] = Field(default_factory=list, max_length=30)
 
 
+class LlmUiFormOption(BaseModel):
+    """One option of a select / radio / multi field on the open form."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: str = Field(..., max_length=200)
+    label: str = Field("", max_length=80)
+
+
+class LlmUiFormField(BaseModel):
+    """One relevant, non-secret field of the form open in the browser."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., pattern=r"^[A-Za-z0-9_.:\[\]-]{1,80}$")
+    label: str = Field("", max_length=80)
+    type: str = Field(..., pattern=r"^[a-z-]{1,20}$")
+    value: str | bool | list[str] = Field("")
+    required: bool = False
+    readonly: bool = False
+    options: list[LlmUiFormOption] = Field(default_factory=list, max_length=50)
+
+    @field_validator("value")
+    @classmethod
+    def _bounded_value(cls, v: str | bool | list[str]) -> str | bool | list[str]:
+        if isinstance(v, str) and len(v) > 200:
+            raise ValueError("value is at most 200 characters")
+        if isinstance(v, list) and (len(v) > 50 or any(len(x) > 200 for x in v)):
+            raise ValueError("value list is too long")
+        return v
+
+
+class LlmUiForm(BaseModel):
+    """The editable form on the user's current page (``static/assistant_form.js``).
+
+    Secret, hidden and U1-hidden fields are never included by the browser;
+    the executor re-checks every value before it reaches a prompt.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: str = Field(..., max_length=200, pattern=r"^/[A-Za-z0-9/_.:%~-]{0,199}$")
+    title: str = Field("", max_length=120)
+    fields: list[LlmUiFormField] = Field(default_factory=list, max_length=60)
+
+
 class LlmUiContext(BaseModel):
     """The browser's current look, sent so UI-action tools can reason about it.
 
@@ -2370,6 +2466,53 @@ class LlmUiContext(BaseModel):
             "Pipeline navigator state (selected / pinned node ids, open dock tab, live "
             "job ids, node counts) so the assistant can act on what the user sees and "
             "focus_navigator can target it. Metadata only; re-sanitised by the executor."
+        ),
+    )
+    location: dict[str, str] | None = Field(
+        None,
+        max_length=2,
+        description=(
+            "The page the user is on ({path, title}) so Agent Ovid knows where they "
+            "are. Re-checked by the executor."
+        ),
+    )
+    form: LlmUiForm | None = Field(
+        None,
+        description=(
+            "The editable form on the current page (relevant, non-secret fields and "
+            "their unsaved values) so fill_form can change it. Only a person saves."
+        ),
+    )
+    dataspace: dict[str, Any] | None = Field(
+        None,
+        description=(
+            "The Data Space page's place (path, view, open tab, account and child "
+            "names) so open_page / press_control can move it. Names only, never row "
+            "values; re-sanitised by the executor."
+        ),
+    )
+    controls: list[dict[str, Any]] | None = Field(
+        None,
+        max_length=80,
+        description=(
+            "The page's controls marked data-assistant-control (name, label, kind, "
+            "state, items, options) so press_control can press one. Never Save / Run / "
+            "Delete; never row values. Re-sanitised by the executor."
+        ),
+    )
+    voice_mode: bool = Field(
+        False,
+        description=(
+            "Set while Agent Ovid is in voice mode: the answer is read aloud and the "
+            "turn also gets render_component (existing cards drawn in the panel)."
+        ),
+    )
+    voice: dict[str, Any] | None = Field(
+        None,
+        description=(
+            "Ids of the cards shown in the Agent Ovid panel (workflow_runs / jobs / "
+            "health_instances, newest first). Ids only; re-checked by the web tier "
+            "and the executor."
         ),
     )
 

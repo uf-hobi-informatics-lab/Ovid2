@@ -1,0 +1,19 @@
+v: 1
+formatter: diagnosis
+adapter: source_passthrough
+input_file_name: "*diagnosis*.csv"
+sources:
+  diagnosis:
+    glob: "*diagnosis*.csv"
+    lowercase_columns: true
+projections:
+  DIAGNOSISID: diagnosisid
+  PATID: patid
+  ENCOUNTERID: encounterid
+  ENC_TYPE: enc_type
+  DX: dx
+  DX_TYPE: dx_type
+  DX_DATE: dx_date
+  DX_SOURCE: dx_source
+  DX_ORIGIN: dx_origin
+  PDX: pdx

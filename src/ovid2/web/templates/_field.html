@@ -72,7 +72,7 @@
   <div class="path-picker-field">
     <input type="text" id="{{ fid }}" name="{{ fid }}" value="{{ v }}" class="mono wide"
            {% if f.required %}required{% endif %} placeholder="{{ f.default or '' }}">
-    <button type="button" class="button"
+    <button type="button" class="button" data-assistant-control="off"
             hx-get="/fs/picker?target={{ fid }}" hx-target="#fs-picker-modal" hx-swap="innerHTML"
             onclick="document.getElementById('fs-picker-modal').style.display='block';">Browse&hellip;</button>
   </div>

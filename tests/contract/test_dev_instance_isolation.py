@@ -45,6 +45,9 @@ _SHARED_OK: frozenset[str] = frozenset(
         # Where `ovid2 dev alias` writes wrapper commands (~/.local/bin):
         # the user's own command folder, read by host tooling only.
         "OVID2_BIN_DIR",
+        # Voice sidecar's speech models (Whisper / Kokoro): large, pinned by
+        # hash, read-only at serve time — one download per host is the point.
+        "OVID2_VOICE_MODELS_DIR",
     }
 )
 

@@ -26,7 +26,7 @@
 {%- macro _tip(body, label="More information", align="") -%}
 {%- set tip_id = "help-" ~ range(100000, 999999) | random -%}
 <span class="help-tip{{ ' help-tip-' ~ align if align else '' }}" data-help-tip>
-  <button type="button" class="help-tip-btn" aria-label="{{ label }}"
+  <button type="button" class="help-tip-btn" data-assistant-control="off" aria-label="{{ label }}"
           aria-describedby="{{ tip_id }}" aria-expanded="false">?</button>
   <span class="help-tip-bubble" role="tooltip" id="{{ tip_id }}">{{ body }}</span>
 </span>

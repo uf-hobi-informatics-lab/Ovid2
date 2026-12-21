@@ -58,14 +58,14 @@
     <nav class="pb-tree" aria-label="Pipeline documents" id="pb-tree">
       <input type="search" class="pb-tree-search" placeholder="Filter tables…" aria-label="Filter tables" data-tree-filter>
       <p class="pb-tree-group">Package</p>
-      <button type="button" class="pb-tree-item" data-doc="checks">{{ icons.icon("check-square", size=15) }}<span class="pb-tree-name">Name checks</span></button>
-      <button type="button" class="pb-tree-item" data-doc="assignments">{{ icons.icon("zap", size=15) }}<span class="pb-tree-name">Transform assignments</span></button>
-      <button type="button" class="pb-tree-item" data-doc="transforms">{{ icons.icon("layers", size=15) }}<span class="pb-tree-name">Private transforms</span></button>
-      <button type="button" class="pb-tree-item" data-doc="fixers">{{ icons.icon("shield-check", size=15) }}<span class="pb-tree-name">Fixer chains</span></button>
-      <button type="button" class="pb-tree-item" data-doc="settings">{{ icons.icon("sliders", size=15) }}<span class="pb-tree-name">Settings</span></button>
+      <button type="button" class="pb-tree-item" data-doc="checks" data-assistant-control="open-doc" data-assistant-item="checks" data-assistant-label="Open a package document">{{ icons.icon("check-square", size=15) }}<span class="pb-tree-name">Name checks</span></button>
+      <button type="button" class="pb-tree-item" data-doc="assignments" data-assistant-control="open-doc" data-assistant-item="assignments" data-assistant-label="Open a package document">{{ icons.icon("zap", size=15) }}<span class="pb-tree-name">Transform assignments</span></button>
+      <button type="button" class="pb-tree-item" data-doc="transforms" data-assistant-control="open-doc" data-assistant-item="transforms" data-assistant-label="Open a package document">{{ icons.icon("layers", size=15) }}<span class="pb-tree-name">Private transforms</span></button>
+      <button type="button" class="pb-tree-item" data-doc="fixers" data-assistant-control="open-doc" data-assistant-item="fixers" data-assistant-label="Open a package document">{{ icons.icon("shield-check", size=15) }}<span class="pb-tree-name">Fixer chains</span></button>
+      <button type="button" class="pb-tree-item" data-doc="settings" data-assistant-control="open-doc" data-assistant-item="settings" data-assistant-label="Open a package document">{{ icons.icon("sliders", size=15) }}<span class="pb-tree-name">Settings</span></button>
       <p class="pb-tree-group">Tables <span class="nw-muted">({{ inspection.cdm }})</span></p>
       {% for t in inspection.tables %}
-        <button type="button" class="pb-tree-item {{ '' if t.configured else 'is-unconfigured' }}" data-table="{{ t.name }}">
+        <button type="button" class="pb-tree-item {{ '' if t.configured else 'is-unconfigured' }}" data-table="{{ t.name }}" data-assistant-control="open-table" data-assistant-item="{{ t.name }}" data-assistant-label="Open a table">
           {{ icons.icon("table", size=14) }}<span class="pb-tree-name">{{ t.name }}</span>
           <span class="pb-tree-dots" aria-hidden="true" title="format · transform · map · fix">
             <i class="{{ 'on' if t.formatter else '' }}"></i><i class="{{ 'on' if t.transforms else '' }}"></i><i class="{{ 'on' if t.mapper else '' }}"></i><i class="{{ 'on' if t.fixers else '' }}"></i>
@@ -91,8 +91,8 @@
           <span class="nw-muted small mono" data-editor-path></span>
         </div>
         <div class="pb-tabs" role="tablist" data-editor-tabs hidden>
-          <button type="button" class="pb-tab" role="tab" data-tab="form" aria-selected="true">{{ icons.icon("sliders", size=14) }} Form</button>
-          <button type="button" class="pb-tab" role="tab" data-tab="yaml" aria-selected="false">{{ icons.icon("file", size=14) }} YAML</button>
+          <button type="button" class="pb-tab" role="tab" data-tab="form" aria-selected="true" data-assistant-control="editor-tab" data-assistant-item="form" data-assistant-label="Editor view">{{ icons.icon("sliders", size=14) }} Form</button>
+          <button type="button" class="pb-tab" role="tab" data-tab="yaml" aria-selected="false" data-assistant-control="editor-tab" data-assistant-item="yaml" data-assistant-label="Editor view">{{ icons.icon("file", size=14) }} YAML</button>
           <span class="pl-flex"></span>
         </div>
         <div data-editor-body>
@@ -104,9 +104,9 @@
         <ul class="pb-errors" data-editor-errors hidden></ul>
         <div class="pb-editor-actions" data-editor-actions hidden>
           <span class="pb-status small" data-editor-status></span>
-          <button type="button" class="button danger" data-editor-delete hidden>{{ icons.icon("trash", size=14) }} Delete</button>
-          <button type="button" class="button" data-editor-revert>Revert</button>
-          <button type="button" class="button primary" data-editor-save {% if not can_write %}disabled title="Requires the manage-config capability"{% endif %}>{{ icons.icon("check", size=14) }} Save</button>
+          <button type="button" class="button danger" data-editor-delete data-assistant-control="off" hidden>{{ icons.icon("trash", size=14) }} Delete</button>
+          <button type="button" class="button" data-editor-revert data-assistant-control="off">Revert</button>
+          <button type="button" class="button primary" data-editor-save data-assistant-control="off" {% if not can_write %}disabled title="Requires the manage-config capability"{% endif %}>{{ icons.icon("check", size=14) }} Save</button>
         </div>
       </section>
     </div>

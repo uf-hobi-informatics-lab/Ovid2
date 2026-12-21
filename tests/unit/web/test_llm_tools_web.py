@@ -149,7 +149,15 @@ def test_allowed_tools_respects_role() -> None:
     assert "list_jobs" in viewer and "list_connections" not in viewer
     assert "submit_run" not in viewer  # viewer cannot submit, so no proposal either
     guest = {t.name for t in llm_chat_svc.allowed_tools(Role.GUEST)}
-    assert guest == {"health", "list_cdms", "get_cdm", "list_workspaces"}
+    # The manual is public documentation, so guests may search and read it.
+    assert guest == {
+        "health",
+        "list_cdms",
+        "get_cdm",
+        "list_workspaces",
+        "search_manual",
+        "read_manual_page",
+    }
 
 
 def test_build_request_has_no_tools_when_disabled(client: TestClient) -> None:

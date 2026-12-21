@@ -37,7 +37,7 @@
       To keep the existing data, cancel and choose a different output
       folder / schema.
     </p>
-    <form method="post" action="{{ action }}" class="overwrite-confirm-form">
+    <form data-assistant-form="off" method="post" action="{{ action }}" class="overwrite-confirm-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       {% for name, value in fields %}
         <input type="hidden" name="{{ name }}" value="{{ value }}">

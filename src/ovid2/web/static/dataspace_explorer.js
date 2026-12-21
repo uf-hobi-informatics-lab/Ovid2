@@ -38,6 +38,8 @@ const TYPE_LABELS = {
 };
 const DATA_DIR_RE = /\.(csv|tsv|txt|parquet|json|jsonl)(\.gz)?$/i;
 const PREFS_KEY = "ovid2.dataspace.prefs";
+// Table detail tabs a deep link (?tab=) or Agent Ovid may open.
+const TABLE_TABS = ["fields", "sample", "ddl"];
 
 // ------------------------------------------------------------------ utils
 
@@ -165,7 +167,35 @@ class DataSpaceExplorer {
       this.navigate(p, { push: false });
     });
     this.initExportModal();
-    this.navigate(this.boot.path || "/", { push: false, replace: true });
+    const q = new URLSearchParams(location.search).get("tab");
+    this.navigate(this.boot.path || "/", { push: false, replace: true, tab: q });
+  }
+
+  // What Agent Ovid may know about this page (window.Ovid2DataSpace):
+  // paths, names and the open tab only - never a table's rows.
+  assistantContext() {
+    const depth = this.current === "/" ? 0 : depthOf(this.current);
+    const ctx = {
+      page: "dataspace",
+      path: this.current || "/",
+      accounts: this.sortedAccounts().slice(0, 60).map((a) => ({ name: a.name, type: String(a.type || "") })),
+    };
+    if (this.detail && this.detail.path === this.current) {
+      ctx.view = "table";
+      ctx.tab = this.detail.tab;
+      ctx.tabs = [...this.main.querySelectorAll("[data-ds-tab]")].map((b) => b.dataset.dsTab);
+    } else if (depth === 0) {
+      ctx.view = "root";
+    } else {
+      ctx.view = depth === 1 ? "account" : "folder";
+      const body = this.folderBody && this.folderBody.path === this.current ? this.folderBody : null;
+      if (body) {
+        ctx.type = String(body.type || "");
+        ctx.children = (body.entries || []).slice(0, 60).map((e) => ({ name: e.name, kind: isTableEntry(e) ? "table" : "folder" }));
+        ctx.more = (body.entries || []).length > 60;
+      }
+    }
+    return ctx;
   }
 
   pathFromLocation() {
@@ -241,7 +271,9 @@ class DataSpaceExplorer {
         ? '<span class="tree-chevron" data-ds-toggle aria-hidden="true">' + logoSvg("chevron", 14) + "</span>"
         : '<span class="tree-chevron tree-chevron-spacer" aria-hidden="true"></span>') +
       '<span class="ds-node-icon" aria-hidden="true">' + logoSvg(n.logo, 18) + "</span>" +
-      '<button type="button" class="tree-label" data-ds-open title="' + esc(n.title || n.name) + '">' +
+      '<button type="button" class="tree-label" data-ds-open title="' + esc(n.title || n.name) + '"' +
+      ' data-assistant-control="tree-open" data-assistant-label="Open in the tree"' +
+      ' data-assistant-item="' + esc(n.path || "") + '">' +
       esc(n.name) + "</button>" +
       (n.count != null ? '<span class="tree-count">' + esc(n.count) + "</span>" : "") +
       (n.badge ? '<span class="tree-type">' + esc(n.badge) + "</span>" : "") +
@@ -272,7 +304,9 @@ class DataSpaceExplorer {
           '<div class="tree-row ds-group-row">' +
           '<span class="tree-chevron" data-ds-toggle aria-hidden="true">' + logoSvg("chevron", 14) + "</span>" +
           '<span class="ds-node-icon" aria-hidden="true">' + logoSvg(logoForType(t), 18) + "</span>" +
-          '<button type="button" class="tree-label ds-group-label" data-ds-toggle>' + esc(typeLabel(t)) + "</button>" +
+          '<button type="button" class="tree-label ds-group-label" data-ds-toggle' +
+          ' data-assistant-control="tree-group" data-assistant-label="Storage type group" data-assistant-item="' + esc(t) + '">' +
+          esc(typeLabel(t)) + "</button>" +
           '<span class="tree-count">' + list.length + "</span>" +
           "</div>" +
           '<ul class="tree-group" role="group" hidden>' +
@@ -457,9 +491,10 @@ class DataSpaceExplorer {
 
   // ----------------------------------------------------- navigation
 
-  async navigate(path, { push = true, replace = false } = {}) {
+  async navigate(path, { push = true, replace = false, tab = null } = {}) {
     path = path && path !== "" ? path : "/";
     this.current = path;
+    if (tab && TABLE_TABS.includes(tab)) this.wantTab = { path, tab };
     const url = "/dataspace" + (path === "/" ? "" : path.split("/").map(encodeURIComponent).join("/"));
     if (replace) history.replaceState({ dsPath: path }, "", url);
     else if (push && location.pathname !== url) history.pushState({ dsPath: path }, "", url);
@@ -586,7 +621,8 @@ class DataSpaceExplorer {
       const th = (k, label, cls = "") => {
         const on = key === k;
         return '<th class="' + cls + '" aria-sort="' + (on ? (dir > 0 ? "ascending" : "descending") : "none") +
-          '"><button type="button" class="ds-sort-btn" data-ds-sort-col="' + k + '">' + label +
+          '"><button type="button" class="ds-sort-btn" data-ds-sort-col="' + k + '"' +
+          ' data-assistant-control="list-sort" data-assistant-label="Sort this folder by" data-assistant-item="' + k + '">' + label +
           (on ? (dir > 0 ? " ▲" : " ▼") : "") + "</button></th>";
       };
       content =
@@ -614,7 +650,8 @@ class DataSpaceExplorer {
       '<div class="ds-title-text"><h2 class="mono">' + esc(body.path.split("/").filter(Boolean).pop() || "/") + "</h2>" +
       '<div class="ds-chips">' + meta.join("") + "</div></div>" +
       '<div class="ds-actions"><span class="muted small">' + n + " item" + (n === 1 ? "" : "s") + "</span>" +
-      '<button type="button" class="button small" data-ds-refresh-list>Refresh</button></div></div></div>' +
+      '<button type="button" class="button small" data-ds-refresh-list data-assistant-control="refresh-folder"' +
+      ' data-assistant-control-kind="probe">Refresh</button></div></div></div>' +
       '<div class="card">' + content + "</div>";
   }
 
@@ -622,7 +659,9 @@ class DataSpaceExplorer {
 
   async renderTable(path, entry) {
     const type = String(entry.type || "").toLowerCase();
-    this.detail = { path, entry, info: null, sample: null, sampleLimit: 100, tab: "fields" };
+    const wanted = this.wantTab && this.wantTab.path === path ? this.wantTab.tab : null;
+    this.wantTab = null;
+    this.detail = { path, entry, info: null, sample: null, sampleLimit: 100, tab: wanted || "fields" };
     this.main.innerHTML =
       '<div class="card ds-detail-head"><div class="ds-title-row"><span class="ds-title-icon">' + logoSvg("table", 28) +
       '</span><div class="ds-title-text"><h2 class="mono">' + esc(entry.name) + '</h2><div class="ds-chips">' +
@@ -669,7 +708,8 @@ class DataSpaceExplorer {
     const kpi = (label, value, extra = "") =>
       '<div class="kpi ds-kpi"><div class="kpi-value">' + value + '</div><div class="kpi-label">' + label + "</div>" + extra + "</div>";
     const countBtn = (!t.row_count_exact || t.row_count == null) && t.previewable
-      ? '<button type="button" class="button small ds-count-btn" data-ds-count>Count rows</button>' : "";
+      ? '<button type="button" class="button small ds-count-btn" data-ds-count data-assistant-control="count-rows"' +
+        ' data-assistant-control-kind="probe">Count rows</button>' : "";
     const kpis = [
       kpi("Rows" + (estimate ? ' <span class="badge status-queued">estimate</span>' : ""), esc(rows), countBtn),
       kpi("Fields", esc(fmtInt(t.columns.length))),
@@ -690,13 +730,15 @@ class DataSpaceExplorer {
       '<div class="ds-title-row"><span class="ds-title-icon">' + logoSvg("table", 28) + "</span>" +
       '<div class="ds-title-text"><h2 class="mono">' + esc(t.name) + '</h2><div class="ds-chips">' + chips.join("") + "</div></div>" +
       '<div class="ds-actions">' +
-      '<button type="button" class="button small" data-ds-refresh-table>Refresh</button>' +
-      (t.previewable ? '<button type="button" class="button primary small" data-ds-export>Export…</button>' : "") +
+      '<button type="button" class="button small" data-ds-refresh-table data-assistant-control="refresh-table"' +
+      ' data-assistant-control-kind="probe">Refresh</button>' +
+      (t.previewable ? '<button type="button" class="button primary small" data-ds-export data-assistant-control="off">Export…</button>' : "") +
       "</div></div>" +
       (t.message ? '<p class="muted small ds-note">' + esc(t.message) + "</p>" : "") +
       '<div class="card-grid ds-kpis">' + kpis.join("") + "</div></div>" +
       '<div class="card"><div class="ds-tabs" role="tablist">' +
       tabs.map(([k, label]) => '<button type="button" role="tab" class="ds-tab" data-ds-tab="' + k +
+        '" data-assistant-control="table-tab" data-assistant-label="Table tab" data-assistant-item="' + k +
         '" aria-selected="' + (k === d.tab) + '">' + esc(label) + "</button>").join("") +
       '</div><div class="ds-tab-body" data-ds-tab-body role="tabpanel"></div></div>';
     this.paintTab();
@@ -722,16 +764,17 @@ class DataSpaceExplorer {
     }
     if (d.tab === "ddl") {
       bodyEl.innerHTML = t.ddl
-        ? '<div class="ds-ddl-actions"><button type="button" class="button small" data-ds-copy-ddl>Copy</button></div>' +
+        ? '<div class="ds-ddl-actions"><button type="button" class="button small" data-ds-copy-ddl data-assistant-control="off">Copy</button></div>' +
           '<pre class="ds-ddl mono"><code>' + esc(t.ddl) + "</code></pre>"
         : '<p class="muted">The storage type did not report a table definition.</p>';
       return;
     }
     // sample
     const limitSel =
-      '<label class="ds-inline small">Rows <select data-ds-sample-limit>' +
+      '<label class="ds-inline small">Rows <select data-ds-sample-limit data-assistant-control="sample-rows" aria-label="Sample rows">' +
       [25, 100, 500].map((n) => '<option value="' + n + '"' + (n === d.sampleLimit ? " selected" : "") + ">" + n + "</option>").join("") +
-      '</select></label><button type="button" class="button small" data-ds-sample-reload>Reload</button>';
+      '</select></label><button type="button" class="button small" data-ds-sample-reload data-assistant-control="reload-sample"' +
+      ' data-assistant-control-kind="probe">Reload</button>';
     if (!d.sample) {
       bodyEl.innerHTML = '<div class="ds-sample-bar">' + limitSel + '</div><p class="muted ds-loading">Reading a sample…</p>';
       this.loadSample();
@@ -987,6 +1030,14 @@ function boot() {
   const explorer = new DataSpaceExplorer(data);
   explorer.init();
   window.ovid2DataSpace = explorer;
+  // Agent Ovid (llm_panel.js open_page / ui_context): navigate in place and
+  // read the page's paths and names - never row values.
+  window.Ovid2DataSpace = {
+    navigate: (path, opts) => explorer.navigate(path, { tab: (opts && opts.tab) || null }),
+    current: () => explorer.current || "/",
+    accounts: () => explorer.accounts.map((a) => a.name),
+    context: () => explorer.assistantContext(),
+  };
 }
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

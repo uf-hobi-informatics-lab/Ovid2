@@ -152,6 +152,20 @@ mcp = [
     # ovid2[mcp]`` alone (no [web] extra) still gets a working http server.
     "uvicorn[standard]>=0.30",
 ]
+voice = [
+    # Local speech sidecar (``python -m ovid2.voice``, executor tier): Whisper
+    # STT + Kokoro-82M TTS on CPU. Audio is decoded / encoded in memory only.
+    # Its own image (docker/voice.Dockerfile) installs ovid2 --no-deps plus
+    # exactly this list, so keep it complete for ``ovid2.voice``.
+    "faster-whisper>=1.1",
+    "kokoro-onnx>=0.4",           # 0.5+ declares Python <3.14; 3.14 gets 0.4.7 (both work)
+    "onnxruntime>=1.18",
+    "av>=12",                     # in-memory decode of browser audio (webm/opus, wav)
+    "soundfile>=0.12",            # in-memory WAV encode
+    "numpy>=1.26",
+    "huggingface-hub>=0.23",      # fetch-models only (pinned revisions)
+    "uvicorn>=0.30",
+]
 
 [project.scripts]
 ovid2 = "ovid2.cli.__main__:main"
@@ -334,6 +348,19 @@ module = [
     "psycopg.*",
     "psycopg2.*",
     "pygments.*",          # manual renderer syntax highlighting (no bundled stubs)
+    "faster_whisper",      # voice sidecar (ovid2[voice]); lazy imports in ovid2.voice
+    "faster_whisper.*",
+    "kokoro_onnx",
+    "kokoro_onnx.*",
+    "onnxruntime",
+    "onnxruntime.*",
+    "av",
+    "av.*",
+    "soundfile",
+    "phonemizer",
+    "phonemizer.*",
+    "huggingface_hub",
+    "huggingface_hub.*",
     "ovid2_pipelines.*",   # PEP 420 namespace under pipelines/, resolved at runtime
     "ovid2_pipelines",
 ]
@@ -377,6 +404,10 @@ filterwarnings = [
     # ``error`` would otherwise turn into spurious test failures.
     "ignore::pytest.PytestUnraisableExceptionWarning",
     "ignore::ResourceWarning",
+    # snowflake-connector's vendored urllib3 calls pyOpenSSL's deprecated
+    # X509.get_subject during TLS; ``error`` would fail every live Snowpark
+    # (real_connection) test at connect time.
+    "ignore:X509.get_subject is deprecated:DeprecationWarning",
 ]
 
 [tool.coverage.run]

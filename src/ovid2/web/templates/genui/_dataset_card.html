@@ -1,0 +1,15 @@
+{#- Generative UI: dataset_card (adr-voice-genui.md). Facts come from
+    genui_svc (address config + storage listing); the model only named the
+    address. Existing card markup only. -#}
+{% import "_cards.html" as cards %}
+<div data-genui="dataset_card">
+{% call cards.card(c.address, href="/addresses/" ~ c.address ~ "/edit", icon="database", sub=c.connection, pill=(c.tables | length) ~ " tables") %}
+  <div class="pl-flow">
+    {{ cards.node("folder", c.path or "/", title="Location") }}
+    {%- for t in c.tables %}
+    {{ cards.link() }}{{ cards.node("table", t.name ~ (" · " ~ t.row_count ~ " rows" if t.row_count is not none else ""), title=t.kind) }}
+    {%- endfor %}
+  </div>
+  {%- if c.note %}<p class="flash warn small">{{ c.note }}</p>{% endif %}
+{% endcall %}
+</div>

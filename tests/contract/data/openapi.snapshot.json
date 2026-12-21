@@ -1666,6 +1666,9 @@
           "ui": {
             "$ref": "#/components/schemas/SettingsUi"
           },
+          "voice": {
+            "$ref": "#/components/schemas/SettingsVoice"
+          },
           "worker": {
             "$ref": "#/components/schemas/SettingsWorker"
           }
@@ -4403,6 +4406,19 @@
             "description": "Address the config reads.",
             "title": "Input Address"
           },
+          "name": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9._-]{1,128}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New name: renames the config and the workflow steps that run it (run history keeps the old name).",
+            "title": "Name"
+          },
           "output_address": {
             "anyOf": [
               {
@@ -6528,6 +6544,51 @@
           }
         },
         "title": "SettingsUi",
+        "type": "object"
+      },
+      "SettingsVoice": {
+        "description": "Voice mode in Agent Ovid (speech in, speech out; adr-voice-genui.md).\n\nSpeech-to-text (Whisper) and text-to-speech (Kokoro) run in the local\n``ovid2 voice serve`` sidecar; the web tier only relays bytes to it and\nnever stores audio. The chat itself uses the LLM routing above.",
+        "properties": {
+          "enabled": {
+            "default": false,
+            "description": "Offer voice mode in the Agent Ovid panel. Needs the assistant and its tools on, and a running voice service.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "max_audio_seconds": {
+            "default": 30,
+            "description": "Longest recording voice mode accepts for one question.",
+            "maximum": 120.0,
+            "minimum": 3.0,
+            "title": "Max Audio Seconds",
+            "type": "integer"
+          },
+          "service_url": {
+            "default": "http://127.0.0.1:8095",
+            "description": "Base URL of the local voice service (ovid2 voice serve). Keep it on the same host so audio never leaves it.",
+            "maxLength": 200,
+            "pattern": "^https?://[A-Za-z0-9_.:\\[\\]-]+(/[A-Za-z0-9_./-]*)?$",
+            "title": "Service Url",
+            "type": "string"
+          },
+          "speed": {
+            "default": 1.2,
+            "description": "Speaking rate for answers read aloud (1.0 = the voice's own pace).",
+            "maximum": 2.0,
+            "minimum": 0.5,
+            "title": "Speed",
+            "type": "number"
+          },
+          "voice": {
+            "default": "am_echo",
+            "description": "Kokoro voice id used to read answers aloud (Ovid's voice, an American male voice; users can pick another in the panel).",
+            "maxLength": 40,
+            "pattern": "^[a-z0-9_]{1,40}$",
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "title": "SettingsVoice",
         "type": "object"
       },
       "SettingsWorker": {
@@ -12882,6 +12943,121 @@
         ]
       }
     },
+    "/api/v1/manual/pages/{chapter}/{page}": {
+      "get": {
+        "description": "Read one manual page (Markdown body, capped).",
+        "operationId": "manual_page_route_api_v1_manual_pages__chapter___page__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chapter",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,80}$",
+              "title": "Chapter",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,80}$",
+              "title": "Page",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Manual Page Route Api V1 Manual Pages  Chapter   Page  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Manual Page Route",
+        "tags": [
+          "manual"
+        ]
+      }
+    },
+    "/api/v1/manual/search": {
+      "get": {
+        "description": "Search the manual: the best-matching sections for ``q``.",
+        "operationId": "manual_search_route_api_v1_manual_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 6,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Manual Search Route Api V1 Manual Search Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Manual Search Route",
+        "tags": [
+          "manual"
+        ]
+      }
+    },
     "/api/v1/mapper-ops": {
       "get": {
         "description": "Return the web-safe mapper-op catalogue used by the builder form.",
@@ -15008,7 +15184,7 @@
         ]
       },
       "patch": {
-        "description": "Partial update: only the fields in the body change.\n\nChanged bindings are checked like ``POST /atlas/rebind:check`` first;\nan incompatible one answers 400 and nothing is saved. 404 for an\nunknown config.",
+        "description": "Partial update: only the fields in the body change.\n\n``name`` renames the config first (``rename_svc``: the workflow steps\nthat run it follow); the other fields are then saved under it.\nChanged bindings are checked like ``POST /atlas/rebind:check`` first;\nan incompatible one answers 400 and nothing is saved. 404 for an\nunknown config.",
         "operationId": "api_patch_pipeline_config_api_v1_pipelines__name__patch",
         "parameters": [
           {

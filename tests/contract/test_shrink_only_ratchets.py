@@ -12,6 +12,7 @@ _OWNERS: dict[str, str] = {
     "pyspark_tree_runtime_importers": "test_no_pyspark_outside_engine.py",
     "cross_pipeline_imports": "test_no_runtime_pyspark_in_shared.py",
     "algorithm_backend_imports": "test_algorithms_engine_and_storage_free.py",
+    "unmarked_js_controls": "test_assistant_control_coverage.py",
 }
 
 

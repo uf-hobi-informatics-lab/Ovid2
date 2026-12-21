@@ -362,7 +362,7 @@
       [["B", "**", "**", "Bold (Ctrl+B)"], ["I", "_", "_", "Italic (Ctrl+I)"], ["H", "### ", "", "Heading"],
        ["\u2022", "- ", "", "Bulleted list"], ["1.", "1. ", "", "Numbered list"], ["\u201C", "> ", "", "Quote"],
        ["</>", "`", "`", "Code"], ["\u{1F517}", "[", "](https://)", "Link"]].forEach(function (d) {
-        var b = el("button", "rs-mdbtn", d[0]); b.type = "button"; b.title = d[3]; b.setAttribute("aria-label", d[3]);
+        var b = el("button", "rs-mdbtn", d[0]); b.setAttribute("data-assistant-control", "off"); b.type = "button"; b.title = d[3]; b.setAttribute("aria-label", d[3]);
         b.addEventListener("mousedown", function (ev) { ev.preventDefault(); wrapSel(d[1], d[2], !d[2]); });
         mdBar.appendChild(b);
       });
@@ -456,7 +456,7 @@
 
   function addPoint(s, index) {
     var w = el("div", "rs-addpoint");
-    var b = el("button", "rs-addpoint-btn"); b.type = "button";
+    var b = el("button", "rs-addpoint-btn"); b.setAttribute("data-assistant-control", "off"); b.type = "button";
     b.setAttribute("aria-label", "Add a block here");
     b.title = "Add a block here";
     b.textContent = "+";
@@ -512,12 +512,12 @@
                                if (ev.key === "Tab") { ev.preventDefault(); finish(true); }
                              } }, opts0));
       if (key === "value") {
-        var x = el("button", "rs-row-x", "\u00D7"); x.type = "button"; x.title = "Remove row"; x.setAttribute("aria-label", "Remove row");
+        var x = el("button", "rs-row-x", "\u00D7"); x.setAttribute("data-assistant-control", "off"); x.type = "button"; x.title = "Remove row"; x.setAttribute("aria-label", "Remove row");
         x.addEventListener("click", function (ev) { ev.stopPropagation(); rows.splice(i, 1); save(); });
         cell.appendChild(x);
       }
     });
-    var add = el("button", "rs-inline-add", "+ Row"); add.type = "button";
+    var add = el("button", "rs-inline-add", "+ Row"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
     add.addEventListener("click", function (ev) { ev.stopPropagation(); rows.push({ key: "Label", value: "" }); save(); });
     card.appendChild(add);
   }
@@ -540,7 +540,7 @@
         if (ev.key === "Enter") { ev.preventDefault(); items.splice(i + 1, 0, { text: "New item", done: false }); items[i].text = node.innerText.trim() || items[i].text; finish(false); save(); }
       } }, opts0));
     });
-    var add = el("button", "rs-inline-add", "+ Item"); add.type = "button";
+    var add = el("button", "rs-inline-add", "+ Item"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
     add.addEventListener("click", function (ev) { ev.stopPropagation(); items.push({ text: "New item", done: false }); save(); });
     card.appendChild(add);
   }
@@ -551,7 +551,7 @@
   function hideToolbar() { if (toolbar) toolbar.hidden = true; }
 
   function tbButton(label, title, fn, cls) {
-    var b = el("button", "rs-tb-btn" + (cls ? " " + cls : ""), label); b.type = "button";
+    var b = el("button", "rs-tb-btn" + (cls ? " " + cls : ""), label); b.setAttribute("data-assistant-control", "off"); b.type = "button";
     b.title = title; b.setAttribute("aria-label", title);
     b.addEventListener("click", function (ev) { ev.stopPropagation(); fn(); });
     return b;
@@ -735,7 +735,7 @@
       addMenu.appendChild(el("h4", null, "Free content"));
       var g = el("div", "rs-addmenu-grid");
       FREE_PRESETS.forEach(function (p) {
-        var b = el("button", "rs-addmenu-item"); b.type = "button"; b.setAttribute("role", "menuitem");
+        var b = el("button", "rs-addmenu-item"); b.setAttribute("data-assistant-control", "off"); b.type = "button"; b.setAttribute("role", "menuitem");
         b.appendChild(el("span", "rs-addmenu-ico rs-ico-" + p[0]));
         var t = el("span", "rs-addmenu-text"); t.appendChild(el("strong", null, p[1])); t.appendChild(el("span", null, p[2]));
         b.appendChild(t);
@@ -745,7 +745,7 @@
       addMenu.appendChild(g);
     }
     addMenu.appendChild(el("h4", null, "Only you"));
-    var pn = el("button", "rs-addmenu-item rs-addmenu-wide"); pn.type = "button"; pn.setAttribute("role", "menuitem");
+    var pn = el("button", "rs-addmenu-item rs-addmenu-wide"); pn.setAttribute("data-assistant-control", "off"); pn.type = "button"; pn.setAttribute("role", "menuitem");
     pn.appendChild(el("span", "rs-addmenu-ico rs-ico-private"));
     var pt = el("span", "rs-addmenu-text"); pt.appendChild(el("strong", null, "Private note")); pt.appendChild(el("span", null, "Visible to you only, never shared"));
     pn.appendChild(pt);
@@ -756,7 +756,7 @@
     });
     addMenu.appendChild(pn);
     if (canEdit) {
-      var more = el("button", "rs-addmenu-more", "Chart, table or KPI…"); more.type = "button";
+      var more = el("button", "rs-addmenu-more", "Chart, table or KPI…"); more.setAttribute("data-assistant-control", "off"); more.type = "button";
       more.addEventListener("click", function () { closeAddMenu(); S.sel = { kind: "new-block", id: s.id, index: index }; renderOutline(); renderInspector(); markSelection(); });
       addMenu.appendChild(more);
     }
@@ -868,7 +868,7 @@
   var drag = null;
 
   function eyeButton(node, isSection) {
-    var b = el("button", "rs-eye" + (node.visible === false ? " off" : ""));
+    var b = el("button", "rs-eye" + (node.visible === false ? " off" : "")); b.setAttribute("data-assistant-control", "off");
     b.type = "button";
     b.title = node.visible === false ? "Hidden — click to show" : "Shown — click to hide";
     b.setAttribute("aria-pressed", node.visible === false ? "false" : "true");
@@ -885,7 +885,7 @@
   function moveButtons(kind, id, index, length) {
     var wrap = el("span", "rs-move");
     [["\u2191", -1, "Move up"], ["\u2193", 1, "Move down"]].forEach(function (d) {
-      var b = el("button", "rs-move-btn", d[0]); b.type = "button"; b.title = d[2]; b.setAttribute("aria-label", d[2]);
+      var b = el("button", "rs-move-btn", d[0]); b.setAttribute("data-assistant-control", "off"); b.type = "button"; b.title = d[2]; b.setAttribute("aria-label", d[2]);
       var to = index + d[1];
       b.disabled = !canEdit || to < 0 || to >= length;
       b.addEventListener("click", function (ev) {
@@ -966,7 +966,7 @@
       priv.filter(function (p) { var n = privateNote(p.id); return n && (n.after_block_id || null) === last && (last !== null || !(s.blocks || []).length); })
         .forEach(function (p) { bl.appendChild(noteRow(p)); });
       var add = el("li", "rs-add-block");
-      var ab = el("button", "rs-add-btn", "+ Add"); ab.type = "button";
+      var ab = el("button", "rs-add-btn", "+ Add"); ab.setAttribute("data-assistant-control", "off"); ab.type = "button";
       ab.addEventListener("click", function (ev) { ev.stopPropagation(); openAddMenu(ab, s, (s.blocks || []).length); });
       add.appendChild(ab); bl.appendChild(add);
       li.appendChild(bl);
@@ -1089,7 +1089,7 @@
     if (bar.hidden) return;
     if (tabs.indexOf(S.tab) === -1) S.tab = tabs[0];
     tabs.forEach(function (t) {
-      var b = el("button", "rs-tab", t.charAt(0).toUpperCase() + t.slice(1)); b.type = "button";
+      var b = el("button", "rs-tab", t.charAt(0).toUpperCase() + t.slice(1)); b.setAttribute("data-assistant-control", "inspector-tab"); b.setAttribute("data-assistant-item", t); b.setAttribute("data-assistant-label", "Switch the inspector tab"); b.type = "button";
       b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(S.tab === t));
       b.addEventListener("click", function () { S.tab = t; renderInspector(); });
       bar.appendChild(b);
@@ -1159,7 +1159,7 @@
     cur.appendChild(el("span", "rs-color-token", ref ? refLabel(ref) : "Theme default" + (inherit.label ? " · " + inherit.label : "")));
     head.appendChild(cur);
     if (ref && canEdit) {
-      var rs = el("button", "rs-reset", "\u21BA"); rs.type = "button"; rs.title = "Reset to theme default"; rs.setAttribute("aria-label", "Reset " + label);
+      var rs = el("button", "rs-reset", "\u21BA"); rs.setAttribute("data-assistant-control", "off"); rs.type = "button"; rs.title = "Reset to theme default"; rs.setAttribute("aria-label", "Reset " + label);
       rs.addEventListener("click", function () { var o = {}; o[key] = null; onSet(o); });
       head.appendChild(rs);
     }
@@ -1168,7 +1168,7 @@
     var th = currentTheme();
     var grid = el("div", "rs-swatch-grid"); grid.setAttribute("role", "radiogroup"); grid.setAttribute("aria-label", label);
     function opt(value, hex, title) {
-      var b = el("button", "rs-swatch-pick" + (ref === value ? " active" : "")); b.type = "button";
+      var b = el("button", "rs-swatch-pick" + (ref === value ? " active" : "")); b.setAttribute("data-assistant-control", "off"); b.type = "button";
       b.style.background = hex; b.title = title; b.setAttribute("aria-label", title);
       b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(ref === value));
       b.addEventListener("click", function () { var o = {}; o[key] = value; onSet(o); });
@@ -1192,7 +1192,7 @@
     var head = el("div", "rs-color-head");
     head.appendChild(el("span", "rs-field-label", label));
     if (style[key] && canEdit) {
-      var rs = el("button", "rs-reset", "\u21BA"); rs.type = "button"; rs.title = "Reset to theme default"; rs.setAttribute("aria-label", "Reset " + label);
+      var rs = el("button", "rs-reset", "\u21BA"); rs.setAttribute("data-assistant-control", "off"); rs.type = "button"; rs.title = "Reset to theme default"; rs.setAttribute("aria-label", "Reset " + label);
       rs.addEventListener("click", function () { var o = {}; o[key] = null; onSet(o); });
       head.appendChild(rs);
     }
@@ -1200,7 +1200,7 @@
     var seg = el("div", "rs-seg rs-seg-sm"); seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", label);
     var cur = style[key] || dflt;
     options.forEach(function (o) {
-      var b = el("button", null, o[1]); b.type = "button"; b.setAttribute("role", "radio");
+      var b = el("button", null, o[1]); b.setAttribute("data-assistant-control", "off"); b.type = "button"; b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(cur === o[0])); b.disabled = !canEdit;
       if (o[2]) b.title = o[2];
       b.addEventListener("click", function () { var x = {}; x[key] = o[0] === dflt && !style[key] ? null : o[0]; onSet(x); });
@@ -1260,7 +1260,7 @@
     }
     if (Object.keys(style).length && canEdit) {
       var acts = el("div", "rs-actions");
-      var clr = el("button", "button small", "Reset all formatting"); clr.type = "button";
+      var clr = el("button", "button small", "Reset all formatting"); clr.setAttribute("data-assistant-control", "off"); clr.type = "button";
       clr.addEventListener("click", function () {
         var op = kind === "section" ? { op: "update_section", section_id: node.id, set: { style: null } }
                                     : { op: "update_block", block_id: node.id, set: { style: null } };
@@ -1284,11 +1284,11 @@
     box.appendChild(ex);
     var acts = el("div", "rs-actions");
     if (canEdit) {
-      var sh = el("button", "button small", "Make shared…"); sh.type = "button";
+      var sh = el("button", "button small", "Make shared…"); sh.setAttribute("data-assistant-control", "off"); sh.type = "button";
       sh.addEventListener("click", function () { shareNote(n.note_id); });
       acts.appendChild(sh);
     }
-    var del = el("button", "button small danger", "Delete"); del.type = "button";
+    var del = el("button", "button small danger", "Delete"); del.setAttribute("data-assistant-control", "off"); del.type = "button";
     del.addEventListener("click", function () { deleteNote(n.note_id); });
     acts.appendChild(del);
     box.appendChild(acts);
@@ -1309,7 +1309,7 @@
       "Applies to the canvas and every export; the page theme is not used."));
     var swatches = el("div", "rs-theme-swatches");
     (S.catalogue.themes || []).forEach(function (th) {
-      var b = el("button", "rs-swatch" + ((L.theme || S.catalogue.default_theme) === th.name ? " active" : ""));
+      var b = el("button", "rs-swatch" + ((L.theme || S.catalogue.default_theme) === th.name ? " active" : "")); b.setAttribute("data-assistant-control", "off");
       b.type = "button"; b.title = th.label + " — " + th.description; b.disabled = !canEdit;
       b.style.background = th.colors.background; b.style.borderColor = th.colors.border;
       (th.palette || []).slice(0, 4).forEach(function (c) { var d = el("span"); d.style.background = c; b.appendChild(d); });
@@ -1360,9 +1360,9 @@
     row.appendChild(vis); row.appendChild(pb); row.appendChild(nk); box.appendChild(row);
     if (canEdit) {
       var acts = el("div", "rs-actions");
-      var add = el("button", "button small", "+ Block"); add.type = "button";
+      var add = el("button", "button small", "+ Block"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
       add.addEventListener("click", function () { S.sel = { kind: "new-block", id: s.id }; renderInspector(); });
-      var del = el("button", "button small danger", "Remove section"); del.type = "button";
+      var del = el("button", "button small danger", "Remove section"); del.setAttribute("data-assistant-control", "off"); del.type = "button";
       del.addEventListener("click", function () {
         if (!window.confirm("Remove the section “" + s.title + "” and its " + (s.blocks || []).length + " block(s)? (Undo restores it.)")) return;
         applyOps([{ op: "remove_section", section_id: s.id }]).then(function () { select("report", null); }).catch(function () {});
@@ -1379,7 +1379,7 @@
     if (!current) {
       var basics = el("div", "rs-gallery-row");
       FREE_PRESETS.forEach(function (p) {
-        var b = el("button", "rs-tile"); b.type = "button"; b.title = p[2];
+        var b = el("button", "rs-tile"); b.setAttribute("data-assistant-control", "off"); b.type = "button"; b.title = p[2];
         b.appendChild(el("span", "rs-tile-name", p[1]));
         b.addEventListener("click", function () { insertAt(section, p[3]()); });
         basics.appendChild(b);
@@ -1394,7 +1394,7 @@
       wrap.appendChild(el("h3", "rs-gallery-cat", cats[cat]));
       var row = el("div", "rs-gallery-row");
       kinds.forEach(function (c) {
-        var b = el("button", "rs-tile" + (current && current.chart === c.name ? " active" : "")); b.type = "button";
+        var b = el("button", "rs-tile" + (current && current.chart === c.name ? " active" : "")); b.setAttribute("data-assistant-control", "off"); b.type = "button";
         b.title = c.summary;
         b.appendChild(el("span", "rs-tile-name", c.label));
         b.addEventListener("click", function () { pickChart(c, section, current, dsNames); });
@@ -1498,14 +1498,14 @@
       var kind = el("p", "rs-kind-row");
       kind.appendChild(el("span", "rs-field-label", "Chart"));
       kind.appendChild(el("strong", null, c ? c.label : b.chart));
-      var go = el("button", "button small", "Data & options…"); go.type = "button";
+      var go = el("button", "button small", "Data & options…"); go.setAttribute("data-assistant-control", "data-options"); go.type = "button";
       go.addEventListener("click", function () { S.tab = "data"; renderInspector(); });
       kind.appendChild(go);
       box.appendChild(kind);
       if (c && c.renderer === "vega") {
         var dl = el("div", "rs-actions");
         ["svg", "png"].forEach(function (f) {
-          var eb = el("button", "button small", "Download " + f.toUpperCase()); eb.type = "button";
+          var eb = el("button", "button small", "Download " + f.toUpperCase()); eb.setAttribute("data-assistant-control", "off"); eb.type = "button";
           eb.addEventListener("click", function () { exportAs(f, b.id); });
           dl.appendChild(eb);
         });
@@ -1514,12 +1514,12 @@
     }
     if (canEdit) {
       var acts = el("div", "rs-actions");
-      var dup = el("button", "button small", "Duplicate"); dup.type = "button";
+      var dup = el("button", "button small", "Duplicate"); dup.setAttribute("data-assistant-control", "off"); dup.type = "button";
       dup.addEventListener("click", duplicateSel);
       var mv = selectInput((S.layout.sections || []).map(function (x) { return { value: x.id, label: "Move to: " + x.title }; }), s.id, function (v) {
         if (v !== s.id) applyOps([{ op: "move_block", block_id: b.id, section_id: v, index: -1 }]).catch(function () {});
       });
-      var del = el("button", "button small danger", "Remove"); del.type = "button";
+      var del = el("button", "button small danger", "Remove"); del.setAttribute("data-assistant-control", "off"); del.type = "button";
       del.addEventListener("click", removeSel);
       acts.appendChild(dup); acts.appendChild(mv); acts.appendChild(del); box.appendChild(acts);
     }
@@ -1541,7 +1541,7 @@
     kindRow.appendChild(el("span", "rs-field-label", "Chart"));
     kindRow.appendChild(el("strong", null, c ? c.label : b.chart));
     if (canEdit) {
-      var sw = el("button", "button small", "Change…"); sw.type = "button";
+      var sw = el("button", "button small", "Change…"); sw.setAttribute("data-assistant-control", "off"); sw.type = "button";
       var gbox = el("div");
       sw.addEventListener("click", function () { gbox.innerHTML = ""; gallery(gbox, s, b); sw.hidden = true; });
       kindRow.appendChild(sw);
@@ -1564,14 +1564,14 @@
         line.appendChild(inp);
       });
       if (canEdit) {
-        var x = el("button", "rs-move-btn", "\u00D7"); x.type = "button"; x.title = "Remove row"; x.setAttribute("aria-label", "Remove row " + (i + 1));
+        var x = el("button", "rs-move-btn", "\u00D7"); x.setAttribute("data-assistant-control", "off"); x.type = "button"; x.title = "Remove row"; x.setAttribute("aria-label", "Remove row " + (i + 1));
         x.addEventListener("click", function () { list.splice(i, 1); onSave(list); });
         line.appendChild(x);
       }
       wrap.appendChild(line);
     });
     if (canEdit && list.length < 50) {
-      var add = el("button", "button small", "+ Row"); add.type = "button";
+      var add = el("button", "button small", "+ Row"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
       add.addEventListener("click", function () { list.push({ key: "Label", value: "" }); onSave(list); });
       wrap.appendChild(add);
     }
@@ -1590,14 +1590,14 @@
       inp.setAttribute("aria-label", "Item " + (i + 1));
       line.appendChild(inp);
       if (canEdit) {
-        var x = el("button", "rs-move-btn", "\u00D7"); x.type = "button"; x.title = "Remove item"; x.setAttribute("aria-label", "Remove item " + (i + 1));
+        var x = el("button", "rs-move-btn", "\u00D7"); x.setAttribute("data-assistant-control", "off"); x.type = "button"; x.title = "Remove item"; x.setAttribute("aria-label", "Remove item " + (i + 1));
         x.addEventListener("click", function () { list.splice(i, 1); onSave(list); });
         line.appendChild(x);
       }
       wrap.appendChild(line);
     });
     if (canEdit && list.length < 100) {
-      var add = el("button", "button small", "+ Item"); add.type = "button";
+      var add = el("button", "button small", "+ Item"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
       add.addEventListener("click", function () { list.push({ text: "New item", done: false }); onSave(list); });
       wrap.appendChild(add);
     }
@@ -1670,7 +1670,7 @@
       var li = el("li");
       li.appendChild(el("span", "mono small", f.field + " " + f.op + (f.value !== undefined ? " " + JSON.stringify(f.value) : "")));
       if (canEdit) {
-        var x = el("button", "rs-move-btn", "\u00D7"); x.type = "button"; x.title = "Remove filter";
+        var x = el("button", "rs-move-btn", "\u00D7"); x.setAttribute("data-assistant-control", "off"); x.type = "button"; x.title = "Remove filter";
         x.addEventListener("click", function () { filters.splice(i, 1); upd({ filters: filters }); });
         li.appendChild(x);
       }
@@ -1682,7 +1682,7 @@
       var fsel = el("select"); cols.forEach(function (c) { var o = el("option", null, c.name); o.value = c.name; fsel.appendChild(o); });
       var osel = el("select"); ["eq", "ne", "in", "not_in", "gt", "gte", "lt", "lte", "contains", "is_null", "not_null"].forEach(function (o) { var op = el("option", null, o); op.value = o; osel.appendChild(op); });
       var val = el("input"); val.type = "text"; val.placeholder = "value (a,b for in)";
-      var add = el("button", "button small", "Add"); add.type = "button";
+      var add = el("button", "button small", "Add"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
       add.addEventListener("click", function () {
         var col = cols.filter(function (c) { return c.name === fsel.value; })[0] || {};
         var f = { field: fsel.value, op: osel.value };
@@ -1704,14 +1704,14 @@
         if (top) by.value = top.by;
         var ord = el("select"); [["descending", "largest"], ["ascending", "smallest"]].forEach(function (x) { var o = el("option", null, x[1]); o.value = x[0]; ord.appendChild(o); });
         if (top && top.order) ord.value = top.order;
-        var apply = el("button", "button small", top ? "Update" : "Keep top N"); apply.type = "button";
+        var apply = el("button", "button small", top ? "Update" : "Keep top N"); apply.setAttribute("data-assistant-control", "off"); apply.type = "button";
         apply.addEventListener("click", function () {
           var k = parseInt(n.value, 10);
           upd({ top_n: isNaN(k) ? null : { n: Math.max(1, Math.min(500, k)), by: by.value, order: ord.value } });
         });
         trow.appendChild(n); trow.appendChild(by); trow.appendChild(ord); trow.appendChild(apply);
         if (top) {
-          var clr = el("button", "button small", "Clear"); clr.type = "button";
+          var clr = el("button", "button small", "Clear"); clr.setAttribute("data-assistant-control", "off"); clr.type = "button";
           clr.addEventListener("click", function () { upd({ top_n: null }); });
           trow.appendChild(clr);
         }
@@ -1740,7 +1740,7 @@
     var m = $("[data-export-menu]");
     m.innerHTML = "";
     (S.catalogue.export_formats || []).forEach(function (f) {
-      var b = el("button", null); b.type = "button"; b.setAttribute("role", "menuitem");
+      var b = el("button", null); b.setAttribute("data-assistant-control", "off"); b.type = "button"; b.setAttribute("role", "menuitem");
       b.appendChild(el("strong", null, f.format.toUpperCase()));
       b.appendChild(el("span", "note small", " " + f.label));
       b.addEventListener("click", function () {
@@ -1770,7 +1770,7 @@
         li.appendChild(el("span", "note small", " " + new Date(v.saved_at).toLocaleString() + " · " + v.saved_by));
         if (v.note) li.appendChild(el("div", "small", v.note));
         if (canEdit && v.version !== S.version) {
-          var b = el("button", "button small", "Restore"); b.type = "button";
+          var b = el("button", "button small", "Restore"); b.setAttribute("data-assistant-control", "off"); b.type = "button";
           b.addEventListener("click", function () {
             if (dirty() && !window.confirm("Discard your unsaved edits and restore v" + v.version + "?")) return;
             api("POST", "/reports/" + encodeURIComponent(RID) + "/versions/" + v.version + "/restore", {}).then(function () {
@@ -1794,7 +1794,7 @@
       tr.appendChild(el("td", null, s.principal_kind === "workspace" ? "Everyone in this workspace"
         : (s.principal_kind === "role" ? "Role: " : "") + s.principal));
       tr.appendChild(el("td", null, s.permission === "edit" ? "can edit" : "can view"));
-      var td = el("td"), x = el("button", "button small", "Remove"); x.type = "button";
+      var td = el("td"), x = el("button", "button small", "Remove"); x.setAttribute("data-assistant-control", "off"); x.type = "button";
       x.addEventListener("click", function () {
         api("DELETE", "/reports/" + encodeURIComponent(RID) + "/shares/" + encodeURIComponent(s.principal_kind) + "/" + encodeURIComponent(s.principal))
           .then(renderShares).catch(function (e) { notice(e.message, "error"); });

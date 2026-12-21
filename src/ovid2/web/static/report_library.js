@@ -89,6 +89,9 @@
       var b = el("button", "rs-side-item rs-folder");
       b.type = "button";
       b.setAttribute("data-folder", f.folder);
+      b.setAttribute("data-assistant-control", "folder");
+      b.setAttribute("data-assistant-item", f.folder);
+      b.setAttribute("data-assistant-label", "Show the reports in a folder");
       if (state.folder === f.folder) b.setAttribute("aria-current", "true");
       var depth = f.folder.split("/").length - 1;
       b.style.paddingLeft = (0.6 + depth * 0.8) + "rem";
@@ -139,7 +142,7 @@
         ? "No reports yet. Create one from a report source — every finished health, analysis or ETL run publishes one."
         : "No reports match."));
       if (canWrite && state.scope === "all") {
-        var b = el("button", "button primary", "New report"); b.type = "button";
+        var b = el("button", "button primary", "New report"); b.type = "button"; b.setAttribute("data-assistant-control", "off");
         b.addEventListener("click", function () { openNew(); });
         empty.appendChild(b);
       }
@@ -157,6 +160,7 @@
     head.appendChild(a);
     var fav = el("button", "rs-fav" + (r.favorite ? " on" : ""));
     fav.type = "button";
+    fav.setAttribute("data-assistant-control", "off");
     fav.title = r.favorite ? "Remove from favourites" : "Add to favourites";
     fav.setAttribute("aria-pressed", r.favorite ? "true" : "false");
     fav.appendChild(icon("star"));
@@ -175,6 +179,9 @@
     if (r.folder) meta.appendChild(el("span", "rs-chip rs-chip-folder", r.folder));
     (r.tags || []).forEach(function (t) {
       var chip = el("button", "rs-chip", "#" + t); chip.type = "button";
+      chip.setAttribute("data-assistant-control", "tag-chip");
+      chip.setAttribute("data-assistant-item", t);
+      chip.setAttribute("data-assistant-label", "Filter the reports by a tag");
       chip.addEventListener("click", function () { $("[data-tag]").value = t; state.tag = t; renderReports(); });
       meta.appendChild(chip);
     });
@@ -184,7 +191,7 @@
     foot.appendChild(el("span", "note small", "Updated " + fmtDate(r.updated_at)));
     c.appendChild(foot);
     if (r.archived && r.permission === "owner") {
-      var rb = el("button", "button small", "Restore"); rb.type = "button";
+      var rb = el("button", "button small", "Restore"); rb.type = "button"; rb.setAttribute("data-assistant-control", "off");
       rb.addEventListener("click", function () {
         api("POST", "/reports/" + encodeURIComponent(r.report_id) + "/restore", {})
           .then(function () { notice("Restored " + r.title + ".", "ok"); loadReports(); })
@@ -244,6 +251,7 @@
       row.appendChild(el("td", "small", Object.keys(ds).map(function (k) { return k + " (" + ds[k] + ")"; }).join(", ")));
       var act = el("td", "rs-src-actions");
       var b = el("button", "button small primary", "Create report"); b.type = "button"; b.disabled = !canWrite;
+      b.setAttribute("data-assistant-control", "off");
       b.addEventListener("click", function () { openNew(s.source_id); });
       act.appendChild(b);
       var v = el("a", "button small", "Reports"); v.href = "#";
@@ -384,6 +392,7 @@
     }
   });
   $("[data-q]").addEventListener("input", function (e) { state.q = e.target.value; renderReports(); });
+  state.q = $("[data-q]").value || "";  // ?q= (url_filter.js) pre-fills the box
   $("[data-tag]").addEventListener("change", function (e) { state.tag = e.target.value; renderReports(); });
   $("[data-sort]").addEventListener("change", function (e) { state.sort = e.target.value; renderReports(); });
   var srcTimer = null;

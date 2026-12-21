@@ -37,7 +37,7 @@
                        help_text=storage_tip, help_label="What is a storage account?") %}
     {% if connections %}
       <button type="button" id="test-all-btn" class="button small"
-              data-test-all="connections">{{ icons.icon("activity", size=15) }} Test all</button>
+              data-test-all="connections" data-assistant-control="test-all" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }} Test all</button>
     {% endif %}
   {% endcall %}
   {% include "_storage_tabs.html" %}
@@ -52,6 +52,7 @@
       {% endif %}
     {% endfor %}
     {{ cards.stats(stat_items, label="Storage account summary") }}
+    {{ cards.filter("Filter storage accounts…") }}
 
     <div id="test-all-summary" class="flash" hidden></div>
 
@@ -61,7 +62,7 @@
       {% set rows = other if key == "other" else (connections | selectattr("type", "in", types) | list) %}
       {% if rows %}
         <details class="pipeline-group pl-group" data-storage-group="{{ key }}" open>
-          <summary>
+          <summary data-assistant-control="storage-group" data-assistant-item="{{ key }}" data-assistant-label="{{ title }}">
             <span class="pl-group-icon">{{ icons.icon(cat_icon, size=16) }}</span>
             <span class="group-kind">{{ title }}</span>
             <span class="group-count">{{ rows | length }}</span>
@@ -105,7 +106,7 @@
                   <div class="row-actions pl-actions">
                     <button type="button" class="icon-button pl-run" title="Test"
                             aria-label="Test {{ c.name }}"
-                            data-test-connection="{{ c.name }}">{{ icons.icon("activity", size=15) }}</button>
+                            data-test-connection="{{ c.name }}" data-assistant-control="test-connection" data-assistant-item="{{ c.name }}" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }}</button>
                     <a href="/connections/{{ c.name }}/edit" class="icon-button"
                        title="Edit" aria-label="Edit {{ c.name }}">{{ icons.icon("edit", size=15) }}</a>
                     <form action="/connections/{{ c.name }}/delete" method="post" class="pl-inline-form"

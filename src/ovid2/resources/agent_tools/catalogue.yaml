@@ -1461,6 +1461,39 @@ tools:
         format: {type: string, enum: [pdf, html, docx, pptx, xlsx, svg, png, md, json]}
         block_id: {type: string, description: "svg / png only: one chart block."}
 
+  # The Ovid2 Manual: Agent Ovid's reference for concepts and how-tos.
+  - name: search_manual
+    description: >-
+      Search the Ovid2 Manual (the panel's own documentation). Use it for any
+      question about Ovid2 concepts (pipelines, packages, addresses, storage,
+      engines, workflows, health checks, fixers, CDMs, the Data Space,
+      workspaces, the assistant) or how to do something in the panel, then
+      answer from what the pages say. Returns pages and sections, best first.
+    method: GET
+    path: /api/v1/manual/search
+    capability: view_public
+    params:
+      type: object
+      required: [q]
+      properties:
+        q: {type: string, minLength: 1, maxLength: 200}
+        limit: {type: integer, minimum: 1, maximum: 20, default: 6}
+
+  - name: read_manual_page
+    description: >-
+      Read one Ovid2 Manual page (Markdown) by its key "<chapter>/<page>" as
+      search_manual returns it, e.g. chapter "02-concepts", page "storage".
+    method: GET
+    path: /api/v1/manual/pages/{chapter}/{page}
+    capability: view_public
+    max_result_chars: 9000
+    params:
+      type: object
+      required: [chapter, page]
+      properties:
+        chapter: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,80}$"}
+        page: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,80}$"}
+
   # ------------------------------------------------------------ UI actions
   # ui_action: true -> no method / path; never reaches the API. The executor
   # emits a ui_action event, the user's browser re-validates the arguments
@@ -1655,6 +1688,116 @@ tools:
         tab: {type: string, enum: [overview, run, io, algorithm, lanes, data, impact]}
         note: {type: string, maxLength: 200, pattern: "^[^<>]*$", description: "One-line note shown to the user."}
 
+  # Navigation: open a page of the control panel in the user's browser. The
+  # browser builds the URL only from a link in its own left menu (so a page
+  # the user's role cannot see cannot be opened), opens it once the answer
+  # ends, and shows Undo (go back). Amendment to adr-llm-dual-system.md.
+  - name: open_page
+    description: >-
+      UI: open a page of the Ovid2 control panel for the user ("show me / open /
+      go to" the navigator, runs, the manual...); page is a left-menu page. item opens
+      one thing on that page: a pipeline config name (pipelines), workflow name
+      (workflows), package name (packages), engine name (engines), LLM
+      connection name (llms), "connection:NAME" or "address:NAME" (storage),
+      run instance id (runs), report id (reports), or a manual page key
+      "<chapter>/<page>" from search_manual (manual). view "edit" opens that
+      item's edit page (pipelines, engines, llms, workflows, storage) when the
+      user wants to edit / change / rename it; the page's form then reaches you
+      next turn and fill_form changes its fields. filter (no item) opens the
+      list narrowed to names containing it, e.g. "show me the acme pipeline" ->
+      {page: pipelines, filter: acme} (pipelines, workflows, reports, storage,
+      engines, llms, packages, health). path / tab: Data Space only. Say in
+      one sentence what the page shows.
+    ui_action: true
+    capability: use_llm
+    params:
+      type: object
+      additionalProperties: false
+      required: [page]
+      properties:
+        page:
+          type: string
+          enum: [dashboard, submit, runs, pipelines, workflows, packages, transforms,
+                 navigator, dataspace, reports, storage, engines, llms, secrets, users,
+                 workspaces, settings, cdms, packs, install, health, manual]
+        item: {type: string, pattern: "^[A-Za-z0-9_.:-]{1,128}(/[a-z0-9-]{1,80})?$"}
+        view: {type: string, enum: [detail, edit]}
+        filter: {type: string, pattern: "^[A-Za-z0-9 _.:-]{1,64}$"}
+        path:
+          type: string
+          pattern: "^/[A-Za-z0-9_.:$-]{1,128}(/[A-Za-z0-9_.:$ -]{1,128}){0,8}$"
+          description: "page dataspace only: the place to show on the user's screen - /<account>, /<account>/<folder...> or /<account>/<DATABASE>/<SCHEMA>/<TABLE>, names exactly as listed."
+        tab:
+          type: string
+          enum: [fields, sample, ddl]
+          description: "With a table path: fields (its schema), ddl (its definition) or sample (sample rows on the user's screen only - you never see them)."
+
+  # The form open in the user's browser (static/assistant_form.js). The
+  # browser re-checks every name / value against the live form (the field
+  # is listed, not secret or hidden, a select takes an existing option),
+  # sets the fields, highlights them and offers Undo. It never submits:
+  # only a person presses Save (refusal human_saves, adr-assistant-operation-router.md).
+  - name: fill_form
+    description: >-
+      UI: change fields of the editable form on the user's current page (its fields
+      and unsaved values are in the system prompt), e.g. "change the name to X",
+      "set the engine to duckdb", "turn it off". fields maps a listed field name to
+      its new value: a select / radio takes one of its option values, a checkbox
+      true / false, a multi field a list of option values. The changes are
+      highlighted with Undo and NOT saved; you can never save or submit — the user
+      presses Save. Never fill passwords, keys or secret fields.
+    ui_action: true
+    capability: use_llm
+    params:
+      type: object
+      additionalProperties: false
+      required: [fields]
+      properties:
+        fields:
+          type: object
+          minProperties: 1
+          maxProperties: 30
+          propertyNames: {pattern: "^[A-Za-z0-9_.:\\[\\]-]{1,80}$"}
+          additionalProperties:
+            anyOf:
+              - {type: string, maxLength: 10000}
+              - {type: number}
+              - {type: boolean}
+              - {type: array, maxItems: 50, items: {type: string, maxLength: 200}}
+        note: {type: string, maxLength: 200, pattern: "^[^<>]*$", description: "One-line note shown to the user."}
+
+  # Page controls (static/assistant_controls.js): presses a control the page
+  # marks data-assistant-control - a view control (collapse / expand, tabs,
+  # toggles, overlays, menus, view lists) or a Test / Refresh / Count probe
+  # that reads and writes nothing. Save, Run, Delete, Cancel, approvals and
+  # every submit are marked "off" and are never offered (contract
+  # test_assistant_control_coverage.py). The browser re-checks the name
+  # against the live page, applies it and shows Undo. Amendment 2026-12-20b
+  # to adr-assistant-operation-router.md / adr-llm-dual-system.md.
+  - name: press_control
+    description: >-
+      UI: press a control on the user's current page - its controls (name, label,
+      kind, state, items, options) are in the system prompt - e.g. "collapse all",
+      "expand that account", "show the heat overlay", "turn off running on top",
+      "open the Sample data tab", "test that connection". control is a listed
+      name; item picks one of a control's items; state (on / off / open / closed)
+      says the state you want for a toggle or disclosure (pressing a control
+      already in that state does nothing); value picks an option of a list
+      control. Save, Run, Delete and Cancel are never listed - only the user
+      presses them. Applies at once with Undo.
+    ui_action: true
+    capability: use_llm
+    params:
+      type: object
+      additionalProperties: false
+      required: [control]
+      properties:
+        control: {type: string, pattern: "^[a-z][a-z0-9-]{1,63}$"}
+        item: {type: string, pattern: "^[A-Za-z0-9_.:/$ -]{1,128}$"}
+        state: {type: string, enum: ["on", "off", open, closed]}
+        value: {type: string, maxLength: 128, pattern: "^[^<>]*$"}
+        note: {type: string, maxLength: 200, pattern: "^[^<>]*$", description: "One-line note shown to the user."}
+
   # Report Studio: edits the report open in the user's browser (the Studio's
   # working copy). The browser re-validates every op against the same
   # server validator (POST /reports/{id}/ops save=false) before applying it;
@@ -1745,3 +1888,27 @@ tools:
             properties:
               operation: {type: string, pattern: "^[a-z][a-z0-9_]{1,63}$"}
               slots: {type: object}
+
+  # Generative UI (voice page only; adr-voice-genui.md). The assistant picks
+  # one existing component from resources/genui/components.yaml and fills its
+  # props (references only). The executor checks the props schema and emits a
+  # `ui_component` event; the web tier checks live names and the user's role,
+  # reads the facts itself and renders the existing partial. Offered only when
+  # the request comes from the voice page.
+  - name: render_component
+    description: >-
+      UI: show one existing component on the voice page's stage, pre-filled.
+      `component` is one of the catalogue components listed in the system
+      prompt; `props` are its references (names / ids exactly as the list tools
+      give them). Forms are only pre-filled: the user presses Run / Apply.
+    ui_action: true
+    capability: use_llm
+    params:
+      type: object
+      additionalProperties: false
+      required: [component, props]
+      properties:
+        component:
+          type: string
+          enum: [dataset_card, run_form, run_card, check_table, fix_form]
+        props: {type: object, description: "The component's props (see the component list)."}

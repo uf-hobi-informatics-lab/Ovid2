@@ -60,7 +60,8 @@ def resolve_read_path(root_path: str, file_pattern: str) -> str:
     ``{batch_id}`` segment is ever appended. ``file_pattern`` may be a
     plain name or a glob; a glob that matches only directories resolves
     to the first directory (Spark reads directories natively), files are
-    preferred otherwise.
+    preferred otherwise. A plain name that does not exist falls back to the
+    ``{name}.{fmt}`` a writer persists in the same folder (``.csv`` first).
 
     Args:
         root_path: The address's exact directory (connection root plus
@@ -83,7 +84,18 @@ def resolve_read_path(root_path: str, file_pattern: str) -> str:
             return matches[0]
     elif os.path.exists(full_pattern):
         return full_pattern
+    else:
+        # A plain table name: writers persist ``{table}.{fmt}`` (a file, or a
+        # Spark part directory), so read what they wrote, in the same folder.
+        for ext in _WRITTEN_EXTENSIONS:
+            candidate = full_pattern + ext
+            if os.path.exists(candidate):
+                return candidate
     raise FileNotFoundError(f"No files found matching pattern '{file_pattern}' in {root_path}/")
+
+
+#: Extensions a writer adds to a table name (``{table}.{fmt}``), in read order.
+_WRITTEN_EXTENSIONS: tuple[str, ...] = (".csv", ".parquet", ".tsv", ".txt", ".csv.gz")
 
 
 def detect_delimiter(file_path: str) -> str:

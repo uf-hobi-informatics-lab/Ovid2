@@ -70,6 +70,7 @@
         {% for g in groups %}
           <button type="button" class="pl-kind-tile" data-kind="{{ g.kind }}"
                   data-kind-tile="{{ g.kind }}" aria-pressed="false"
+                  data-assistant-control="kind-tile" data-assistant-item="{{ g.kind }}" data-assistant-label="Show only one type"
                   title="Show only {{ g.kind }} pipelines">
             {{ icons.icon(kind_icons.get(g.kind, "pipelines"), size=15) }}
             <span class="pl-kind-tile-name">{{ g.kind }}</span>
@@ -82,31 +83,31 @@
     <div class="pl-toolbar filter-bar" id="pipeline-filters" data-pipeline-filters>
       <label class="pl-search">
         {{ icons.icon("search", size=15) }}
-        <input type="search" id="pf-name" data-filter="name"
+        <input type="search" id="pf-name" data-filter="name" data-url-filter
                placeholder="Search pipelines&hellip;" autocomplete="off"
                aria-label="Filter by name">
       </label>
-      <select id="pf-kind" data-filter="kind" class="pl-chip-select" aria-label="Type">
+      <select id="pf-kind" data-filter="kind" data-assistant-control="filter-type" class="pl-chip-select" aria-label="Type">
         <option value="">All types</option>
         {% for g in groups %}<option value="{{ g.kind }}">{{ g.kind }}</option>{% endfor %}
       </select>
-      <select id="pf-trigger" data-filter="trigger" class="pl-chip-select" aria-label="Trigger">
+      <select id="pf-trigger" data-filter="trigger" data-assistant-control="filter-trigger" class="pl-chip-select" aria-label="Trigger">
         <option value="">All triggers</option>
         <option value="manual">manual</option>
         <option value="cron">cron</option>
         <option value="interval">interval</option>
         <option value="watch">watch</option>
       </select>
-      <select id="pf-enabled" data-filter="enabled" class="pl-chip-select" aria-label="Status">
+      <select id="pf-enabled" data-filter="enabled" data-assistant-control="filter-status" class="pl-chip-select" aria-label="Status">
         <option value="">Any status</option>
         <option value="yes">Enabled</option>
         <option value="no">Disabled</option>
       </select>
-      <select id="pf-cdm" data-filter="cdm" class="pl-chip-select" aria-label="CDM">
+      <select id="pf-cdm" data-filter="cdm" data-assistant-control="filter-cdm" class="pl-chip-select" aria-label="CDM">
         <option value="">Any CDM</option>
         {% for c in cdms %}<option value="{{ c | lower }}">{{ c }}</option>{% endfor %}
       </select>
-      <select id="pf-input-cdm" data-filter="input_cdm" class="pl-chip-select" aria-label="Input CDM">
+      <select id="pf-input-cdm" data-filter="input_cdm" data-assistant-control="filter-input-cdm" class="pl-chip-select" aria-label="Input CDM">
         <option value="">Any input</option>
         {% for c in cdms %}<option value="{{ c | lower }}">from {{ c }}</option>{% endfor %}
       </select>
@@ -115,7 +116,7 @@
 
     {% for g in groups %}
       <details class="pipeline-group pl-group" data-group="{{ g.kind }}" data-kind="{{ g.kind }}" open>
-        <summary>
+        <summary data-assistant-control="group" data-assistant-item="{{ g.kind }}" data-assistant-label="Pipeline type group">
           <span class="pl-group-icon">{{ icons.icon(kind_icons.get(g.kind, "pipelines"), size=16) }}</span>
           <span class="group-kind">{{ g.kind }}</span>
           <span class="group-count">{{ g.pipelines | length }}</span>
@@ -170,7 +171,7 @@
                   {% if r.next_fire_at %}next {{ r.next_fire_at | localtime }}{% else %}&mdash;{% endif %}
                 </span>
                 <div class="row-actions pl-actions">
-                  <button type="button" class="icon-button pl-run" title="Run"
+                  <button type="button" class="icon-button pl-run" title="Run" data-assistant-control="off"
                           aria-label="Run {{ r.name }}"
                           data-run-pipeline="{{ r.name }}"
                           data-input-open="{{ 'true' if not r.input_address else 'false' }}"
@@ -241,7 +242,7 @@
         Run <span class="mono" data-run-modal-name></span>
         {{ help.tip("Choose the exact input / output location for this run: a folder, or DATABASE/SCHEMA in a warehouse. The input's full path becomes the batch id. Sides already bound in the pipeline run as configured.", label="How running works") }}
       </h2>
-      <button type="button" class="icon-button" data-run-modal-close
+      <button type="button" class="icon-button" data-run-modal-close data-assistant-control="off"
               aria-label="Close">{{ icons.icon("close", size=18) }}</button>
     </div>
     <form method="post" data-run-modal-form action=""><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -294,7 +295,7 @@
       </section>
 
       <div class="modal-footer">
-        <button type="button" class="button" data-run-modal-close>Cancel</button>
+        <button type="button" class="button" data-run-modal-close data-assistant-control="off">Cancel</button>
         <button type="submit" class="button primary">
           {{ icons.icon("play", size=16) }} Run
         </button>

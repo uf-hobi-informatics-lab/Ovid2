@@ -60,6 +60,15 @@
         }
       } catch (e) { /* ignore */ }
       try {
+        /* Right panel width the user dragged to (panel_resize.js). */
+        var pw = parseInt(localStorage.getItem("ovid2RightPanelW") || "", 10);
+        if (pw >= 300 && pw <= 4000) {
+          root.style.setProperty("--right-panel-w", "min(" + pw + "px, calc(100vw - var(--rail-w) - 48px))");
+        }
+        /* Voice mode (llm_voice.js) styles the panel before first paint. */
+        if (sessionStorage.getItem("ovid2VoiceMode") === "1") root.classList.add("voice-mode");
+      } catch (e) { /* ignore */ }
+      try {
         /* Wide-viewport (>= 900px) icon-rail state: ``html.drawer-rail``.
          * Restored before first paint so navigating via a rail icon keeps
          * the drawer collapsed instead of springing back open. The
@@ -89,9 +98,11 @@
   <script src="/static/ovid_mark_status.js" defer></script>
   <script src="/static/help_tip.js" defer></script>
   <script src="/static/field_visibility.js" defer></script>
+  <script src="/static/url_filter.js" defer></script>
   <script src="/static/workspace_switcher.js" defer></script>
   <script src="/static/fullscreen.js" defer></script>
   <script src="/static/busy_button.js" defer></script>
+  <script src="/static/panel_resize.js" defer></script>
   {# D3 v7 self-hosted; used by /static/live.js and the display bus.
      Loaded before live.js so window.d3 is available when the module
      bootstraps. #}
@@ -134,7 +145,7 @@
   <header class="topbar" role="banner">
     {# Phones (< 900 px) only: the drawer is off-canvas there, so its own
        toggle (in .drawer-head) cannot open it. Hidden at >= 900 px. #}
-    <button id="drawer-toggle-mobile" class="drawer-toggle drawer-toggle-mobile icon-button"
+    <button data-assistant-control="off" id="drawer-toggle-mobile" class="drawer-toggle drawer-toggle-mobile icon-button"
             type="button" data-drawer-toggle
             aria-label="Toggle navigation" aria-controls="site-nav"
             aria-expanded="false">
@@ -191,7 +202,7 @@
        the whole panel kept. The app runs in a same-origin full-window
        frame so link clicks never drop it. Ctrl/Cmd+Shift+F toggles; Esc
        (browser) exits. Hidden where the Fullscreen API is missing. #}
-    <button id="fullscreen-toggle" class="icon-button fullscreen-toggle" type="button"
+    <button data-assistant-control="off" id="fullscreen-toggle" class="icon-button fullscreen-toggle" type="button"
             data-fullscreen-toggle aria-pressed="false"
             aria-label="Enter full screen" title="Full screen (Ctrl+Shift+F)">
       <span class="fs-icon-enter">{{ icons.icon("maximize", size=20) }}</span>
@@ -208,7 +219,7 @@
        drawer, so the button never moves when the drawer toggles between
        the full menu and the icon rail. #}
     <div class="drawer-head">
-      <button id="drawer-toggle" class="drawer-toggle icon-button" type="button"
+      <button data-assistant-control="left-menu" id="drawer-toggle" class="drawer-toggle icon-button" type="button"
               data-drawer-toggle
               aria-label="Collapse navigation" aria-controls="site-nav"
               aria-expanded="true" title="Collapse / expand menu">
@@ -335,7 +346,7 @@
     {# Overflow cue: nav.js un-hides it and fills in the count whenever
        some menu items are scrolled out of view below; click scrolls
        them into view. #}
-    <button id="nav-more" class="nav-more" type="button" hidden
+    <button data-assistant-control="more-pages" id="nav-more" class="nav-more" type="button" hidden
             aria-controls="site-nav" aria-label="More menu items below">
       <span class="nav-more-chev" aria-hidden="true">&#9662;</span><span class="nav-more-label"></span>
     </button>
@@ -365,21 +376,21 @@
      Built to hold more tools (typography, layout density, …) later. #}
   <aside id="tools-rail" class="tools-rail" role="toolbar"
          aria-label="Appearance and tools" aria-orientation="vertical">
-    <button id="tool-palette" class="rail-button icon-button" type="button"
+    <button data-assistant-control="off" id="tool-palette" class="rail-button icon-button" type="button"
             aria-controls="command-palette"
             aria-expanded="false" data-tool="palette"
             aria-label="Search" title="Search &amp; jump (Ctrl-K)">
       {{ icons.icon("search", size=20) }}
     </button>
 
-    <button id="tool-appearance" class="rail-button icon-button" type="button"
+    <button data-assistant-control="appearance-panel" id="tool-appearance" class="rail-button icon-button" type="button"
             aria-controls="tools-panel" aria-expanded="false"
             data-tool="appearance" aria-label="Appearance" title="Appearance">
       {{ icons.icon("sliders", size=20) }}
     </button>
 
     {% if has_cap(request, 'use_llm') %}
-    <button id="tool-llm" class="rail-button icon-button" type="button"
+    <button data-assistant-control="off" id="tool-llm" class="rail-button icon-button" type="button"
             aria-controls="llm-panel" aria-expanded="false"
             data-tool="llm" aria-label="Agent Ovid" title="Agent Ovid">
       {{ icons.icon("llm", size=20) }}
@@ -389,6 +400,8 @@
 
   <aside id="tools-panel" class="tools-panel" role="region"
          aria-label="Appearance" aria-hidden="true">
+    <div class="panel-grip" data-panel-grip role="separator" aria-orientation="vertical"
+         tabindex="0" aria-label="Resize panel" title="Drag to resize (double-click to reset)"></div>
     <div class="tools-panel-inner">
       <h2 class="tools-panel-title">Appearance</h2>
       <div id="appearance-editor"></div>
@@ -405,14 +418,17 @@
   {% import "_help.html" as help %}
   <aside id="llm-panel" class="llm-panel" role="region"
          aria-label="Agent Ovid" aria-hidden="true"
-         data-manage="{{ 'true' if has_cap(request, 'manage_config') else 'false' }}">
+         data-manage="{{ 'true' if has_cap(request, 'manage_config') else 'false' }}"
+         data-voice="{{ 'true' if voice_enabled() else 'false' }}">
+    <div class="panel-grip" data-panel-grip role="separator" aria-orientation="vertical"
+         tabindex="0" aria-label="Resize panel" title="Drag to resize (double-click to reset)"></div>
     <div class="llm-panel-inner">
       <header class="llm-head">
         <span class="llm-head-title">{{ icons.icon("llm", size=18) }} Agent Ovid</span>
-        <button type="button" id="llm-history-toggle" class="llm-icon-btn"
+        <button data-assistant-control="off" type="button" id="llm-history-toggle" class="llm-icon-btn"
                 aria-label="Session history" title="Session history"
                 aria-expanded="false" aria-controls="llm-history">{{ icons.icon("history", size=17) }}</button>
-        <button type="button" id="llm-search-toggle" class="llm-icon-btn"
+        <button data-assistant-control="off" type="button" id="llm-search-toggle" class="llm-icon-btn"
                 aria-label="Search sessions" title="Search sessions"
                 aria-controls="llm-history">{{ icons.icon("search", size=16) }}</button>
         <span class="llm-head-spacer"></span>
@@ -421,7 +437,7 @@
           <span class="llm-meter-bar"><span class="llm-meter-fill"></span></span>
           <span class="llm-meter-text"></span>
         </span>
-        <button type="button" id="llm-new" class="llm-icon-btn"
+        <button data-assistant-control="off" type="button" id="llm-new" class="llm-icon-btn"
                 aria-label="New session" title="New session (fresh context)">{{ icons.icon("message-plus", size=17) }}</button>
       </header>
       <div id="llm-title-row" class="llm-title-row" hidden>
@@ -436,12 +452,42 @@
         <ul id="llm-history-list" class="llm-history-list" role="listbox" aria-label="Sessions"></ul>
       </div>
       <div id="llm-canvas" class="llm-canvas" aria-live="polite"></div>
+      {% if voice_enabled() %}
+      <div id="llm-voice-bar" class="llm-voice-bar" hidden>
+        <div class="llm-voice-row">
+          <span id="llm-voice-dot" class="llm-voice-dot" aria-hidden="true"></span>
+          <span id="llm-voice-status" class="llm-voice-status" role="status" aria-live="polite"></span>
+          <button data-assistant-control="off" type="button" id="llm-voice-start" class="button small primary" hidden>Start listening</button>
+          <span class="llm-head-spacer"></span>
+          <span id="llm-voice-level" class="llm-voice-level" role="meter" aria-label="Microphone level"
+                aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></span>
+          <label class="llm-voice-pick">
+            <span class="sr-only">Ovid's voice</span>
+            <select data-assistant-control="off" id="llm-voice-select" aria-label="Ovid's voice" title="Ovid's voice"></select>
+          </label>
+          <label class="llm-voice-pick">
+            <span class="sr-only">Ovid's speaking speed</span>
+            <select data-assistant-control="off" id="llm-voice-speed" aria-label="Ovid's speaking speed" title="Ovid's speaking speed"></select>
+          </label>
+          <button data-assistant-control="off" type="button" id="llm-voice-stop" class="button small" title="Stop speaking and listening for this turn">Stop</button>
+        </div>
+        <div class="llm-captions" aria-live="polite">
+          <p id="llm-caption-you" class="llm-caption llm-caption-you" hidden><b>You:</b> <span></span></p>
+          <p id="llm-caption-ovid" class="llm-caption llm-caption-ovid" hidden><b>Ovid:</b> <span></span></p>
+        </div>
+      </div>
+      {% endif %}
       <form id="llm-form" class="llm-form" autocomplete="off">
         <textarea id="llm-input" class="llm-input" rows="3"
                   placeholder="Ask Agent Ovid… (Enter to send, Shift+Enter for newline)"></textarea>
         <div class="llm-form-row">
+          {% if voice_enabled() %}
+          <button data-assistant-control="off" type="button" id="llm-voice-toggle" class="llm-icon-btn llm-voice-toggle"
+                  aria-pressed="false" aria-controls="llm-voice-bar"
+                  aria-label="Voice mode" title="Voice mode: talk to Ovid hands-free (click again to turn off)">{{ icons.icon("mic", size=18) }}<span class="llm-voice-toggle-label">Talk</span></button>
+          {% endif %}
           <span class="llm-head-spacer"></span>
-          <button type="button" id="llm-stop" class="button small" hidden>Stop</button>
+          <button data-assistant-control="off" type="button" id="llm-stop" class="button small" hidden>Stop</button>
           <button type="submit" id="llm-send" class="button primary small">Send</button>
         </div>
       </form>
@@ -450,6 +496,9 @@
   </aside>
   <script src="/static/llm_proposal_form.js" defer></script>
   <script src="/static/llm_panel.js" defer></script>
+  {% if voice_enabled() %}<script src="/static/llm_voice.js" defer></script>{% endif %}
+  <script src="/static/assistant_form.js" defer></script>
+  <script src="/static/assistant_controls.js" defer></script>
   <script src="/static/assistant_draft.js" defer></script>
   <script src="/static/assistant_plan.js" defer></script>
   {% endif %}

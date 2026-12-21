@@ -1,0 +1,13 @@
+# Folder pack of the voice demo (YAML only). Its one health package selects
+# the demo's checks: health.future_date (fails on the shipped data) plus
+# checks that pass. Installed and enabled by `ovid2.demo.voice_reset`.
+v: 1
+id: voice_demo
+version: "1.0.0"
+label: Voice demo
+domain: healthcare
+description: >-
+  Health package of the voice + generative-UI demo: the future-date check
+  plus a few integrity checks that pass on the synthetic demo clinic data.
+provides:
+  packages_dir: packages

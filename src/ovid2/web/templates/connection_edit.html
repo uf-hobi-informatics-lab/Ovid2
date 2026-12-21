@@ -13,7 +13,7 @@
   {# The type selector re-renders the page through this GET form (U1). #}
   <form method="get" action="/connections/new" id="type-form" hidden></form>
 
-  <form method="post"
+  <form data-assistant-form method="post"
         action="{% if mode == 'new' %}/connections{% else %}/connections/{{ name }}{% endif %}"
         class="edit-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -36,6 +36,7 @@
                  placeholder="e.g. sf_prod, s3_ingest">
         </div>
       {% else %}
+        {{ form.rename_row(name, "the locations inside it") }}
         <div class="form-row"><label>Storage type</label><span class="mono">{{ type }}</span></div>
       {% endif %}
     {% endcall %}

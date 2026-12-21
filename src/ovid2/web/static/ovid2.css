@@ -10788,6 +10788,31 @@ textarea[data-assistant-missing] {
   outline: 2px solid var(--warn);
   outline-offset: 1px;
 }
+/* Fields Agent Ovid changed on the open form (fill_form / draft mode,
+   static/assistant_form.js). Unsaved until the person presses Save. */
+input.assistant-changed,
+select.assistant-changed,
+textarea.assistant-changed {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  background-color: var(--accent-subtle);
+}
+.form-row.assistant-changed,
+.field.assistant-changed {
+  border-left: 3px solid var(--accent);
+  padding-left: 0.5em;
+}
+.assistant-changed-tag {
+  display: inline-block;
+  margin-left: 0.5em;
+  padding: 0 0.45em;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--accent-subtle);
+  color: var(--accent);
+  font-size: var(--fs-xs, 0.75rem);
+  font-weight: 600;
+  vertical-align: middle;
+}
 .assistant-plan {
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
@@ -11086,3 +11111,78 @@ a.pl-node:hover { border-color: var(--accent); color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   .busy-spinner, .icon-button.is-busy svg { animation-duration: 2.4s; }
 }
+
+/* ---- Resizable right panel (panel_resize.js) ---- */
+.panel-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  width: 10px;
+  cursor: col-resize;
+  z-index: 2;
+  touch-action: none;
+}
+.panel-grip::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 4px;
+  height: 44px;
+  margin-top: -22px;
+  border-radius: 2px;
+  background: var(--border);
+  opacity: 0;
+  transition: opacity var(--dur-fast, 120ms) var(--ease);
+}
+.panel-grip:hover::after,
+.panel-grip:focus-visible::after,
+html.panel-resizing .panel-grip::after { opacity: 1; background: var(--accent); }
+.panel-grip:focus-visible { outline: none; }
+html.panel-resizing,
+html.panel-resizing * { cursor: col-resize !important; user-select: none !important; }
+html.panel-resizing :is(.main, .site-footer, .llm-panel, .tools-panel, .cmdk) { transition: none !important; }
+/* The Appearance panel scrolls inside, so its grip stays full height. */
+.tools-panel { overflow: hidden; }
+.tools-panel-inner { height: 100%; overflow-y: auto; overflow-x: hidden; box-sizing: border-box; }
+@media (max-width: 899px) { .panel-grip { display: none; } }
+
+/* ---- Voice mode in Agent Ovid (llm_voice.js; adr-voice-genui.md) ---- */
+.llm-voice-toggle { display: inline-flex; align-items: center; gap: 0.3rem; width: auto; padding: 0.2rem 0.6rem; border: 1px solid var(--border); border-radius: 999px; }
+.llm-voice-toggle-label { font-size: var(--fs-sm); }
+.llm-voice-toggle[aria-pressed="true"] { color: var(--accent-fg); background: var(--accent); border-color: var(--accent); }
+.llm-voice-level { display: inline-block; width: 4.5rem; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; flex: none; }
+.llm-voice-level > span { display: block; height: 100%; width: 0; background: var(--ok); transition: width 80ms linear; }
+.llm-voice-bar[data-phase="hearing"] .llm-voice-level > span { background: var(--err); }
+.llm-voice-bar { border-top: 1px solid var(--border); padding: 0.45rem 0.9rem 0.35rem; background: var(--surface-2, rgba(127,127,127,.06)); }
+/* The theme's .button display must not override [hidden] inside the panel
+   (Start listening, and the chat's own Stop while nothing runs). */
+.llm-panel [hidden] { display: none !important; }
+.llm-voice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; font-size: var(--fs-sm); }
+.llm-voice-row > .llm-head-spacer { display: none; }
+.llm-voice-status { color: var(--fg-muted); flex: 1 1 11rem; min-width: 0; }
+.llm-voice-status button { font: inherit; }
+.llm-voice-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--fg-muted); flex: none; }
+.llm-voice-bar[data-phase="listening"] .llm-voice-dot { background: var(--ok); }
+.llm-voice-bar[data-phase="hearing"] .llm-voice-dot { background: var(--err); animation: llm-voice-pulse 1s ease-in-out infinite; }
+.llm-voice-bar[data-phase="thinking"] .llm-voice-dot { background: var(--warn); }
+.llm-voice-bar[data-phase="speaking"] .llm-voice-dot { background: var(--accent); animation: llm-voice-pulse 1.4s ease-in-out infinite; }
+@keyframes llm-voice-pulse { 50% { transform: scale(1.35); opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { .llm-voice-dot { animation: none !important; } }
+.llm-voice-pick select { font-size: var(--fs-sm); padding: 0.1rem 0.3rem; max-width: 9rem; }
+.llm-captions { margin-top: 0.3rem; }
+.llm-caption { margin: 0.15rem 0 0; font-size: var(--fs-md, 1rem); line-height: 1.35; overflow-wrap: anywhere; }
+.llm-caption-you span { color: var(--fg); }
+.llm-caption-you.is-live span { color: var(--fg-muted); font-style: italic; }
+.llm-caption-ovid span { color: var(--fg); }
+/* Cards drawn in the chat (genui components, server-rendered). */
+.llm-cards { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.5rem; }
+.llm-card-slot .form-actions { margin-top: 0.5rem; display: flex; align-items: center; gap: 0.5rem; }
+.llm-card-slot .pl-card { flex-direction: column; align-items: stretch; gap: 0.6rem; }
+.llm-card-slot .pl-card-head, .llm-card-slot .pl-card > .pl-flow { flex: none; }
+.llm-card-slot .pl-flow { flex-wrap: wrap; row-gap: 0.35rem; }
+.llm-card-slot .pl-node { flex: 0 1 auto; }
+.llm-card-slot .pl-node-text { white-space: normal; overflow-wrap: anywhere; }
+.llm-card-slot .health-metric-table { display: block; width: 100%; overflow-x: auto; }
+.llm-msg.voice-note .llm-body { font-style: italic; }

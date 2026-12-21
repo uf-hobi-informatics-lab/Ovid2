@@ -43,24 +43,24 @@
     </div>
     <span class="pl-flex"></span>
     <div class="wf-tools" role="toolbar" aria-label="Canvas tools">
-      <button type="button" class="icon-button" data-wf-act="undo" title="Undo (Ctrl+Z)" aria-label="Undo">{{ icons.icon("undo", size=16) }}</button>
-      <button type="button" class="icon-button" data-wf-act="redo" title="Redo (Ctrl+Y)" aria-label="Redo">{{ icons.icon("redo", size=16) }}</button>
+      <button type="button" class="icon-button" data-wf-act="undo" data-assistant-control="off" title="Undo (Ctrl+Z)" aria-label="Undo">{{ icons.icon("undo", size=16) }}</button>
+      <button type="button" class="icon-button" data-wf-act="redo" data-assistant-control="off" title="Redo (Ctrl+Y)" aria-label="Redo">{{ icons.icon("redo", size=16) }}</button>
       <span class="wf-tool-sep" aria-hidden="true"></span>
-      <button type="button" class="icon-button" data-wf-act="tidy" title="Tidy layout" aria-label="Tidy layout">{{ icons.icon("layers", size=16) }}</button>
-      <button type="button" class="icon-button" data-wf-act="fit" title="Fit to screen" aria-label="Fit to screen">{{ icons.icon("search", size=16) }}</button>
-      <button type="button" class="icon-button" data-wf-act="zoom-in" title="Zoom in" aria-label="Zoom in">{{ icons.icon("plus", size=16) }}</button>
-      <button type="button" class="icon-button" data-wf-act="zoom-out" title="Zoom out" aria-label="Zoom out"><span aria-hidden="true" class="wf-minus">&minus;</span></button>
+      <button type="button" class="icon-button" data-wf-act="tidy" data-assistant-control="off" title="Tidy layout" aria-label="Tidy layout">{{ icons.icon("layers", size=16) }}</button>
+      <button type="button" class="icon-button" data-wf-act="fit" data-assistant-control="fit-to-screen" title="Fit to screen" aria-label="Fit to screen">{{ icons.icon("search", size=16) }}</button>
+      <button type="button" class="icon-button" data-wf-act="zoom-in" data-assistant-control="zoom-in" title="Zoom in" aria-label="Zoom in">{{ icons.icon("plus", size=16) }}</button>
+      <button type="button" class="icon-button" data-wf-act="zoom-out" data-assistant-control="zoom-out" title="Zoom out" aria-label="Zoom out"><span aria-hidden="true" class="wf-minus">&minus;</span></button>
     </div>
     <span class="wf-tool-sep" aria-hidden="true"></span>
-    <button type="button" class="button small" data-wf-act="validate">{{ icons.icon("shield-check", size=15) }} Validate</button>
+    <button type="button" class="button small" data-wf-act="validate" data-assistant-control="off">{{ icons.icon("shield-check", size=15) }} Validate</button>
     {% if name and can_write %}
-    <button type="button" class="button small" data-wf-act="duplicate">{{ icons.icon("copy", size=15) }} Duplicate</button>
+    <button type="button" class="button small" data-wf-act="duplicate" data-assistant-control="off">{{ icons.icon("copy", size=15) }} Duplicate</button>
     {% endif %}
     {% if name and can_run %}
-    <button type="button" class="button small" data-wf-act="run">{{ icons.icon("play", size=15) }} Run</button>
+    <button type="button" class="button small" data-wf-act="run" data-assistant-control="off">{{ icons.icon("play", size=15) }} Run</button>
     {% endif %}
     {% if can_write %}
-    <button type="button" class="button primary" data-wf-act="save">{{ icons.icon("check", size=15) }} Save</button>
+    <button type="button" class="button primary" data-wf-act="save" data-assistant-control="off">{{ icons.icon("check", size=15) }} Save</button>
     {% endif %}
   </div>
 
@@ -156,7 +156,7 @@
       <form class="wf-insp-pane" data-insp="step" data-visibility-root hidden onsubmit="return false">
         <div class="wf-pane-head">
           <h2>{{ icons.icon("workflow", size=16) }} Step <span class="mono" data-step-id></span></h2>
-          <button type="button" class="icon-button danger" data-wf-act="delete" title="Remove step (Del)" aria-label="Remove step">{{ icons.icon("trash", size=15) }}</button>
+          <button type="button" class="icon-button danger" data-wf-act="delete" data-assistant-control="off" title="Remove step (Del)" aria-label="Remove step">{{ icons.icon("trash", size=15) }}</button>
         </div>
         <div class="form-row">
           <label for="st-pipeline">Pipeline</label>
@@ -195,15 +195,15 @@
           </select>
         </div>
         <details class="wf-advanced" data-step-probes-box>
-          <summary>Data probes <span class="wf-count small" data-probe-count></span></summary>
+          <summary data-assistant-control="step-probes-section">Data probes <span class="wf-count small" data-probe-count></span></summary>
           <div class="wf-probes-head">
             <span class="small">{{ help.tip("Numbers computed on this step's output after it succeeds (a row count, optionally filtered, a distinct or null count). Links leaving this step can test them as query.<name>. Only the number leaves the executor; no row values are shown.", label="About data probes") }}</span>
-            <button type="button" class="button small" data-probe-add>{{ icons.icon("plus", size=13) }} Add probe</button>
+            <button type="button" class="button small" data-probe-add data-assistant-control="off">{{ icons.icon("plus", size=13) }} Add probe</button>
           </div>
           <ul class="wf-probes" data-probes></ul>
         </details>
         <details class="wf-advanced">
-          <summary>Safety</summary>
+          <summary data-assistant-control="step-safety-section">Safety</summary>
           <div class="form-row">
             <label for="st-overwrite">Overwrite existing data {{ help.tip("When the output already holds tables. 'Pipeline default' uses the pipeline's allow-overwrite setting; otherwise the step stops before writing anything.") }}</label>
             <select id="st-overwrite" name="allow_overwrite" data-step-field="allow_overwrite">
@@ -213,7 +213,7 @@
             </select>
           </div>
           <div class="form-row form-row-inline">
-            <label class="check"><input type="checkbox" data-step-field="rollback"> Roll back if the workflow fails
+            <label class="check"><input type="checkbox" data-step-field="rollback" data-assistant-control="off"> Roll back if the workflow fails
               {{ help.tip("Before the step runs its occupied output is backed up; if any step fails the new tables are dropped and the backed-up ones restored. Turn it off only for storage that cannot be rolled back.") }}</label>
           </div>
         </details>
@@ -225,7 +225,7 @@
       <form class="wf-insp-pane" data-insp="edge" data-visibility-root hidden onsubmit="return false">
         <div class="wf-pane-head">
           <h2>{{ icons.icon("arrow-right", size=16) }} Link</h2>
-          <button type="button" class="icon-button danger" data-wf-act="delete" title="Remove link (Del)" aria-label="Remove link">{{ icons.icon("trash", size=15) }}</button>
+          <button type="button" class="icon-button danger" data-wf-act="delete" data-assistant-control="off" title="Remove link (Del)" aria-label="Remove link">{{ icons.icon("trash", size=15) }}</button>
         </div>
         <p class="wf-edge-ends mono" data-edge-ends></p>
         <fieldset class="wf-edge-type">
@@ -251,7 +251,7 @@
         <div class="wf-cond" data-show-when="edge_on!=otherwise">
           <div class="wf-cond-head">
             <h3>Condition {{ help.tip("Optional. The link is followed only when the condition holds over what the upstream step produced: its status, tables, warnings, health-check results, output tables, row counts and data probes. Combine tests with ALL (and) / ANY (or) groups; NOT inverts a group. Unknown values fail positive tests.") }}</h3>
-            <label class="check small"><input type="checkbox" data-cond-enable> Only if&hellip;</label>
+            <label class="check small"><input type="checkbox" data-cond-enable data-assistant-control="off"> Only if&hellip;</label>
           </div>
           <div class="wf-cond-tree" data-cond-tree></div>
           <p class="wf-cond-summary mono small" data-cond-summary></p>

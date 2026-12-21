@@ -1,0 +1,14 @@
+v: 1
+formatter: encounter
+adapter: source_passthrough
+input_file_name: "*encounter*.csv"
+sources:
+  encounter:
+    glob: "*encounter*.csv"
+    lowercase_columns: true
+projections:
+  ENCOUNTERID: encounterid
+  PATID: patid
+  ADMIT_DATE: admit_date
+  DISCHARGE_DATE: discharge_date
+  ENC_TYPE: enc_type

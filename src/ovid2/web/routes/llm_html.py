@@ -27,7 +27,7 @@ from ovid2.web.auth.csrf import require_csrf
 from ovid2.web.auth.deps import require_capability
 from ovid2.web.auth.roles import Capability
 from ovid2.web.models import LlmWrite, SettingsLlm
-from ovid2.web.services import assistant_drafts_svc, llms_svc, settings_svc
+from ovid2.web.services import assistant_drafts_svc, llms_svc, rename_svc, settings_svc
 from ovid2.web.templating import templates
 
 router = APIRouter(
@@ -253,6 +253,14 @@ async def llm_update_post(
 ) -> RedirectResponse:
     """Update an LLM connection from the edit form."""
     form = {k: str(v) for k, v in (await request.form()).items()}
+    new_name = form.get("name", "").strip()
+    if new_name and new_name != name:
+        # Rename first (references in the routing follow), then save the rest.
+        try:
+            rename_svc.rename("llm", name, new_name, actor="web")
+        except rename_svc.RenameError as exc:
+            return _err(f"/llms/{quote(name)}/edit", exc)
+        name = new_name
     provider = form.get("provider", "openai_compatible")
     role = form.get("role", "general")
     args, secrets = _split_form(form)
@@ -264,6 +272,7 @@ async def llm_update_post(
         )
     except (llms_svc.LlmError, ValueError) as exc:
         return _err(f"/llms/{quote(name)}/edit", exc)
+    assistant_drafts_svc.complete_from_form(request, form, {"name": name})
     return RedirectResponse(url=f"/llms/{quote(name)}?flash=Saved", status_code=303)
 
 

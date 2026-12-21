@@ -1,0 +1,17 @@
+{#- Generative UI: run_card. Status, steps and failed-check counts are read
+    by genui_svc; the model only named the run. -#}
+{% import "_cards.html" as cards %}
+<div data-genui="run_card"
+     data-genui-props='{{ c.props | tojson }}'
+     data-genui-stage='{{ c.ids | tojson }}'{% if c.live %} data-genui-live="1"{% endif %}>
+{% call cards.card(c.title, href=c.href, icon="runs", sub="Live" if c.live else "Finished", pill=c.status, pill_cls=("is-" ~ c.tone) if c.tone else "", tone=c.tone) %}
+  <div class="pl-flow">
+    {%- for s in c.steps %}
+    {%- if not loop.first %}{{ cards.link() }}{% endif %}
+    {{ cards.node("shield-check" if s.failures is not none else "play",
+                  s.label ~ " · " ~ s.status ~ ((" · " ~ s.failures ~ " failed") if s.failures else ""),
+                  href=s.href, open=s.status in ("running", "queued", "starting")) }}
+    {%- endfor %}
+  </div>
+{% endcall %}
+</div>

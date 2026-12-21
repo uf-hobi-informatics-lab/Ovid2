@@ -1,0 +1,23 @@
+{#- Generative UI: fix_form. The fixer is one the failed check recommends;
+    the before / after chain is read and built by genui_svc. Apply sends the
+    new fixer_configs.yaml to the existing PUT route on the human's click. -#}
+{% import "_cards.html" as cards %}
+{% import "_help.html" as help %}
+<div data-genui="fix_form">
+{% call cards.card(c.package ~ " · " ~ c.table, href="/pipelines", icon="wand", sub="Fixer chain", pill="already there" if c.present else "1 fixer to add", pill_cls="is-ok" if c.present else "is-warn") %}
+  <div class="pl-flow">
+    {%- for e in c.before %}
+    {%- if not loop.first %}{{ cards.link() }}{% endif %}{{ cards.node("wand", e) }}
+    {%- endfor %}
+    {%- if not c.present %}
+    {%- if c.before %}{{ cards.link() }}{% endif %}{{ cards.node("plus", c.added, primary=True, title="Added by this fix") }}
+    {%- endif %}
+  </div>
+  {%- if c.action %}
+  <div class="form-actions">
+    <button type="button" class="button primary" data-genui-action="{{ action_json }}" data-assistant-control="off">Apply</button>
+    {{ help.tip(((c.hint ~ " ") if c.hint else "") ~ "Nothing changes until you press Apply. Re-run afterwards to see the effect.") }}
+  </div>
+  {%- endif %}
+{% endcall %}
+</div>

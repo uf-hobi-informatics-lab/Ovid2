@@ -3,6 +3,7 @@
 {% block title %}Engines &mdash; Ovid2{% endblock %}
 {% block content %}
 {% import "_help.html" as help %}
+{% import "_cards.html" as cards with context %}
 {#
   Engines index — stacked component boxes (same visual language as
   the Pipelines page). Each box: head (badge + name + type) | flow strip
@@ -28,7 +29,7 @@
     <div class="page-actions">
       {% if engines %}
         <button type="button" id="test-all-btn" class="button small"
-                data-test-all="engines">{{ icons.icon("activity", size=15) }} Test all</button>
+                data-test-all="engines" data-assistant-control="test-all" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }} Test all</button>
       {% endif %}
       <a href="/engines/new" class="button primary">{{ icons.icon("plus", size=16) }} New engine</a>
     </div>
@@ -57,6 +58,7 @@
       {% endfor %}
     </div>
 
+    {{ cards.filter("Filter engines…") }}
     <div id="test-all-summary" class="flash" hidden></div>
     <div class="pl-grid">
       {% for e in engines %}
@@ -96,7 +98,7 @@
             <div class="row-actions pl-actions">
               <button type="button" class="icon-button pl-run" title="Test"
                       aria-label="Test {{ e.name }}"
-                      data-test-engine="{{ e.name }}">{{ icons.icon("activity", size=15) }}</button>
+                      data-test-engine="{{ e.name }}" data-assistant-control="test-engine" data-assistant-item="{{ e.name }}" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }}</button>
               <a href="/engines/{{ e.name }}/edit" class="icon-button"
                  title="Edit" aria-label="Edit {{ e.name }}">{{ icons.icon("edit", size=15) }}</a>
               <form action="/engines/{{ e.name }}/delete" method="post" class="pl-inline-form"

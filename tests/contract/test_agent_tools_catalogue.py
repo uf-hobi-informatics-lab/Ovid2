@@ -304,6 +304,16 @@ _UI_ACTIONS = {
     # Pipeline navigator selection / highlight (adr-atlas.md "Steward"):
     # ids re-checked against the loaded graph, no fetch, undoable.
     "focus_navigator",
+    # Navigation (adr-llm-dual-system.md "UI actions", 2026-12-20): opens a
+    # page built only from a link in the user's own left menu; undo = back.
+    "open_page",
+    # The editable form on the current page (assistant_form.js): fills
+    # fields with highlight + Undo, never submits (adr-assistant-operation-router.md).
+    "fill_form",
+    # Page controls (assistant_controls.js, Amendment 2026-12-20b): presses
+    # only controls marked data-assistant-control (view controls and Test
+    # probes), re-checked live, with Undo; never Save / Run / Delete.
+    "press_control",
 }
 # Operation-router tools (adr-assistant-operation-router.md): catalogue UI
 # entries with no method / path that the executor turns into ``draft_form``
@@ -311,6 +321,9 @@ _UI_ACTIONS = {
 # catalogue and the user's own role before anything opens — they never
 # reach applyUiAction, so they are not in the browser's UI_ACTIONS list.
 _ROUTER_UI_TOOLS = {"open_operation_draft", "propose_plan"}
+# Generative UI (adr-voice-genui.md): arrives as a ``ui_component`` event the
+# web tier checks and renders; offered on the voice page only.
+_GENUI_TOOLS = {"render_component"}
 # A UI action is ``use_llm`` unless its effect only makes sense for a user
 # who can finish it (the workflow canvas hand-off needs ``manage_config``).
 _UI_ACTION_CAPABILITY = {"open_workflow_canvas": "manage_config"}
@@ -327,7 +340,9 @@ def _js_list(src: str, var: str) -> list[str]:
 @pytest.mark.contract
 def test_ui_actions_are_pinned() -> None:
     names = {t.name for t in load_catalogue() if t.ui_action}
-    assert names == _UI_ACTIONS | _ROUTER_UI_TOOLS, f"UI actions changed: {sorted(names)}"
+    assert names == _UI_ACTIONS | _ROUTER_UI_TOOLS | _GENUI_TOOLS, (
+        f"UI actions changed: {sorted(names)}"
+    )
     for t in load_catalogue():
         if t.ui_action:
             assert t.params.get("additionalProperties") is False, t.name
@@ -344,6 +359,10 @@ def test_ui_actions_handled_and_revalidated_in_browser() -> None:
     from ovid2.llm.tool_loop import ROUTER_UI_TOOLS
 
     assert set(ROUTER_UI_TOOLS) == _ROUTER_UI_TOOLS
+    from ovid2.genui import RENDER_TOOLS
+    from ovid2.llm.tool_loop import GENUI_TOOLS
+
+    assert set(GENUI_TOOLS) == set(RENDER_TOOLS) == _GENUI_TOOLS
     # The browser re-validates before applying, and never fetches for a UI action.
     body = js[js.index("function applyUiAction") : js.index("function undoUiAction")]
     assert "checkUiArgs(" in body and "fetch(" not in body
@@ -407,3 +426,98 @@ def test_set_appearance_vars_match_browser_allow_list() -> None:
     assert model_vars == allowed - derived, (
         f"catalogue vs ALLOWED_VARS drift: {sorted(model_vars ^ (allowed - derived))}"
     )
+
+
+@pytest.mark.contract
+def test_open_page_targets_are_left_menu_pages() -> None:
+    """Every open_page target has a data-nav link in the shell's left menu."""
+    from ovid2.agent_tools import get_tool
+
+    tool = get_tool("open_page")
+    assert tool is not None
+    pages = tool.params["properties"]["page"]["enum"]
+    base = (_STATIC.parent / "templates" / "base.html").read_text(encoding="utf-8")
+    nav = set(re.findall(r'data-nav="([a-z-]+)"', base))
+    assert set(pages) <= nav, sorted(set(pages) - nav)
+    panel = (_STATIC / "llm_panel.js").read_text(encoding="utf-8")
+    # The browser builds the URL from the menu link, never from the model.
+    assert "#site-nav a.nav-item[data-nav=" in panel and "function pageUrl(" in panel
+
+
+# The index template behind each open_page filter target (its list must read
+# ``?q=`` through static/url_filter.js: a ``data-url-filter`` box).
+_FILTER_TEMPLATES = {
+    "pipelines": "pipelines.html",
+    "workflows": "workflows.html",
+    "reports": "reports.html",
+    "storage": "storage.html",
+    "engines": "warehouses.html",
+    "llms": "llms.html",
+    "packages": "pipeline_packages.html",
+    "health": "health.html",
+}
+
+
+def _js_obj_values(src: str, var: str) -> dict[str, str]:
+    m = re.search(rf"var {var} = \{{(.*?)\}};", src, re.S)
+    assert m, f"{var} not found"
+    return dict(re.findall(r'"([^"]+)":\s*"([^"]+)"', m.group(1)))
+
+
+@pytest.mark.contract
+def test_open_page_filters_and_edit_views(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """open_page filter pages read ?q=; every edit view is a live GET page."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    from ovid2.web.app import create_app
+
+    panel = (_STATIC / "llm_panel.js").read_text(encoding="utf-8")
+    filters = set(_js_list(panel, "PAGE_FILTERS"))
+    assert filters == set(_FILTER_TEMPLATES), sorted(filters ^ set(_FILTER_TEMPLATES))
+    templates = _STATIC.parent / "templates"
+    for name in _FILTER_TEMPLATES.values():
+        src = (templates / name).read_text(encoding="utf-8")
+        assert "data-url-filter" in src or "cards.filter(" in src, f"{name}: no ?q= filter box"
+    base = (templates / "base.html").read_text(encoding="utf-8")
+    assert '<script src="/static/url_filter.js" defer>' in base
+
+    get_paths = {
+        route.path
+        for route in _flat_routes(create_app())
+        if "GET" in (getattr(route, "methods", None) or set())
+    }
+    edit = _js_obj_values(panel, "PAGE_EDIT") | _js_obj_values(panel, "STORAGE_DETAIL")
+    assert edit, "PAGE_EDIT is empty"
+    for key, template in edit.items():
+        assert "{item}" in template, key
+        # Route placeholders are named per route ({name}, {workflow}, …).
+        pattern = re.compile("^" + re.escape(template).replace(r"\{item\}", r"\{[a-z_]+\}") + "$")
+        assert any(pattern.match(p) for p in get_paths), (
+            f"open_page {key}: {template} is not a GET page"
+        )
+    tool = load_catalogue()
+    entry = next(t for t in tool if t.name == "open_page")
+    props = entry.params["properties"]
+    assert props["view"]["enum"] == ["detail", "edit"]
+    assert "filter" in props
+    # Data Space places (path + table tab), same patterns as the browser.
+    assert props["tab"]["enum"] == _js_list(panel, "DS_TABS")
+    m = re.search(r"var DS_PATH = /(.+?)/;", panel)
+    assert m and m.group(1).replace("\\/", "/") == props["path"]["pattern"]
+
+
+@pytest.mark.contract
+def test_press_control_pins_match_the_browser() -> None:
+    """press_control's name / item patterns are the ones the browser re-checks."""
+    entry = next(t for t in load_catalogue() if t.name == "press_control")
+    props = entry.params["properties"]
+    js = (_STATIC / "assistant_controls.js").read_text(encoding="utf-8")
+    name = re.search(r"var NAME = /(.+?)/;", js)
+    item = re.search(r"var ITEM = /(.+?)/;", js)
+    assert name and name.group(1) == props["control"]["pattern"]
+    assert item and item.group(1).replace("\\/", "/") == props["item"]["pattern"]
+    assert props["state"]["enum"] == _js_list(js, "STATES")
+    from ovid2.llm import tool_loop
+
+    assert tool_loop._CTL_NAME.pattern == props["control"]["pattern"]
+    assert tool_loop._CTL_ITEM.pattern == props["item"]["pattern"]
