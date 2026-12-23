@@ -2156,7 +2156,7 @@ class SettingsVoice(BaseModel):
         "American male voice; users can pick another in the panel).",
     )
     speed: float = Field(
-        default=1.2,
+        default=1.3,
         ge=0.5,
         le=2.0,
         description="Speaking rate for answers read aloud (1.0 = the voice's own pace).",

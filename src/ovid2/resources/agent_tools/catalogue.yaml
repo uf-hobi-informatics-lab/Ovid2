@@ -1889,12 +1889,12 @@ tools:
               operation: {type: string, pattern: "^[a-z][a-z0-9_]{1,63}$"}
               slots: {type: object}
 
-  # Generative UI (voice page only; adr-voice-genui.md). The assistant picks
+  # Generative UI (voice mode only; adr-voice-genui.md). The assistant picks
   # one existing component from resources/genui/components.yaml and fills its
   # props (references only). The executor checks the props schema and emits a
   # `ui_component` event; the web tier checks live names and the user's role,
   # reads the facts itself and renders the existing partial. Offered only when
-  # the request comes from the voice page.
+  # the turn is a voice-mode turn.
   - name: render_component
     description: >-
       UI: show one existing component on the voice page's stage, pre-filled.
@@ -1912,3 +1912,23 @@ tools:
           type: string
           enum: [dataset_card, run_form, run_card, check_table, fix_form]
         props: {type: object, description: "The component's props (see the component list)."}
+
+  # End the voice conversation (voice mode only; adr-voice-genui.md Amendment
+  # 2026-12-22). The browser re-checks that voice mode is on, closes the
+  # microphone and turns voice mode off once the answer has been said. The
+  # browser also catches the common phrases itself without a model turn;
+  # this covers the other ways of saying it. Offered only in voice turns
+  # (llm_chat_svc.VOICE_ONLY_TOOLS).
+  - name: end_voice
+    description: >-
+      UI: end the voice conversation when the user says they are done talking
+      ("end the conversation", "that's all for today", "goodbye", "stop
+      listening"...). Say a short goodbye in the same answer. Never call it
+      for a pause, "stop" or "wait" (those only cut your answer short), or
+      when the user asks to stop a run or a job.
+    ui_action: true
+    capability: use_llm
+    params:
+      type: object
+      additionalProperties: false
+      properties: {}

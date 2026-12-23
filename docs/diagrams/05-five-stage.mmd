@@ -1,7 +1,8 @@
 flowchart LR
     RAW["Raw input"] --> FMT["format<br/>(adapter + sources + joins)"]
-    FMT --> DED["deduplicate<br/>(salted dropDuplicates)"]
-    DED --> MAP["map<br/>(mapper ops)"]
+    FMT --> DED["deduplicate<br/>(salted dropDuplicates,<br/>key conflicts held out)"]
+    DED --> TRN["transform<br/>(assigned chains / UDFs)"]
+    TRN --> MAP["map<br/>(mapper ops)"]
     MAP --> FIX["fix<br/>(fixer chain)"]
     FIX --> WRITE["write() / persist()<br/>← the ONLY materialization"]
 

@@ -28,7 +28,10 @@ you talk ─► your words appear live ─► pause ─► Agent Ovid ─► may
    for about a second, the question is sent.
 4. Ovid answers. The answer is written in the chat, and the sentence he is
    saying is shown under **Ovid**. When he finishes, he listens again.
-5. Press **Talk** again to turn voice mode off.
+5. Close the panel if you like: Ovid keeps listening and talking (see
+   [With the panel closed](#with-the-panel-closed)).
+6. Say **"end the conversation"** (or press **Talk** again) to turn voice
+   mode off.
 
 Talking is never on by default, and Ovid only listens or speaks after you
 say so. One press of **Talk** covers this browser tab: when you (or Ovid)
@@ -41,12 +44,35 @@ answer is dropped and what you said becomes the next question. Noise, a
 filler word ("thank you", "um") or his own voice coming back from the
 speakers is ignored, and he carries on where he paused. On speakers (no headset) he ignores his own
 voice coming back into the microphone, so speak clearly over him; a headset
-works best. He does not listen while the panel is closed; reopen it and he
-listens again. **Stop** cuts the current answer short and goes
-back to listening. You can still type while voice mode is on.
+works best. Say **"stop"**, **"wait"** or **"hold on"** over him to cut the
+answer short without asking anything new: he stops and listens again.
+**Stop** in the voice bar does the same. You can still type while voice
+mode is on.
+
+**End the conversation.** Say "end the conversation", "that's all",
+"stop listening" or "goodbye". Ovid says a short goodbye, the microphone
+closes and **Talk** turns off; press it again to start a new voice
+conversation. The common phrases are recognised in your browser, so they
+work even when the model is slow; other ways of saying it go to Ovid, who
+ends the conversation himself. The phrase must be the whole thing you say:
+"how do I end a conversation?" is an ordinary question.
+
+## With the panel closed
+
+Once you have pressed **Talk** in this tab, voice mode keeps going when you
+close the panel or move to another page. A small **voice pill** at the
+bottom right shows what Ovid is doing and the sentence he is saying. It has
+**Start listening** (when the browser holds the microphone after a page
+change, or just click anywhere on the page), a button that opens the chat,
+and **End**. Answers and cards are still written in the chat, so open the
+panel to read them.
+
+**The 🎙 in the tab title** shows that the microphone is open. It is there
+whenever Ovid can hear you, including while he thinks or speaks (so you can
+talk over him), and goes away as soon as the microphone closes.
 
 Pick Ovid's voice and speaking speed from the two lists in the voice bar
-(speed 1.0× to 1.5×, 1.2× by default). The choices are kept in this
+(speed 1.0× to 1.5×, 1.3× by default). The choices are kept in this
 browser, and Ovid says a short line so you can hear the change. He starts
 speaking as soon as the first sentence of his answer arrives.
 
@@ -97,15 +123,36 @@ Answers are short and plain so they read well aloud.
 
 ## Turn it on (admin)
 
-1. Fetch the models once: `ovid2 voice fetch-models` (needs network once;
-   then the service runs offline).
-2. Start the service on the web host: `ovid2 voice serve` (default
+1. Install the speech libraries on the web host: `pip install 'ovid2[voice]'`
+   (faster-whisper, kokoro-onnx, onnxruntime, PyAV). Or skip this and run
+   the service as a container (step 3).
+2. Fetch the models once: `ovid2 voice fetch-models` (needs network once;
+   then the service runs offline). They go to
+   `$OVID2_VOICE_MODELS_DIR`, else `$XDG_DATA_HOME/ovid2/voice-models`.
+3. Start the service on the web host: `ovid2 voice serve` (default
    `127.0.0.1:8095`; it refuses another address unless you pass
    `--allow-remote`). `ovid2 voice probe` speaks a sentence, hears it back
-   and prints the timings.
-3. The assistant must be on with a general model, and **assistant tools**
+   and prints the timings. As a container instead:
+
+   ```bash
+   docker build -f docker/voice.Dockerfile -t ovid2-voice:latest .
+   docker run -d --name ovid2-voice --restart unless-stopped \
+     --read-only --tmpfs /tmp:rw,exec,size=64m \
+     -p 127.0.0.1:8095:8095 \
+     -v "${XDG_DATA_HOME:-$HOME/.local/share}/ovid2/voice-models:/models:ro" \
+     ovid2-voice:latest
+   ```
+
+   The image has a read-only root, so audio cannot land on disk.
+4. The assistant must be on with a general model, and **assistant tools**
    must be on (see [Assistant & agents](index.md)).
-4. In `settings.json`, set `voice.enabled` to `true` (and `voice.service_url`
-   if the service is not on the default address). The **Talk** button then
-   appears next to the Agent Ovid chat box. `voice.voice` (default `am_echo`) and
-   `voice.speed` (default `1.2`) set Ovid's default voice and pace.
+5. In `settings.json`, set `voice.enabled` to `true`, then restart the
+   panel. The **Talk** button appears next to the Agent Ovid chat box.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `voice.enabled` | `false` | Offers voice mode in the Agent Ovid panel. |
+| `voice.service_url` | `http://127.0.0.1:8095` | Where the voice service listens. Keep it on the same host so audio never leaves it. |
+| `voice.voice` | `am_echo` | Ovid's default voice (users can pick another American male voice in the panel). |
+| `voice.speed` | `1.3` | Default speaking rate (users pick 1.0×–1.5× in the panel). |
+| `voice.max_audio_seconds` | `30` | Longest recording accepted for one question (3–120). |

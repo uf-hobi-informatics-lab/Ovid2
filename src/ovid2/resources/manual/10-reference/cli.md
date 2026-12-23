@@ -37,7 +37,7 @@ Global flags: `--version` prints the installed version; `-v` / `--verbose` raise
 | [`ovid2 install`](#ovid2-install) | Assisted installer and launcher (quick test, and more). |
 | [`ovid2 launch`](#ovid2-launch) | Start, stop or look at an installed Ovid2 (web panel and worker). |
 | [`ovid2 selftest`](#ovid2-selftest) | Run the sample pipeline for real and check its output (the true test). |
-| [`ovid2 voice`](#ovid2-voice) | Local speech sidecar for the Voice page (Whisper + Kokoro on CPU). |
+| [`ovid2 voice`](#ovid2-voice) | Local speech sidecar for voice mode in Agent Ovid (Whisper + Kokoro on CPU). |
 | [`ovid2 demo`](#ovid2-demo) | Set up and reset the rehearsed demos (voice). |
 | [`ovid2 manual`](#ovid2-manual) | Build, check, preview or read the Ovid2 Manual. |
 | [`ovid2 help`](#ovid2-help) | Look something up in the Ovid2 Manual, in the terminal. |

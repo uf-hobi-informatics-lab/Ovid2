@@ -314,6 +314,10 @@ _UI_ACTIONS = {
     # only controls marked data-assistant-control (view controls and Test
     # probes), re-checked live, with Undo; never Save / Run / Delete.
     "press_control",
+    # Voice mode only (adr-voice-genui.md Amendment 2026-12-22): ends the voice
+    # conversation (mic off, Talk off) after the user says they are done; the
+    # browser re-checks voice mode is on. Undo = press Talk (a human click).
+    "end_voice",
 }
 # Operation-router tools (adr-assistant-operation-router.md): catalogue UI
 # entries with no method / path that the executor turns into ``draft_form``

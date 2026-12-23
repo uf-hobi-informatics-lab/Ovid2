@@ -329,7 +329,7 @@ def _register_globals() -> None:
 
 
 def voice_enabled() -> bool:
-    """``True`` when the Voice page is turned on (settings.voice.enabled)."""
+    """``True`` when voice mode is turned on (settings.voice.enabled)."""
     try:
         from ovid2.web.services import settings_svc
 

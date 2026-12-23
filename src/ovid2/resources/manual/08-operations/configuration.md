@@ -44,9 +44,14 @@ Edit it on the **Settings** page or by hand, then restart the panel.
   "fs_picker":     { "enabled": true, "roots": ["/"], "show_hidden": false },
   "ods":           { "default_dimension": "disc" },
   "auth":          { "enabled": false },          // see Authentication & roles
-  "llm":           { "enabled": false }           // see Assistant & agents
+  "llm":           { "enabled": false },          // see Assistant & agents
+  "voice":         { "enabled": false, "service_url": "http://127.0.0.1:8095",
+                     "voice": "am_echo", "speed": 1.3 }  // see Voice mode
 }
 ```
+
+`voice` turns on [voice mode](../07-assistant/voice.md) in the Agent Ovid
+panel; it needs the assistant, its tools and a running voice service.
 
 > [!TIP]
 > Restrict `fs_picker.roots` to the data directories operators actually

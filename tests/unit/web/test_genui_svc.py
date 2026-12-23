@@ -363,7 +363,8 @@ def test_voice_mode_keeps_every_tool_and_adds_render_component(chat_settings: An
     # Proposals a card's button already makes give way to the card.
     card_dups = {"run_workflow", "run_pipeline_config", "assign_transform_chain"}
     assert card_dups <= typed
-    assert set(req["route"]["tools"]) == (typed - card_dups) | {"render_component"}
+    voice_only = {"render_component", "end_voice"}
+    assert set(req["route"]["tools"]) == (typed - card_dups) | voice_only
     # Straight to the general model (System 1 would turn "run it" into a draft).
     assert req["route"]["system1"] is None and req["route"]["temperature"] == 0
     assert req["ui_context"]["voice_mode"] is True
@@ -377,6 +378,8 @@ def test_other_pages_never_get_render_component(chat_settings: Any) -> None:
     p = llm_chat_svc.ChatPrincipal("u", Role.SYSTEM_ADMIN, api_url="http://h:1")
     req = llm_chat_svc.build_request(_body(False), p)
     assert "render_component" not in req["route"]["tools"]
+    # Ending a voice conversation means nothing in typed chat.
+    assert "end_voice" not in req["route"]["tools"]
     assert req["route"]["system1"] == "s1" and req["route"]["temperature"] is None
 
 

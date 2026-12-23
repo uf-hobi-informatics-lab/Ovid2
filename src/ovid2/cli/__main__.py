@@ -76,7 +76,7 @@ _SUBCOMMANDS: list[tuple[str, str, str | None]] = [
     ),
     (
         "voice",
-        "Local speech sidecar for the Voice page (Whisper + Kokoro on CPU).",
+        "Local speech sidecar for voice mode in Agent Ovid (Whisper + Kokoro on CPU).",
         "ovid2.voice.cli",
     ),
     ("demo", "Set up and reset the rehearsed demos (voice).", "ovid2.cli.demo"),

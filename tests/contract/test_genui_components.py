@@ -63,8 +63,12 @@ def test_render_tools_never_reach_the_api_and_only_voice_mode_offers_them() -> N
         tool = names[name]
         assert tool.ui_action and not tool.method and not tool.path, name
     chat = (_SRC / "web" / "services" / "llm_chat_svc.py").read_text(encoding="utf-8")
-    # The relay strips render tools unless the turn is in voice mode.
-    assert "if voice_mode:" in chat and "t not in GENUI_TOOL_NAMES" in chat
+    # The relay strips render tools (and every other voice-only tool, such as
+    # end_voice) unless the turn is in voice mode.
+    assert "if voice_mode:" in chat and "t not in VOICE_ONLY_TOOLS" in chat
+    from ovid2.web.services.llm_chat_svc import VOICE_ONLY_TOOLS
+
+    assert set(RENDER_TOOLS) <= VOICE_ONLY_TOOLS
 
 
 def test_partials_only_use_existing_markup() -> None:

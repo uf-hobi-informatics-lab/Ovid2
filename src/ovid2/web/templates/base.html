@@ -494,6 +494,23 @@
       <div id="llm-route" class="llm-route" aria-label="Models in use"></div>
     </div>
   </aside>
+  {% if voice_enabled() %}
+  {# Voice mode with the panel closed (llm_voice.js): what Ovid is doing,
+     Start listening when the browser holds the microphone, End. Shown by
+     CSS before first paint (html.voice-mode without llm-panel-open). #}
+  <div id="llm-voice-pill" class="llm-voice-pill" role="region" aria-label="Voice mode" hidden>
+    <span class="llm-voice-dot" aria-hidden="true"></span>
+    <span class="llm-voice-pill-text">
+      <span id="llm-voice-pill-status" class="llm-voice-pill-status" role="status" aria-live="polite"></span>
+      <span id="llm-voice-pill-say" class="llm-voice-pill-say" hidden></span>
+    </span>
+    <button data-assistant-control="off" type="button" id="llm-voice-pill-start" class="button small primary" hidden>Start listening</button>
+    <button data-assistant-control="off" type="button" id="llm-voice-pill-open" class="llm-icon-btn"
+            aria-label="Open the chat" title="Open the chat">{{ icons.icon("llm", size=16) }}</button>
+    <button data-assistant-control="off" type="button" id="llm-voice-pill-end" class="button small"
+            title="End the voice conversation">End</button>
+  </div>
+  {% endif %}
   <script src="/static/llm_proposal_form.js" defer></script>
   <script src="/static/llm_panel.js" defer></script>
   {% if voice_enabled() %}<script src="/static/llm_voice.js" defer></script>{% endif %}

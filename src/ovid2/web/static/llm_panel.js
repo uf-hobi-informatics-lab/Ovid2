@@ -509,7 +509,7 @@
 
   var UI_ACTIONS = ["set_appearance", "save_appearance", "apply_saved_appearance", "edit_report_layout",
                     "open_workflow_canvas", "focus_navigator", "open_page", "fill_form",
-                    "press_control"];
+                    "press_control", "end_voice"];
 
   // open_page: the URL is built only from a link in this user's own left
   // menu (#site-nav), so a page their role cannot see cannot be opened.
@@ -707,7 +707,9 @@
     var path = window.location.pathname.slice(0, 200);
     if (/^\/[A-Za-z0-9\/_.:%~-]{0,200}$/.test(path)) {
       ctx = ctx || {};
-      ctx.location = { path: path, title: String(document.title || "").replace(/[<>\n\r]/g, " ").slice(0, 120) };
+      // Without voice mode's 🎙 mark (llm_voice.js) while the mic is open.
+      var title = String(document.title || "").replace(/^(?:\uD83C\uDF99 )+/, "");
+      ctx.location = { path: path, title: title.replace(/[<>\n\r]/g, " ").slice(0, 120) };
     }
     return ctx;
   }
@@ -724,6 +726,22 @@
     var pc = pageControlsLib();
     if (!pc || !pc.check) return "this page has no controls Agent Ovid can press";
     return pc.check(args);
+  }
+
+  // end_voice (voice mode only, adr-voice-genui.md Amendment 2026-12-22):
+  // the user said they are done talking. No arguments; applies only while
+  // voice mode is on. Undo is pressing Talk (it needs the user's own click).
+  function checkVoiceEndArgs(args) {
+    if (!isObj(args) || Object.keys(args).length) return "unexpected arguments";
+    var vo = voiceLib();
+    if (!vo || !vo.active() || !vo.end) return "voice mode is not on";
+    return "";
+  }
+
+  function applyVoiceEnd(u) {
+    voiceLib().end({ fromModel: true });
+    u.state = "applied";
+    u.outcome = "Voice conversation ended. Press Talk to talk again.";
   }
 
   function applyControlPress(u) {
@@ -890,6 +908,7 @@
     if (name === "open_page") return checkPageArgs(args);
     if (name === "fill_form") return checkFormArgs(args);
     if (name === "press_control") return checkControlArgs(args);
+    if (name === "end_voice") return checkVoiceEndArgs(args);
     var t = themeLib(), a = appLib();
     if (!t || !a || !a.repaint) return "appearance controls are not loaded on this page";
     if (UI_ACTIONS.indexOf(name) === -1) return "unknown UI action " + name;
@@ -1018,6 +1037,7 @@
     if (u.name === "open_page") { applyPageOpen(u); return; }
     if (u.name === "fill_form") { applyFormFill(u); return; }
     if (u.name === "press_control") { applyControlPress(u); return; }
+    if (u.name === "end_voice") { applyVoiceEnd(u); return; }
     var t = themeLib(), a = appLib(), args = u.args;
     var before = snapshot(u.name === "save_appearance");
     try {

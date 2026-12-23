@@ -7,7 +7,12 @@
  * the microphone or speaks only after the user pressed Talk or Start
  * listening in this tab session (sessionStorage "ovid2VoiceApproved"; a
  * click elsewhere does not count); a new tab or browser session starts off.
- * While on, approved and the panel is open, Ovid listens hands-free:
+ * While on and approved Ovid listens hands-free, with the panel open or
+ * closed (closed, the floating voice pill #llm-voice-pill shows what he is
+ * doing). While the microphone is open the tab title starts with 🎙.
+ * "End the conversation" (END_WORDS, or the model's end_voice UI action)
+ * turns voice mode off; "stop" / "wait" (STOP_WORDS) said over him only
+ * cuts the answer short:
  *
  *   listening ─ speech starts ─▶ hearing ─ ~1.2 s pause ─▶ thinking
  *       ▲                          │ every ~1.2 s: POST /voice/transcribe
@@ -21,8 +26,7 @@
  * question is sent, otherwise he carries on where he paused. Two overlapping recorders, restarted every second while
  * he talks, keep up to two seconds of lead-in so the first word is not lost.
  *
- * The mic is closed while Ovid thinks or speaks and whenever the panel is
- * closed. Browsers start Web Audio "suspended" unless it begins inside a
+ * Browsers start Web Audio "suspended" unless it begins inside a
  * click: the one AudioContext is created / resumed inside the Talk click (and
  * any later click in the page) and kept for the page's life, and a silent
  * clip unlocks playback in the same click. If the browser still holds the
@@ -66,7 +70,39 @@
   var BARGE_WINDOW = 12;      // ticks (50 ms) looked back over for a barge-in
   var BARGE_LOUD = 7;         // loud ticks in that window (speech has gaps)
   var BARGE_MIN = 0.05;       // and it must be at least this loud
+  var BARGE_SHORT = 5;        // ...or, for a short "stop!", this many loud ticks
+  var BARGE_STRONG = 3;       // of which this many are clearly loud
+  var STRONG_MIN = 0.1;       // clearly loud: twice the barge gate, and at least this
   var CLIP_GUARD_MS = 500;    // ignore the first moment of each spoken sentence
+  var CMD_END_MS = 450;       // quiet that ends a short command ("stop", "end the conversation")
+  var END_WAIT_MS = 5000;     // the goodbye gets this long before voice mode turns off
+  var END_WAIT_MODEL_MS = 20000; // ...or, when Ovid ended it, his answer gets this long
+  var GOODBYE = "Okay, talk to you later.";
+  var MIC_MARK = "\uD83C\uDF99 "; // 🎙 in the tab title while the microphone is open
+
+  /* Spoken commands, matched against the WHOLE utterance (commandWords):
+     a question that only mentions the words still goes to Ovid. Pinned by
+     tests/unit/web/test_llm_voice_commands.py. */
+  // Leading / trailing words that do not change a command.
+  var CMD_LEAD = /^(?:(?:ok|okay|alright|all right|so|well|no|hey|ovid|please|thanks|thank you|right)\s+)+/;
+  var CMD_TAIL = /(?:\s+(?:ovid|please|now|thanks|thank you|then|for now|for today|for the day))+$/;
+  // Turn voice mode off.
+  var END_WORDS = new RegExp("^(?:" + [
+    "(?:end|finish|close|stop|wrap up|let's end|let us end|we can end|you can end|i want to end|i'd like to end) (?:the|our|this) (?:conversation|chat|call|session|voice (?:mode|chat|conversation))",
+    "(?:end|exit|quit|leave|close|turn off|switch off|disable) (?:the )?(?:voice|talk|talking)(?: mode)?",
+    "stop (?:the )?voice(?: mode)?", // (stop talking alone only cuts the answer short: STOP_WORDS)
+    "stop listening(?: to me)?",
+    "stop talking to me",
+    "you can stop listening",
+    "(?:that's|that is|that'll be|that will be) all",
+    "(?:we're|we are|i'm|i am) (?:all )?(?:done|finished)(?: here| talking)?",
+    "(?:good ?bye|bye|bye bye|see you|see you later|talk to you later|talk later|catch you later)",
+  ].join("|") + ")$");
+  // Goodbyes are also what Whisper invents on silence: they end the
+  // conversation only when real speech was heard.
+  var END_WEAK = /^(?:good ?bye|bye|bye bye|see you|see you later|talk to you later|talk later|catch you later)$/;
+  // Cut the current answer short (said over Ovid); nothing is sent.
+  var STOP_WORDS = /^(?:(?:stop|stop it|stop talking|stop there|wait|wait a (?:moment|second|sec|minute)|hold on|hang on|pause|shush|hush|quiet|be quiet|never ?mind|enough|one (?:moment|second|sec)|just a (?:moment|second|sec))(?:\s+|$))+$/;
 
   var html = document.documentElement;
   var panel = document.getElementById("llm-panel");
@@ -82,9 +118,16 @@
   var meterFill = meter ? meter.querySelector("span") : null;
   var capYou = document.getElementById("llm-caption-you");
   var capOvid = document.getElementById("llm-caption-ovid");
+  // The floating pill: voice mode's surface while the panel is closed.
+  var pill = document.getElementById("llm-voice-pill");
+  var pillStatus = document.getElementById("llm-voice-pill-status");
+  var pillSay = document.getElementById("llm-voice-pill-say");
+  var pillStart = document.getElementById("llm-voice-pill-start");
+  var pillEnd = document.getElementById("llm-voice-pill-end");
+  var pillOpen = document.getElementById("llm-voice-pill-open");
   var audio = new Audio();
 
-  var cfg = { max_audio_seconds: 30, max_speak_chars: 600, voices: [], voice: "", speeds: [], speed: 1.2 };
+  var cfg = { max_audio_seconds: 30, max_speak_chars: 600, voices: [], voice: "", speeds: [], speed: 1.3 };
   var st = {
     on: false, phase: "off", stream: null, ctx: null, analyser: null, buf: null,
     timer: null, opening: false, source: null, sink: null, zeroSince: 0, recorder: null,
@@ -93,6 +136,7 @@
     bargePending: false, wasPhase: "", loudTicks: 0, recentSpoken: [], unsaid: [], chunks: [], recStart: 0, heardAt: 0, quietAt: 0,
     loudAt: 0, floor: 0.01, partialBusy: false, partialAt: 0, utterance: 0,
     speakQueue: Promise.resolve(), speaking: 0, turnText: null, blocked: false,
+    ending: false, endTimer: null, cmdHint: false,
   };
   var slots = new WeakMap(); // component entry → its card element
 
@@ -121,9 +165,14 @@
       checking: "Checking the voice service…",
       starting: "Starting the microphone…", listening: "Listening — just talk.",
       hearing: "Hearing you…", transcribing: "Got it…", thinking: "Thinking…",
-      speaking: "Speaking…",
+      speaking: "Speaking…", ending: "Ending the voice conversation…",
     };
     statusEl.textContent = text || words[phase] || "";
+    if (pill) {
+      pill.setAttribute("data-phase", phase);
+      pillStatus.textContent = statusEl.textContent;
+    }
+    syncPill();
   }
 
   function caption(el, text, live) {
@@ -131,6 +180,74 @@
     span.textContent = text || "";
     el.hidden = !text;
     el.classList.toggle("is-live", !!live);
+    if (el === capOvid && pillSay) { pillSay.textContent = text || ""; pillSay.hidden = !text; }
+  }
+
+  /** The pill shows while voice mode is on and the panel is closed. */
+  function syncPill() {
+    if (!pill) return;
+    var show = st.on && !panelOpen();
+    pill.hidden = !show;
+    html.classList.toggle("voice-pill-shown", show);
+    if (pillStart) pillStart.hidden = startBtn.hidden;
+  }
+
+  function showStart(on) {
+    startBtn.hidden = !on;
+    if (pillStart) pillStart.hidden = !on;
+  }
+
+  /** 🎙 at the start of the tab title while the microphone is open. */
+  function bareTitle(t) {
+    t = String(t || "");
+    while (t.indexOf(MIC_MARK) === 0) t = t.slice(MIC_MARK.length);
+    return t;
+  }
+
+  function markTitle() {
+    var want = st.stream ? MIC_MARK + bareTitle(document.title) : bareTitle(document.title);
+    if (document.title !== want) document.title = want;
+  }
+
+  // Page code may rewrite the title while the mic is open: put the mark back.
+  (function watchTitle() {
+    var t = document.querySelector("title");
+    if (!t || !window.MutationObserver) return;
+    new MutationObserver(function () {
+      if (st.stream && document.title.indexOf(MIC_MARK) !== 0) markTitle();
+    }).observe(t, { childList: true, characterData: true, subtree: true });
+  })();
+
+  /** The utterance as a command's words: lower case, no punctuation or filler. */
+  function commandWords(text) {
+    var t = String(text || "").toLowerCase()
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[^a-z0-9' ]+/g, " ")
+      .replace(/\s+/g, " ").trim();
+    var prev;
+    do {
+      prev = t;
+      t = t.replace(CMD_LEAD, "").replace(CMD_TAIL, "").trim();
+    } while (t !== prev);
+    return t;
+  }
+
+  /** "end" (turn voice off), "stop" (cut the answer short) or "". */
+  function commandOf(text) {
+    var w = commandWords(text);
+    if (!w) return "";
+    if (END_WORDS.test(w)) return "end";
+    if (STOP_WORDS.test(w)) return "stop";
+    return "";
+  }
+
+  /* A command that is only Ovid's own voice coming back (he said "wait" or
+     "goodbye" himself): every word of it is in what he just said. */
+  function echoedCommand(text) {
+    if (!st.bargePending || !st.recentSpoken.length) return false;
+    var said = st.recentSpoken.join(" ").toLowerCase().match(/[a-z0-9']+/g) || [];
+    var words = commandWords(text).match(/[a-z0-9']+/g) || [];
+    return words.length > 0 && words.every(function (w) { return said.indexOf(w) !== -1; });
   }
 
   /** The answer as speech: no markdown, tags or stray tool markup. */
@@ -424,6 +541,7 @@
   }
 
   function afterSpeech() {
+    if (st.ending) { var l0 = llm(); if (!(l0 && l0.busy())) finishEnd(); return; }
     if (!st.on || st.bargePending) return;
     if (!st.approved) { held("Voice mode is on. Press Start listening when you want Ovid to listen and talk."); return; }
     var l = llm();
@@ -454,8 +572,7 @@
 
   /** Back to listening for the next question (the mic may still be open). */
   function listenAgain() {
-    if (!st.on || !st.approved) return;
-    if (!panelOpen()) { setPhase("paused"); return; }
+    if (!st.on || !st.approved || st.ending) return;
     if (st.stream && !st.fallback) {
       startRecorder();
       st.loudAt = 0;
@@ -507,7 +624,7 @@
     unlockAudio();
     if (st.blocked) {
       st.blocked = false;
-      startBtn.hidden = true;
+      showStart(false);
       if (st.ctx && st.ctx.state !== "running") {
         st.ctx.resume().then(function () { if (st.phase === "held") setPhase("listening"); });
       } else if (st.phase === "held") {
@@ -518,7 +635,7 @@
 
   function held(text) {
     st.blocked = true;
-    startBtn.hidden = false;
+    showStart(true);
     setPhase("held", text || "Your browser is holding the microphone. Press Start listening.");
   }
 
@@ -530,7 +647,7 @@
   }
 
   function openMic() {
-    if (!st.on || !st.approved || st.stream || st.opening) return;
+    if (!st.on || !st.approved || st.ending || st.stream || st.opening) return;
     // Opened while Ovid thinks or speaks: watch for barge-in, keep the phase.
     var keep = st.phase === "thinking" || st.phase === "speaking";
     if (!navigator.mediaDevices || !window.MediaRecorder) {
@@ -543,8 +660,9 @@
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     }).then(function (stream) {
       st.opening = false;
-      if (!st.on || !panelOpen()) { stream.getTracks().forEach(function (t) { t.stop(); }); setPhase(st.on ? "paused" : "off"); return; }
+      if (!st.on || st.ending) { stream.getTracks().forEach(function (t) { t.stop(); }); if (!st.on) setPhase("off"); return; }
       st.stream = stream;
+      markTitle();
       var ctx = ensureCtx();
       if (!ctx) { setPhase("off", "This browser cannot measure the microphone; type instead."); closeMic(); return; }
       st.source = ctx.createMediaStreamSource(stream);
@@ -598,6 +716,7 @@
     st.chunks = [];
     if (st.stream) st.stream.getTracks().forEach(function (t) { t.stop(); });
     st.stream = null;
+    markTitle();
     // The AudioContext stays (a new one would start suspended outside a click).
     if (st.source) { try { st.source.disconnect(); } catch (e) { /* ignore */ } }
     if (st.sink) { try { st.sink.disconnect(); } catch (e) { /* ignore */ } }
@@ -665,6 +784,7 @@
     st.utterance += 1;
     st.heardAt = now - 600;
     st.lastPartial = "";
+    st.cmdHint = false;
     st.quietAt = 0;
     st.partialAt = now;
     st.loudAt = 0;
@@ -827,13 +947,16 @@
       } else {
         bargeGate = Math.max(MIN_LEVEL * 2, st.floor * 3);
       }
+      // 0 quiet, 1 loud, 2 clearly loud. Speech has gaps, so count over a
+      // window: enough loud ticks (a sentence), or a few clearly loud ones
+      // (a one-word "stop!" / "wait!" is too short for the first rule).
       var hist = st.bargeHist || (st.bargeHist = []);
-      hist.push(lv > bargeGate);
+      hist.push(lv > Math.max(bargeGate * 2, STRONG_MIN) ? 2 : lv > bargeGate ? 1 : 0);
       if (hist.length > BARGE_WINDOW) hist.shift();
-      var loud = 0;
-      for (var i = 0; i < hist.length; i++) if (hist[i]) loud++;
+      var loud = 0, strong = 0;
+      for (var i = 0; i < hist.length; i++) { if (hist[i]) loud++; if (hist[i] === 2) strong++; }
       if (loud === 1 && hist[hist.length - 1]) st.loudAt = now - 50;
-      if (loud >= BARGE_LOUD) { st.bargeHist = []; bargeIn(now); }
+      if (loud >= BARGE_LOUD || (loud >= BARGE_SHORT && strong >= BARGE_STRONG)) { st.bargeHist = []; bargeIn(now); }
       return;
     }
     if (st.phase === "listening") {
@@ -844,6 +967,7 @@
         if (now - st.loudAt >= START_MS) {
           st.heardAt = st.loudAt;
           st.lastPartial = "";
+          st.cmdHint = false;
           st.loudTicks = 0;
           st.quietAt = 0;
           st.partialAt = now;
@@ -862,7 +986,8 @@
     if (lv > gate) { st.quietAt = 0; st.loudTicks++; }
     else if (!st.quietAt) st.quietAt = now;
     var tooLong = now - st.recStart > cfg.max_audio_seconds * 1000 - 500;
-    if ((st.quietAt && now - st.quietAt >= END_MS) || tooLong) { finishUtterance(); return; }
+    var endMs = st.cmdHint ? CMD_END_MS : END_MS;
+    if ((st.quietAt && now - st.quietAt >= endMs) || tooLong) { finishUtterance(); return; }
     if (!st.partialBusy && now - st.partialAt >= PARTIAL_MS) { st.partialAt = now; partial(); }
   }
 
@@ -896,6 +1021,9 @@
       var text = String(j.text || "").trim();
       if (!text) return;
       caption(capYou, text, true);
+      // A command ("stop", "end the conversation") needs only a short pause.
+      var c = commandOf(text);
+      st.cmdHint = c === "end" || (c === "stop" && st.bargePending);
       // Words unchanged since the last read: you have finished, even if
       // background noise keeps the level up.
       if (text === st.lastPartial && Date.now() - st.heardAt > 2000) { st.lastPartial = ""; finishUtterance(); return; }
@@ -918,6 +1046,14 @@
       if (st.fallback) closeMic();
       upload(b, false).then(function (j) {
         var text = String(j.text || "").trim();
+        // Spoken commands never reach the model: "end the conversation"
+        // turns voice mode off, "stop" / "wait" cuts his answer short.
+        var cmd = commandOf(text);
+        if (cmd && echoedCommand(text)) cmd = ""; // his own words coming back
+        if (cmd === "end" && END_WEAK.test(commandWords(text)) &&
+            (st.fallback || st.loudTicks < MIN_SPEECH_TICKS)) cmd = ""; // Whisper's "Bye." on noise
+        if (cmd === "end") { caption(capYou, text, false); end({}); return; }
+        if (cmd === "stop") { caption(capYou, text, false); hush(); return; }
         if (isPhantom(text)) {
           // Noise, a filler word or Ovid's own voice: nothing is sent.
           caption(capYou, "", false);
@@ -945,6 +1081,57 @@
     if (!l) return;
     if (l.busy() && tries < 60) { setTimeout(function () { sendWhenFree(text, tries + 1); }, 100); return; }
     l.send(text);
+  }
+
+  /* --------------------------------------------------- spoken commands */
+
+  /** "Stop" / "wait" said over Ovid: drop the rest of the answer, send
+      nothing, and listen again. With nothing to cut short it is ignored. */
+  function hush() {
+    var l = llm();
+    var busy = !!(l && l.busy());
+    if (st.bargePending || st.speaking > 0 || busy) {
+      st.bargePending = false;
+      st.barged = true;
+      stopSpeaking();
+      caption(capOvid, "", false);
+      if (busy && l.stop) l.stop();
+    }
+    st.bargePending = false;
+    listenAgain();
+  }
+
+  /** End the voice conversation: the microphone closes at once, a short
+      goodbye is said, then voice mode turns off (Talk shows off again).
+      opts.fromModel: Ovid's own end_voice; his answer (his goodbye) is left
+      to finish instead of being cut off. */
+  function end(opts) {
+    if (!st.on || st.ending) return false;
+    var l = llm();
+    st.ending = true;
+    st.bargePending = false;
+    closeMic();
+    setPhase("ending");
+    if (!opts.fromModel) {
+      if (l && l.busy() && l.stop) { st.barged = true; l.stop(); }
+      stopSpeaking();
+      caption(capOvid, "", false);
+      if (l && l.addVoiceNote) l.addVoiceNote("Voice conversation ended. Press Talk to talk again.");
+    }
+    clearTimeout(st.endTimer);
+    st.endTimer = setTimeout(finishEnd, opts.fromModel ? END_WAIT_MODEL_MS : END_WAIT_MS);
+    if (!opts.fromModel && st.approved) speak(GOODBYE);
+    else if (!opts.fromModel) finishEnd();
+    // fromModel: afterSpeech() finishes once his answer has been said.
+    return true;
+  }
+
+  function finishEnd() {
+    if (!st.ending) return;
+    st.ending = false;
+    clearTimeout(st.endTimer);
+    st.endTimer = null;
+    if (st.on) setOn(false);
   }
 
   /* ---------------------------------------------------------- mode, turn */
@@ -999,11 +1186,14 @@
     if (!on) {
       st.approved = false;
       st.bargePending = false;
+      st.ending = false;
+      clearTimeout(st.endTimer);
+      st.endTimer = null;
       try { sessionStorage.removeItem(APPROVED_KEY); } catch (e) { /* ignore */ }
       closeMic();
       stopSpeaking();
       st.blocked = false;
-      startBtn.hidden = true;
+      showStart(false);
       caption(capYou, "", false);
       caption(capOvid, "", false);
       setPhase("off");
@@ -1023,8 +1213,8 @@
       var l = llm();
       if (l && l.busy()) { setPhase("thinking"); return; }
       var carry = takeCarry();
-      if (carry && panelOpen()) { speak(carry); return; } // then he listens again
-      if (panelOpen()) openMic(); else setPhase("paused");
+      if (carry) { speak(carry); return; } // then he listens again
+      openMic();
     }).catch(function (err) {
       setPhase("off", String(err.message || err));
     });
@@ -1044,7 +1234,7 @@
   startBtn.addEventListener("click", function () {
     approve(); // the user's own yes, for this tab session
     onGesture();
-    if (st.on && !st.stream && panelOpen()) listenAgain();
+    if (st.on && !st.stream) listenAgain();
   });
 
   stopBtn.addEventListener("click", function () {
@@ -1079,7 +1269,7 @@
       st.barged = false;
       st.spokenChars = 0;
       setPhase("thinking");
-      if (st.approved && panelOpen()) {
+      if (st.approved && !st.ending) {
         if (st.fallback) closeMic();
         else if (st.stream) { startRecorder(); st.loudAt = 0; }
         else openMic();
@@ -1096,21 +1286,22 @@
       var rest = "";
       if (d.text) rest = spoken(d.text).slice(st.spokenChars);
       else if (!st.spokenChars) rest = d.notice || "";
+      // Ovid ended the conversation (end_voice) without a word: say goodbye.
+      if (st.ending && !rest.trim() && !st.spokenChars && st.speaking <= 0) rest = GOODBYE;
       st.spokenChars = 0;
       speak(rest);
     }
   });
 
-  document.addEventListener("ovid2:llm-panel", function (ev) {
-    if (!st.on) return;
-    if (ev.detail && ev.detail.open) {
-      if (st.phase === "paused" || st.phase === "off") afterSpeech();
-    } else {
-      closeMic();
-      stopSpeaking();
-      setPhase("paused");
-    }
-  });
+  // Closing the panel no longer pauses voice mode: only the surface that
+  // shows it changes (the bar in the panel, the pill outside it).
+  document.addEventListener("ovid2:llm-panel", function () { syncPill(); });
+
+  if (pill) {
+    if (pillStart) pillStart.addEventListener("click", function () { startBtn.click(); });
+    if (pillEnd) pillEnd.addEventListener("click", function () { if (st.on) setOn(false); });
+    if (pillOpen) pillOpen.addEventListener("click", function () { var l = llm(); if (l) l.open(); });
+  }
 
   // Browsers may hold the mic / sound until the user touches the page.
   document.addEventListener("pointerdown", function () { if (st.on) onGesture(); }, true);
@@ -1122,6 +1313,7 @@
     cards: cards,
     say: say,
     set: function (on) { setOn(!!on, true); },
+    end: function (opts) { return end(opts || {}); },
     carryOver: carryOver,
     _checkedHtml: checkedHtml,
   };

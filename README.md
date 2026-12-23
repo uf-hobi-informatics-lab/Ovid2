@@ -4,7 +4,7 @@ Developed and maintained by **OneFlorida+**
 - Alexander T. Loiacono - atloiaco@ufl.edu
 - Abdelali Nouina - abdelali@ufl.edu
 
-Last Updated: 2026-11-27
+Last Updated: 2026-12-22
 
 # Ovid2
 
@@ -55,7 +55,7 @@ touching the others:
 | Formatter / mapper / fixer spec engines, transforms library | PCORnet → OMOP converter (18/18 tables) |
 | CDM registry (`CdmHandle`) and semantic layer (vocabularies + bindings) | Clinical vocabularies: LOINC, SNOMED, ICD-10/9-CM, RxNorm, NDC, OMOP CONCEPT |
 | Data-health check framework (operators, packages, reports) | PCORnet EDC check packages (`dcq_v7_03`, `20r1`) and clinical fixers |
-| Web panel, REST API, MCP server, LLM assistant, scheduler, Navigator, Report Studio | `hash_id` patient-identifier hashing, PHI-aware defaults |
+| Web panel, REST API, MCP server, LLM assistant (typed or voice), scheduler, Navigator, Report Studio | `hash_id` patient-identifier hashing, PHI-aware defaults |
 
 A new domain is a new CDM directory (`resources/cdms/<model>/`), optional
 vocabularies and bindings (`resources/semantic/`), and pipeline specs — see
@@ -64,7 +64,8 @@ vocabularies and bindings (`resources/semantic/`), and pipeline specs — see
 
 Around that engine sits an event-driven display layer, a pip/pipx-installable
 package, XDG-compliant paths, a **web control panel + JSON API**, an
-**MCP server** for AI agents, an optional **LLM assistant**, the
+**MCP server** for AI agents, an optional **LLM assistant** you can type or
+talk to (**voice mode**, with speech handled on your own host), the
 **Navigator** — a live, workspace-wide board of every workflow and pipeline
 across storage ⟂ compute ⟂ algorithms, where you run, pause at a table
 boundary, resume and edit pipelines and trace every field to the functions
@@ -96,6 +97,7 @@ deploying organization (see [Pipelines](#pipelines-adapters-mappers--fixes)).
 | Web control panel + JSON API + MCP server | Feature-complete, alpha |
 | Web authentication (OIDC SSO + RBAC) | Implemented, **on by default** outside dev instances |
 | LLM assistant (general + System 1) | Implemented, **off until you configure a model** |
+| Voice mode (local Whisper + Kokoro sidecar, generative-UI cards) | Implemented, **off until you enable it** |
 | Navigator (workspace board, run history, pause / resume, field-level lineage, declarative UDFs) | Implemented, alpha |
 | Report Studio (reports, charts, themes, sharing, exports) | Implemented, alpha |
 | Native drivers | `disc`, `s3`, `azure_blob`, `snowflake`, `access`; the rest run through a legacy adapter |
@@ -431,8 +433,9 @@ Inside the container, one Spark plan per table, one write per pipeline.
 ```mermaid
 flowchart LR
     RAW["Raw input"] --> FMT["format<br/>(adapter + sources + joins)"]
-    FMT --> DED["deduplicate<br/>(salted dropDuplicates)"]
-    DED --> MAP["map<br/>(mapper ops)"]
+    FMT --> DED["deduplicate<br/>(salted dropDuplicates,<br/>key conflicts held out)"]
+    DED --> TRN["transform<br/>(assigned chains / UDFs)"]
+    TRN --> MAP["map<br/>(mapper ops)"]
     MAP --> FIX["fix<br/>(fixer chain)"]
     FIX --> WRITE["write() / persist()<br/>← the ONLY materialization"]
 
@@ -535,21 +538,24 @@ The core pipeline is five transforming stages plus the write: one lazy plan per
 table, one write per pipeline:
 
 ```
-┌─────────────┐    ┌─────────────┐    ┌───────────────┐    ┌─────────────┐    ┌─────────────┐    ┌─────────────┐
-│  Raw Data   │───>│   Format    │───>│  Deduplicate  │───>│     Map     │───>│     Fix     │───>│   Upload    │
-│  (Input)    │    │             │    │               │    │             │    │             │    │  (Output)   │
-└─────────────┘    └─────────────┘    └───────────────┘    └─────────────┘    └─────────────┘    └─────────────┘
+┌─────────────┐    ┌─────────────┐    ┌───────────────┐    ┌─────────────┐    ┌─────────────┐    ┌─────────────┐    ┌─────────────┐
+│  Raw Data   │───>│   Format    │───>│  Deduplicate  │───>│  Transform  │───>│     Map     │───>│     Fix     │───>│   Upload    │
+│  (Input)    │    │             │    │               │    │             │    │             │    │             │    │  (Output)   │
+└─────────────┘    └─────────────┘    └───────────────┘    └─────────────┘    └─────────────┘    └─────────────┘    └─────────────┘
 ```
 
 1. **Format** — apply the pipeline's declarative spec (adapter + sources +
    joins + projection) to produce a CDM-shaped DataFrame.
-2. **Deduplicate** — remove exact-duplicate rows lazily via a salted
-   `dropDuplicates` (skew-relief; see `DEDUP_SALT_BUCKETS`).
+2. **Deduplicate** — collapse exact-duplicate rows lazily via a salted
+   `dropDuplicates` (skew-relief; see `DEDUP_SALT_BUCKETS`). Rows that share
+   a complete key but differ elsewhere are never kept arbitrarily: they follow
+   `DEDUP_ON_CONFLICT` (`hold_out` by default, or `keep_least`) and are
+   written beside the table as `<table>_key_conflicts`.
 3. **Transform** — run the declarative transform chains / UDFs assigned in
    `<pkg>/transforms/assignments.yaml` (no-op when nothing is assigned).
 4. **Map** — apply the pipeline's mapper ops (`translate_by_dict`,
    `translate_by_concept`, `hash_id`, `case_map`, `regex_replace`, `literal`,
-   `passthrough`, `apply_transforms`) to translate source values to standard
+   `passthrough`, `legacy_select`, `apply_transforms`) to translate source values to standard
    vocabularies.
 5. **Fix** — apply the pipeline's chain of common fixes plus any
    pipeline-specific fixes.
@@ -583,7 +589,7 @@ them enforced by a contract test.
 | **Declarative formatters** | Tables are built from YAML/dict specs picking a framework-level adapter; hand-written `custom` classes are the rare exception, not the rule. |
 | **Lazy end-to-end** | No `.collect()`/`.toPandas()`/intermediate writes in the pipeline; nothing materializes until the single terminal write. Enforced by contract tests. |
 | **Display isolation** | Pipeline code emits typed events on an EventBus; renderers subscribe. Pipeline modules never import `display/`. |
-| **Pluggable compute** | Engines (PySpark / Databricks Connect / Snowpark) sit behind `EngineSession` / `EngineFunctions` protocols; only engine modules may import a compute SDK. |
+| **Pluggable compute** | Engines (PySpark / Databricks Connect / Snowpark / DuckDB) sit behind `EngineSession` / `EngineFunctions` protocols; only engine modules may import a compute SDK. |
 | **Pluggable storage** | Nine peripherals behind one `Driver` protocol; an `EngineStager` keeps engine and storage orthogonal (any engine ↔ any driver). |
 | **CDM/ETL independence** | The engine never imports a CDM module — table lists, keys, valuesets, and shared views live on a `CdmHandle` authored as YAML. |
 | **Trust separation** | Untrusted agent (MCP / assistant) → trusted API (web) → executor (CLI/core/drivers); only the executor dereferences secrets, and each executor subprocess sees only the secrets it is scoped to. Destructive operations, and agent reads of row values, require human approval. |
@@ -674,7 +680,7 @@ with `ovid2 tools import-vocabulary`.
 ### Transforms library
 
 `src/ovid2/transforms/` is a CDM-agnostic, pipeline-type-free menu of
-**32 lazy DataFrame ops** — formatting (`trim`, `to_upper`, `pad`,
+**33 lazy DataFrame ops** — formatting (`trim`, `to_upper`, `pad`,
 `normalize_whitespace`, …), correction (`clamp`, `null_if`,
 `standardize_null`, `coalesce_columns`, …), reshape (`pivot`, `unpivot`,
 `explode`, `reduce`, …), and sampling (`random_sample`, `stratified_sample`,
@@ -755,6 +761,7 @@ forbidden; adapters are framework-level. Spec schema:
 | Warehouse | Snowflake (RSA key-pair auth) is the most-exercised output path |
 | Web / API | FastAPI + Jinja2 + HTMX + self-hosted D3 (no CDN) |
 | Agents | MCP SDK (`ovid2 mcp`); OpenAI-compatible LLM endpoints for the assistant |
+| Voice | `faster-whisper` (speech to text) + Kokoro-82M via `kokoro-onnx` (text to speech), on the CPU in the local `ovid2 voice serve` sidecar (`voice` extra) |
 | Scheduling | `croniter` (cron/interval), watch-folder polling |
 | Config validation | `pydantic` + `jsonschema` (spec + event schemas) |
 | Build system | `hatchling` (PEP 621 in `pyproject.toml`) |
@@ -777,7 +784,7 @@ ovid2/
   src/ovid2/                Python package (src-layout)
     cli/                    Subcommand modules (etl, analysis, dq_checks,
                             health, tools, scheduler, pipeline, semantic,
-                            migrate)
+                            migrate, dev, manual, help, profile, demo)
     core/                   Pipeline runner, isolation, docker/compose,
                             addresses, loaders, events, engines/
     formatters/             Spec engine + adapter registry (adapters/)
@@ -798,7 +805,18 @@ ovid2/
     mcp/                    MCP server + curated tools/
     llm/                    Executor-only LLM runtime (providers, router)
     agent_tools/            Tier-neutral loader for the assistant tool catalogue
-    installer/              ovid2 init / doctor / image / service
+    voice/                  Executor-only speech sidecar (Whisper + Kokoro)
+    genui/                  Closed catalogue of voice-mode cards
+    demo/                   Rehearsed demo set-up and reset
+    algorithms/             AlgorithmRegistry — one entry point over every algorithm kind
+    exports/                Executor-only table export writers (CSV, Excel, PDF, Word)
+    legacy/                 Legacy-Ovid byte-parity layer
+    manual/                 Ovid2 Manual loader / builder (pages in resources/manual/)
+    packs/                  Domain packs (CDM + vocabularies + checks as one bundle)
+    profiles/               Whole-installation settings profiles
+    workspaces.py           Workspace (tenant boundary) registry
+    installer/              ovid2 init / doctor / image / service / install /
+                            launch / selftest
     tools/                  copy, move, import-cdm, import-vocabulary, ods, …
     config/                 settings.py, paths.py, secrets.py, addresses.py,
                             engines.py, llms.py
@@ -807,7 +825,8 @@ ovid2/
     utils/                  logging, datavant, geocoding, io, common helpers
     resources/              JSON schemas, CDMs, semantic vocabs, health
                             checks, report charts / themes / templates,
-                            agent-tool catalogue, systemd templates,
+                            agent-tool catalogue, genUI cards, manual,
+                            packs, samples, systemd templates,
                             branding (packaged into the wheel)
   pipelines/
     ovid2_pipelines/        PEP 420 namespace package
@@ -818,7 +837,8 @@ ovid2/
                             mappers/*.yaml (optional)
   tests/                    unit/, contract/, integration/, helpers/, fixtures/
   configs/                  Sample address JSONs (disc, snowflake)
-  docker/                   Dockerfile, XOR shim, entrypoint, UCanAccess dialect
+  docker/                   Dockerfile, voice.Dockerfile, XOR shim, entrypoint,
+                            UCanAccess dialect
   systemd/                  service templates, logrotate, tmpfiles
   scripts/                  Dev-only tools
   docs/                     formatter-spec, display-events, installer, auth,
@@ -864,7 +884,10 @@ uv run pre-commit install
 
 Optional extras: `spark` (local PySpark), `web` (control panel), `mcp`
 (agent server), `azure` (Azure Blob), `access` (host-side Access table
-listing), `dev` (lint/type/test tooling).
+listing), `postgres` / `mssql` / `databricks` / `gcs` (those drivers),
+`export` (Data Space PDF / Word export), `reports` (Report Studio
+exporters), `voice` (the local speech sidecar for voice mode), `dev`
+(lint/type/test tooling).
 
 ### Dev instances on a shared server
 
@@ -917,8 +940,10 @@ transparently when running inside the Docker image (detected via
 
 ## Running Ovid2
 
-Ovid2 exposes a single console script (`ovid2`) with subcommands. Every
-subcommand accepts `--verbose` (repeatable) and `--version`.
+Ovid2 exposes a single console script (`ovid2`) with subcommands. The
+top-level command accepts `--verbose` (repeatable), `--version` and
+`--workspace SLUG` (default `$OVID2_WORKSPACE`, else `default`); put them
+before the subcommand.
 
 ### Command summary
 
@@ -928,7 +953,7 @@ subcommand accepts `--verbose` (repeatable) and `--version`.
 | `ovid2 doctor` | Read-only environment diagnostics | Stable |
 | `ovid2 image` | Build / push the Ovid2 Docker image | Stable |
 | `ovid2 service` | Install / manage the systemd units | Stable |
-| `ovid2 pipeline` | List / validate / expand / delete pipeline packages (`delete` moves a package to the trash) | Stable |
+| `ovid2 pipeline` | List / validate / delete pipeline packages and print a pipeline's table list (`tables`; `delete` moves a package to the trash) | Stable |
 | `ovid2 semantic` | Inspect the semantic layer (vocabularies, bindings) | Stable |
 | `ovid2 migrate` | Port legacy formatters to specs; golden-file diff | Stable |
 | `ovid2 etl` | Run format → deduplicate → transform → map → fix → write (`--local` for in-process; `--engine duckdb` for no cluster) | Preview |
@@ -941,7 +966,15 @@ subcommand accepts `--verbose` (repeatable) and `--version`.
 | `ovid2 mcp` | MCP server over the REST API (for AI agents) | Stable |
 | `ovid2 watch` | Attach a TUI viewer (`ovid2-watch` is a synonym) | Stable |
 | `ovid2 dev` | Private dev instances (own ports, state tree, image tag) | Stable |
-| `ovid2 manual` | Check / build / serve the Ovid2 Manual, regenerate its reference, export the wiki | Stable |
+| `ovid2 manual` | Check / build / serve / read the Ovid2 Manual, regenerate its reference, export the wiki | Stable |
+| `ovid2 help` | Look something up in the Ovid2 Manual, in the terminal | Stable |
+| `ovid2 tools` | Ad-hoc executor tools (see below) | Stable |
+| `ovid2 install` | Assisted installer (`trial`, `apply-system`) | Preview |
+| `ovid2 launch` | Start, stop or look at an installed Ovid2 (web panel + worker) | Preview |
+| `ovid2 profile` | Save, compare and apply whole-installation settings profiles | Preview |
+| `ovid2 selftest` | Run the sample pipeline for real and check its output | Preview |
+| `ovid2 voice` | Local speech sidecar for voice mode (`fetch-models`, `serve`, `probe`; Whisper + Kokoro on the CPU) | Preview |
+| `ovid2 demo` | Set up and reset the rehearsed demos (voice) | Preview |
 
 Only `ovid2` and `ovid2-watch` are console scripts; `web`, `web-worker`,
 `mcp`, and `scheduler` are subcommands with matching systemd `.service.in`
@@ -967,6 +1000,9 @@ templates.
 | `tools describe-table` / `sample-table` / `count-rows` / `list-source-tables` | Executor-side table metadata, sample rows, row counts and listings (used by the web tier) |
 | `tools probe-output` | Check whether an output location is occupied (overwrite gate) |
 | `tools migrate-fixers` | Convert a package's `fixer_configs.py` to `fixer_configs.yaml` |
+| `tools pack` | Domain packs: list, show, validate, scaffold, enable, disable |
+| `tools secret-status` | Report whether a secret exists / is filled in (key names only, never values) |
+| `tools workflow-storage` / `tools workflow-probe` | Workflow rollback snapshots and branch-condition counts (job-only) |
 
 ### To run the full ETL pipeline
 
@@ -985,19 +1021,19 @@ ovid2 etl \
 ```
 ovid2 etl ... --transformations format
 ovid2 etl ... --transformations format deduplicate
-ovid2 etl ... --transformations format deduplicate map
-ovid2 etl ... --transformations format deduplicate map fix
+ovid2 etl ... --transformations format deduplicate transform map
+ovid2 etl ... --transformations format deduplicate transform map fix
 ```
 
 The terminal write to `--output_address` always runs; `all` expands to the
-four stages above.
+five stages `format deduplicate transform map fix`.
 
 ### To restrict tables, override Snowflake, pick an engine, or run in-process
 
 ```
 ovid2 etl ... --tables demographic encounter
 ovid2 etl ... --sf_account <account> --sf_database <db> --sf_schema <schema>
-ovid2 etl ... --engine snowpark            # or pyspark (default) / databricks_spark
+ovid2 etl ... --engine snowpark            # or pyspark (default) / databricks_spark / duckdb
 ovid2 etl ... --local                      # no Docker: in-process local[*] Spark
 ```
 
@@ -1010,7 +1046,7 @@ explicit `--tables demographic` still fails loudly on a missing formatter.
 ovid2 analysis  ... --tables demographic --transformations format monthly_counts distinct_values
 ovid2 dq_checks --input_address <pcornet_db> --output_address <results> --batch_id <id> --packages dcq_v7_03
 ovid2 health    --input_address <pcornet_db> --output_address <results> --batch_id <id> --parts part1 part2
-ovid2 health    --batch_id x --list-packages   # dcq_v7_03 (43 checks), 20r1 (10 checks)
+ovid2 health    --batch_id x --list-packages   # dcq_v7_03 (44 checks), 20r1 (11 checks)
 ovid2 tools copy --from <src_address> --to <dst_address> --pipeline <name> --batch_id <id> --tables all
 ```
 
@@ -1061,7 +1097,8 @@ byte-for-byte unchanged.
 
 The map stage is driven by declarative ops in `src/ovid2/mappers/ops/`:
 `translate_by_dict`, `translate_by_concept` (vocabulary-driven),
-`hash_id`, `case_map`, `regex_replace`, `literal`, `passthrough`, and
+`hash_id`, `case_map`, `regex_replace`, `literal`, `passthrough`,
+`legacy_select` (reproduces a legacy mapper's `select(...)` verbatim), and
 `apply_transforms` (bridge into the transforms library). Some pipelines still
 resolve a legacy `mappers_type` family until their mapper specs are authored.
 
@@ -1091,10 +1128,11 @@ so `ovid2 pipeline validate` catches mis-named fixes.
 
 ## Data health & EDC checks
 
-`src/ovid2/transformations/quality/` runs **43 declarative checks** — the
-PCORnet EDC / Data-Characterization checks (`DC 1.01` … `DC 4.03`) plus seven
+`src/ovid2/transformations/quality/` runs **45 declarative checks** — the
+PCORnet EDC / Data-Characterization checks (`DC 1.01` … `DC 4.03`) plus nine
 Ovid2-native health panels (freshness, future dates, mapping coverage, null
-rate, orphan FKs, PK uniqueness, valueset conformance). Each check is one YAML
+rate, orphan FKs, PK uniqueness, PK conflicts, valueset conformance,
+vocabulary conformance). Each check is one YAML
 spec under `src/ovid2/resources/health/checks/` (operator + params +
 thresholds); checks are grouped into **report-cycle packages**
 (`resources/health/packages/`, currently `dcq_v7_03` and `20r1`) so a new
@@ -1114,7 +1152,7 @@ See [`docs/pipelines.md`](docs/pipelines.md#health-checks-report-cycle-packages-
 
 `ovid2 web` serves a FastAPI + HTMX control panel (loopback
 `127.0.0.1:8090` by default; put TLS in front with a reverse proxy) with a
-JSON API at `/api/v1` (**186 paths**; interactive docs at `/docs`, schema at `/openapi.json`) and a live D3
+JSON API at `/api/v1` (**206 paths**; interactive docs at `/docs`, schema at `/openapi.json`) and a live D3
 run canvas. Submit, monitor, pause / resume, cancel, rerun, and schedule runs; chain pipelines into
 **workflows** on a visual canvas; browse
 the whole workspace on the **Navigator** (`/navigator`), pipelines, formatters, mappers, transforms,
@@ -1150,7 +1188,7 @@ Capabilities are cumulative:
 | View pipeline data, submit / cancel jobs | | | ✓ | ✓ |
 | Manage config / secrets / users / LLMs, settings, install | | | | ✓ |
 
-`ovid2 mcp` exposes a curated **117-tool** MCP surface over that API for AI
+`ovid2 mcp` exposes a curated **124-tool** MCP surface over that API for AI
 agents (stdio or streamable-HTTP transport). It speaks *only* HTTP to the API
 and imports no pipeline, driver, or secret module — the agent tier is the
 untrusted planner. Agents can browse metadata freely, but reading row values
@@ -1186,32 +1224,76 @@ metadata only (actor, session, model, token counts, latency, tool names).
 
 With **assistant tools** enabled, the general model can call a pinned
 allow-list of Ovid2 API routes
-(`src/ovid2/resources/agent_tools/catalogue.yaml`, 86 tools):
+(`src/ovid2/resources/agent_tools/catalogue.yaml`, 110 tools):
 
-- **Read tools** (59 GET routes) run automatically with a per-turn,
+- **Read tools** (66 GET routes) run automatically with a per-turn,
   GET-only token capped at the user's role (at most pipeline operator).
-- **Proposals and drafts** (submit / cancel / pause / resume / rerun / draft
-  a job, create a storage account or location) are never executed by the
-  model: they appear as cards you click **Run** on, or as a draft job you
-  launch with ▶. `create_connection` / `create_address` proposals are
-  **editable forms**: the model's arguments are only a prefill, closed sets
-  are selects, and secret fields are typed by you and never sent back to the
-  model. A proposal no longer ends the turn, so one answer can chain
-  account → location → workflow draft.
-- **UI actions** do one of three things in *your* page:
+  Agent Ovid also answers "how do I…" questions from this manual
+  (`search_manual` / `read_manual_page`).
+- **Proposals and drafts** (31 tools: submit / cancel / pause / resume /
+  rerun / draft a job, pipeline configs, workflows, storage accounts and
+  locations, reports) are never executed by the model: they appear as cards
+  you click **Run** on, or as a draft job you launch with ▶. The five
+  delete proposals also stop at the human-approval gate.
+  `create_connection` / `create_address` proposals are **editable forms**:
+  the model's arguments are only a prefill, closed sets are selects, and
+  secret fields are typed by you and never sent back to the model. A
+  proposal no longer ends the turn, so one answer can chain account →
+  location → workflow draft.
+- **Operation router.** A fast System 1 model can route a turn straight to
+  an operation opened in *draft mode*, a multi-step *plan*, a question, the
+  general model or a refusal, from the closed catalogue
+  `resources/agent_tools/operations.yaml`; the web tier re-checks every
+  draft and plan against your role before a page opens.
+- **UI actions** (13) change only *your* page, and your browser re-validates
+  every value first; nothing reaches the API:
   - restyle it (theme, fonts, saved appearances);
   - edit the open report's unsaved working copy;
-  - open the workflow canvas with an unsaved draft (`open_workflow_canvas`)
-    when a workflow can't be saved yet.
-
-  Your browser re-validates every value first. Nothing reaches the API.
+  - open the workflow canvas with an unsaved draft, or focus the Navigator;
+  - open a left-menu page or a Data Space path and tab (`open_page`);
+  - fill fields of the open form (`fill_form`) — **only a person presses
+    Save**, and secret, user, approval and sign-in forms are off limits;
+  - press view controls marked for it (`press_control`: filters, tabs,
+    Test / Refresh / Count) — never Save, Run, Delete or Cancel;
+  - in voice mode only, show a generative-UI card (`render_component`) or
+    end the conversation (`end_voice`).
 - **Input CDM.** Pipeline configs record the data model they read
   (`input_cdm`, e.g. `omop_5_3 → pcornet_7_0`). The assistant uses it to
   find conversions. Asked for "back up, convert, then check", it drafts a
   copy → ETL → health workflow.
-- Secrets, settings, users, approvals, LLM connections, file system browsing,
-  and every DELETE are **never** exposed (enforced by
+- Secrets, settings, users, approvals, LLM connections and file-system
+  browsing are **never** exposed, and a DELETE is listed only as a
+  proposal on an approval-gated route (enforced by
   `tests/contract/test_agent_tools_catalogue.py`).
+
+### Voice mode
+
+Press **Talk** next to the Agent Ovid chat box to talk instead of type.
+Your words show live while you speak; a pause sends the question; Ovid
+writes the answer and reads it aloud (a male American voice, 1.3× by
+default, other voices and speeds in the panel), then listens again. You can
+talk over him, and "stop" / "wait" cuts the answer short.
+
+- **Speech stays on your host.** Whisper (speech to text) and Kokoro (text to
+  speech) run on the CPU in the local `ovid2 voice serve` sidecar (loopback
+  only, or the `docker/voice.Dockerfile` image); audio is never stored and
+  the audit log keeps only sizes and durations. The web tier reaches the
+  sidecar over HTTP and never imports a speech library.
+- **Cards, not new screens.** Voice turns keep every typed-chat tool and add
+  `render_component`, which picks one of five existing components (dataset,
+  run form, run status, failed checks, fix form) from the closed catalogue
+  `resources/genui/components.yaml`. The server checks every name and your
+  role, reads the facts itself, and nothing runs until you press **Run** or
+  **Apply**.
+- **Beyond the panel.** One **Talk** press covers the browser tab: voice
+  mode keeps going on other pages and with the panel closed (a floating
+  voice pill shows what Ovid is doing), and the tab title starts with 🎙
+  while the microphone is open. Saying "end the conversation", "that's
+  all" or "goodbye" ends it. Talking is never on by default.
+- **Turn it on:** `pip install 'ovid2[voice]'`, `ovid2 voice fetch-models`,
+  `ovid2 voice serve`, then `voice.enabled: true` in `settings.json` (the
+  assistant and its tools must be on). Guide:
+  [Voice mode](src/ovid2/resources/manual/07-assistant/voice.md).
 
 Full guide: [`docs/llm.md`](docs/llm.md).
 
@@ -1401,6 +1483,8 @@ Ovid2 uses `pytest` with strict markers.
 | `slow` | Takes more than a few seconds |
 | `real_connection` / `real_cluster` | Require a live service / cluster (opt-in) |
 | `perf` / `endurance` | Performance and stability benchmarks |
+| `io_matrix` | Engine × storage matrix against local Docker emulators (opt-in, heavy gate) |
+| `conformance` | Every algorithm on every capable engine against its fixture (heavy gate) |
 
 ```
 uv run pytest -m "unit or contract"    # default CI suite
@@ -1425,6 +1509,9 @@ uv run pre-commit run --all            # everything the commit hooks run
 | `test_web_no_pipeline_imports.py` | The web tier imports no pipeline module |
 | `test_agent_tier_capability_only.py` | The MCP tier speaks only the HTTP API |
 | `test_llm_tier_isolation.py` | Web / MCP never import the executor-only LLM runtime |
+| `test_voice_tier_isolation.py` | Web / MCP reach the speech sidecar over HTTP only and never import it or a speech library |
+| `test_genui_components.py` | Every voice-mode card has a schema, a partial, a facts builder and a tool-enum entry |
+| `test_assistant_never_submits.py` | No assistant script submits a form; only a person saves |
 | `test_agent_tools_catalogue.py` | The assistant's tool allow-list matches real routes and excludes sensitive ones |
 | `test_column_roles_complete.py` | Every transform op, mapper op and fixer declares the column role the navigator's lineage uses |
 | `test_destructive_ops_require_approval.py` | Destructive operations and agent row reads go through the human-approval gate |
@@ -1442,7 +1529,7 @@ uv run pre-commit run --all            # everything the commit hooks run
 
 **Start with the Ovid2 Manual** — a one-stop, searchable guide for
 operators, researchers, developers and administrators (12 chapters:
-getting started, concepts, the web panel, running jobs, data models,
+welcome, getting started, concepts, the web panel, running jobs, data models,
 authoring pipelines, the assistant, operations, the developer guide, a
 generated reference, and help).
 
@@ -1456,7 +1543,8 @@ Background and design notes:
 - [`docs/formatter-spec.md`](docs/formatter-spec.md) — declarative formatter reference
 - [`docs/pipelines.md`](docs/pipelines.md) — pipeline kinds, health-check packages, copy/move
 - [`docs/transforms.md`](docs/transforms.md) — the transforms library
-- [`docs/llm.md`](docs/llm.md) — LLM assistant (general + System 1) and assistant tools
+- [`docs/llm.md`](docs/llm.md) — LLM assistant (general + System 1), assistant tools and voice mode
+- [`docs/demo-voice.md`](docs/demo-voice.md) — the rehearsed two-minute voice demo
 - [`docs/auth.md`](docs/auth.md) — web-panel SSO + RBAC operator guide
 - [`docs/display-events.md`](docs/display-events.md) — event bus + renderers
 - [`docs/installer.md`](docs/installer.md) — installation and systemd deployment

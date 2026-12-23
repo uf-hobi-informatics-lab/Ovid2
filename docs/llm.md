@@ -230,7 +230,7 @@ change needed to light it up.
 The **Talk** button next to the Agent Ovid chat box turns on hands-free voice mode
 (`static/llm_voice.js`): the live words show while the user talks, the
 question goes on a pause, the answer is written and read aloud (Kokoro
-`am_echo` at 1.2× by default, never on until the user presses Talk on that page; users pick speed and one of a closed list of American male
+`am_echo` at 1.3× by default, never on until the user presses Talk on that page; users pick speed and one of a closed list of American male
 voices), then Ovid listens again. Speech to text (Whisper) and text to
 speech (Kokoro) run in the local `ovid2 voice serve` sidecar on the CPU;
 audio never leaves the host and is never stored. Voice turns go straight to
@@ -238,6 +238,10 @@ the general model (no System 1 router), keep every typed-chat tool and also
 get `render_component`, which picks one of five
 existing components (dataset, run form, run status, failed checks, fix form)
 and fills in references; the web tier checks them and renders the existing
-markup as a card in the chat. Turn it on with `voice.enabled` once the
+markup as a card in the chat. Voice mode keeps going with the panel closed
+(a floating voice pill shows its state) and the tab title starts with 🎙 while
+the microphone is open. "End the conversation" (and similar phrases, caught in
+the browser, or the voice-only UI action `end_voice`) turns it off; "stop" /
+"wait" said over Ovid only cuts the answer short. Turn it on with `voice.enabled` once the
 assistant and its tools are on. See the manual page *Voice mode*,
 `docs/demo-voice.md` and the adr-voice-genui design note.

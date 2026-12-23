@@ -177,7 +177,7 @@ def test_speak_returns_wav(client: TestClient, fake_voice: str) -> None:
     assert _FakeVoice.tts_bodies[-1] == {
         "text": "All checks pass.",
         "voice": "am_echo",
-        "speed": 1.2,
+        "speed": 1.3,
     }
 
 
@@ -200,7 +200,7 @@ def test_speak_takes_a_picked_speed_from_the_closed_list(
     r = client.post("/voice/speak", json={"text": "Hi.", "speed": 1.25})
     assert r.status_code == 400 and r.json()["error"] == "bad_speed"
     body = client.get("/voice/status").json()
-    assert body["speed"] == 1.2 and 1.2 in body["speeds"]
+    assert body["speed"] == 1.3 and 1.3 in body["speeds"]
 
 
 def test_service_down_is_a_clear_503(client: TestClient) -> None:

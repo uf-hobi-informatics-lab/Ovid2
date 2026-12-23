@@ -83,7 +83,7 @@ __all__ = [
 #: Appended to the system prompt when tools are available.
 #: UI tools that open an operation draft / plan (same events as System 1).
 ROUTER_UI_TOOLS: frozenset[str] = frozenset({"open_operation_draft", "propose_plan"})
-#: Generative-UI tools (voice page only): show one existing catalogue
+#: Generative-UI tools (voice mode only): show one existing catalogue
 #: component, pre-filled (``ovid2.genui``; adr-voice-genui.md).
 GENUI_TOOLS: frozenset[str] = frozenset({"render_component"})  # == ovid2.genui.RENDER_TOOLS
 
@@ -734,7 +734,9 @@ VOICE_PROMPT = (
     "asked and nothing more: a greeting or 'can you hear me' gets a short spoken "
     "reply and NO tool call. 'Show / open / go to <page>' -> open_page. A question "
     "about Ovid2 -> search_manual, then answer. If the words look like noise or a "
-    "fragment, ask the user to repeat. CARDS: a card is shown by calling the tool "
+    "fragment, ask the user to repeat. When the user is done talking ('end the "
+    "conversation', 'that's all', 'goodbye'), say a short goodbye and call end_voice; "
+    "'stop' or 'wait' alone, or stopping a run, is not that. CARDS: a card is shown by calling the tool "
     "render_component with component=<card name> (dataset_card, run_form, run_card, "
     "check_table, fix_form are card names, not tools). For each ask below ALWAYS "
     "show its card first, then speak; for anything else show none. Fill props "

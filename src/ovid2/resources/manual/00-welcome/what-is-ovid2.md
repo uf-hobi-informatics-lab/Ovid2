@@ -105,7 +105,8 @@ Reproducible and observable
 | Web control panel | `ovid2 web` | Browser UI and the `/api/v1` REST API. |
 | Worker | `ovid2 web-worker` | Takes queued jobs and runs them; fires schedules. |
 | Agent Ovid | `ovid2 mcp` | MCP server that lets AI agents plan work through the API. |
-| Assistant | (in the panel) | Optional LLM chat that can read Ovid2 and *propose* actions. |
+| Assistant | (in the panel) | Optional LLM chat that can read Ovid2 and *propose* actions; you can also [talk to it](../07-assistant/voice.md). |
+| Voice service | `ovid2 voice serve` | Optional local speech sidecar (Whisper + Kokoro on the CPU) behind voice mode. |
 | Live viewer | `ovid2 watch` | Terminal UI that follows a run's event log. |
 
 ## Identity

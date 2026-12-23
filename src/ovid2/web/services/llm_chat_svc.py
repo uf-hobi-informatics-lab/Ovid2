@@ -102,6 +102,10 @@ CARD_ACTIONS: tuple[tuple[str, str], ...] = (
 #: "fix it" shows the Fix card rather than a proposal to confirm.
 VOICE_CARD_OVERLAPS: frozenset[str] = frozenset({"assign_transform_chain"})
 
+#: Tools offered in voice turns only: drawing a card in the panel, and ending
+#: the voice conversation (adr-voice-genui.md Amendment 2026-12-22).
+VOICE_ONLY_TOOLS: frozenset[str] = GENUI_TOOL_NAMES | frozenset({"end_voice"})
+
 
 def _card_action(tool: AgentTool) -> bool:
     return any(
@@ -163,9 +167,9 @@ def build_request(
             dup = {t.name for t in allowed if t.path and _card_action(t)} | VOICE_CARD_OVERLAPS
             tools = [t for t in tools if t not in dup]
         else:
-            # render_component draws cards in the panel in voice mode only;
-            # in voice mode the turn keeps every other tool typed chat has.
-            tools = [t for t in tools if t not in GENUI_TOOL_NAMES]
+            # render_component (cards) and end_voice are voice mode only; in
+            # voice mode the turn keeps every other tool typed chat has.
+            tools = [t for t in tools if t not in VOICE_ONLY_TOOLS]
     ui_context: dict[str, Any] | None = None
     if body.ui_context is not None and (
         (voice_mode and "render_component" in tools)

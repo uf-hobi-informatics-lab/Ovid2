@@ -11169,6 +11169,24 @@ html.panel-resizing :is(.main, .site-footer, .llm-panel, .tools-panel, .cmdk) { 
 .llm-voice-bar[data-phase="thinking"] .llm-voice-dot { background: var(--warn); }
 .llm-voice-bar[data-phase="speaking"] .llm-voice-dot { background: var(--accent); animation: llm-voice-pulse 1.4s ease-in-out infinite; }
 @keyframes llm-voice-pulse { 50% { transform: scale(1.35); opacity: 0.6; } }
+/* Voice mode with the panel closed: a floating pill (llm_voice.js). Shown
+   before first paint from html.voice-mode, so it does not flash in. */
+.llm-voice-pill {
+  position: fixed; right: calc(var(--rail-w) + 1rem); bottom: 1rem; z-index: 25;
+  display: none; align-items: center; gap: 0.5rem;
+  max-width: min(32rem, calc(100vw - var(--rail-w) - 2rem));
+  padding: 0.45rem 0.55rem 0.45rem 0.8rem; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--card-bg); color: var(--fg); box-shadow: var(--shadow-2); font-size: var(--fs-sm);
+}
+html.voice-mode:not(.llm-panel-open) .llm-voice-pill { display: flex; }
+.llm-voice-pill [hidden] { display: none !important; }
+.llm-voice-pill-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.llm-voice-pill-status { color: var(--fg-muted); }
+.llm-voice-pill-say { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.llm-voice-pill[data-phase="listening"] .llm-voice-dot { background: var(--ok); }
+.llm-voice-pill[data-phase="hearing"] .llm-voice-dot { background: var(--err); animation: llm-voice-pulse 1s ease-in-out infinite; }
+.llm-voice-pill[data-phase="thinking"] .llm-voice-dot { background: var(--warn); }
+.llm-voice-pill[data-phase="speaking"] .llm-voice-dot { background: var(--accent); animation: llm-voice-pulse 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .llm-voice-dot { animation: none !important; } }
 .llm-voice-pick select { font-size: var(--fs-sm); padding: 0.1rem 0.3rem; max-width: 9rem; }
 .llm-captions { margin-top: 0.3rem; }
