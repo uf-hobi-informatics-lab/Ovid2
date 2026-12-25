@@ -26,6 +26,11 @@
             "type": "string",
             "description": "One-line description of the cycle."
         },
+        "characterization": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "description": "Characterization spec (resources/health/characterization/<id>.yaml) computed and saved when a run covers the whole package. Reports built from the run need it."
+        },
         "checks": {
             "type": "array",
             "minItems": 1,

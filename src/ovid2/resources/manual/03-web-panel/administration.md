@@ -9,21 +9,25 @@ These pages matter only when authentication is enabled. See
 
 ## Users
 
-**Admin → Users** (`/users`, needs `manage_users`) lists every account:
-name, e-mail, role, status and last login. New SSO sign-ins appear under
-**Pending approvals** at the top.
+**Admin → Users** (`/users`, needs `manage_users`) lists everybody who has
+signed in: who they are, their role, their workspaces, when they were last
+here, and whether they are active. New sign-ins are at the top, under
+**Waiting for approval**.
 
 | Action | Effect |
 | --- | --- |
-| **Activate** (choose a role) | the user can sign in and gets the role's capabilities |
-| **Change role** | takes effect on the user's next request |
-| **Disable / Enable** | blocks or restores access without deleting history |
+| **Give access**, with a role | the person can sign in and gets what the role allows |
+| **⋯ → Make viewer**, … | changes the role from their next click on |
+| **⋯ → Disable** / **Enable** | takes the access away, or gives it back, without deleting anything |
+
+Until somebody gives access, a new person sees *Waiting for approval* after
+signing in. A person whose account was switched off sees *Account
+disabled*.
 
 The last active `system_admin` can't be demoted or disabled; the panel
 returns `409` so you can't lock yourself out.
 
-A newly activated user joins the `default` workspace. The **Workspaces**
-column links to each workspace's members page; see
+Somebody new joins the `default` workspace. See
 [Workspaces](workspaces.md).
 
 ### Roles and capabilities
@@ -39,7 +43,8 @@ column links to each workspace's members page; see
 
 Gated operations create an **approval request**. Examples are a
 destructive delete, an agent asking to sample rows, and an agent
-confirming an overwrite. The requester sees *awaiting approval*.
+confirming an overwrite. The person who asked sees *Waiting for approval* and
+the number of the request.
 
 A `system_admin` reviews pending requests through the API:
 
@@ -54,7 +59,9 @@ Each approval is **single-use** and covers exactly the target it names. See [App
 ## Recovery from the host
 
 If nobody can sign in, an operator on the host can use these commands.
-They don't need the web server to be running:
+They don't need the web server to be running. The password is for the
+**Emergency sign-in** under the usual buttons of the sign-in page (the
+command line calls it *break-glass*):
 
 ```bash
 ovid2 web grant-admin you@example.org

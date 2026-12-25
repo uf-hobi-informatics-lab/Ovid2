@@ -2,8 +2,13 @@ id: "2.08"
 name: DC 2.08
 part: part2
 edc_table: Table IIIG
-description: A monthly record-volume series has an outlier month (7+ SDs below the 12-month benchmark or zero)
-operator: monthly_volume_zscore
+description: >-
+  The monthly volume of encounter, diagnosis, procedure, vital, prescribing,
+  medication administration, external medications, laboratory records, or
+  patient-reported outcomes is an outlier: a month with 0 records or a
+  significant decrease compared to the average volume in the previous 12
+  months
+operator: edc_volume
 source_tables:
   - ENCOUNTER
   - DIAGNOSIS
@@ -12,39 +17,63 @@ source_tables:
   - PRESCRIBING
   - LAB_RESULT_CM
   - MED_ADMIN
+  - EXTERNAL_MEDS
   - PRO_CM
 params:
-  nback: 12
-  nsd: -7.0
-  lag_avg_floor: 500.0
-  excluded_months:
-    - "2020-03"
-    - "2020-04"
-  enc_type_tables:
-    - ENCOUNTER
-    - DIAGNOSIS
-    - PROCEDURES
-  enc_types:
-    - AV
-    - ED
-    - IP
-    - EI
-    - TH
-  date_columns:
-    ENCOUNTER: ADMIT_DATE
-    DIAGNOSIS: ADMIT_DATE
-    PROCEDURES: ADMIT_DATE
-    VITAL: MEASURE_DATE
-    PRESCRIBING: RX_ORDER_DATE
-    LAB_RESULT_CM: RESULT_DATE
-    MED_ADMIN: MEDADMIN_START_DATE
-    PRO_CM: PRO_DATE
+  window: 12
+  floor: 500
+  skip_recent: 11
+  skip_months: ['2020_03', '2020_04']
+  items:
+    - {table: ENCOUNTER, category: AV, source: ENC_L3_ENCTYPE_ADATE_YM, of: {d: ENC_L3_ENCTYPE_ADATE_YM,
+        c: AV}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: ENCOUNTER, category: ED, source: ENC_L3_ENCTYPE_ADATE_YM, of: {d: ENC_L3_ENCTYPE_ADATE_YM,
+        c: ED}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: ENCOUNTER, category: IP, source: ENC_L3_ENCTYPE_ADATE_YM, of: {d: ENC_L3_ENCTYPE_ADATE_YM,
+        c: IP}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: ENCOUNTER, category: EI, source: ENC_L3_ENCTYPE_ADATE_YM, of: {d: ENC_L3_ENCTYPE_ADATE_YM,
+        c: EI}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: ENCOUNTER, category: TH, source: ENC_L3_ENCTYPE_ADATE_YM, of: {d: ENC_L3_ENCTYPE_ADATE_YM,
+        c: TH}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: DIAGNOSIS, category: AV, source: DIA_L3_ENCTYPE_ADATE_YM, of: {d: DIA_L3_ENCTYPE_ADATE_YM,
+        c: AV}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: DIAGNOSIS, category: ED, source: DIA_L3_ENCTYPE_ADATE_YM, of: {d: DIA_L3_ENCTYPE_ADATE_YM,
+        c: ED}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: DIAGNOSIS, category: IP, source: DIA_L3_ENCTYPE_ADATE_YM, of: {d: DIA_L3_ENCTYPE_ADATE_YM,
+        c: IP}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: DIAGNOSIS, category: EI, source: DIA_L3_ENCTYPE_ADATE_YM, of: {d: DIA_L3_ENCTYPE_ADATE_YM,
+        c: EI}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: DIAGNOSIS, category: TH, source: DIA_L3_ENCTYPE_ADATE_YM, of: {d: DIA_L3_ENCTYPE_ADATE_YM,
+        c: TH}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: PROCEDURES, category: AV, source: PRO_L3_ENCTYPE_ADATE_YM, of: {d: PRO_L3_ENCTYPE_ADATE_YM,
+        c: AV}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: PROCEDURES, category: ED, source: PRO_L3_ENCTYPE_ADATE_YM, of: {d: PRO_L3_ENCTYPE_ADATE_YM,
+        c: ED}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: PROCEDURES, category: IP, source: PRO_L3_ENCTYPE_ADATE_YM, of: {d: PRO_L3_ENCTYPE_ADATE_YM,
+        c: IP}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: PROCEDURES, category: EI, source: PRO_L3_ENCTYPE_ADATE_YM, of: {d: PRO_L3_ENCTYPE_ADATE_YM,
+        c: EI}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: PROCEDURES, category: TH, source: PRO_L3_ENCTYPE_ADATE_YM, of: {d: PRO_L3_ENCTYPE_ADATE_YM,
+        c: TH}, by: x, start: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: P5}}
+    - {table: VITAL, source: VIT_L3_MDATE_YM, of: {d: VIT_L3_MDATE_YM}, by: c, start: {d: XTBL_L3_DATES,
+        t: VITAL, v: MEASURE_DATE, s: P5}}
+    - {table: PRESCRIBING, source: PRES_L3_ODATE_YM, of: {d: PRES_L3_ODATE_YM}, by: c, start: {d: XTBL_L3_DATES,
+        t: PRESCRIBING, v: RX_ORDER_DATE, s: P5}}
+    - {table: LAB_RESULT_CM, source: LAB_L3_RDATE_YM, of: {d: LAB_L3_RDATE_YM}, by: c, start: {d: XTBL_L3_DATES,
+        t: LAB_RESULT_CM, v: RESULT_DATE, s: P5}}
+    - {table: MED_ADMIN, source: MEDADM_L3_SDATE_YM, of: {d: MEDADM_L3_SDATE_YM}, by: c, start: {
+        d: XTBL_L3_DATES, t: MED_ADMIN, v: MEDADMIN_START_DATE, s: P5}}
+    - {table: EXTERNAL_MEDS, source: EXTMED_L3_RDATE_YM, of: {d: EXTMED_L3_RDATE_YM}, by: c, start: {
+        d: XTBL_L3_DATES, t: EXTERNAL_MEDS, v: EXT_RECORD_DATE, s: P5}}
+    - {table: PRO_CM, source: PROCM_L3_PDATE_YM, of: {d: PROCM_L3_PDATE_YM}, by: c, start: {d: XTBL_L3_DATES,
+        t: PRO_CM, v: PRO_DATE, s: P5}}
 metrics:
   - MONTHLY_VOLUME_OUTLIER
+  - MONTHS_JUDGED
 exception_metrics:
   - MONTHLY_VOLUME_OUTLIER
 thresholds:
-  nsd: -7.0
+  deviations_lt: -7.0
 enabled: true
 severity: warning
 applies_to_cdms: [pcornet_7_0]
@@ -53,11 +82,9 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 2.08 (Table IIIG): monthly record volumes are stable. For each table (and
-  each ENC_TYPE in AV/ED/IP/EI/TH for ENCOUNTER/DIAGNOSIS/PROCEDURES), a month
-  is an outlier when its count is zero or falls 7+ standard deviations below the
-  lagged 12-month moving average. Months with a benchmark under 500 records, the
-  earliest/most-recent months, and 2020-03/2020-04 are excluded (SAS rule).
+  DC 2.08 (Table IIIG): each month is compared with the 12 months before it.
+  The most recent 12 months, March and April 2020, months before the 5th
+  percentile date and series averaging fewer than 500 records are not judged.
 doc_interpretation: >-
-  MONTHLY_VOLUME_OUTLIER above zero (EXCEPTION) means at least one month's record
-  volume collapsed relative to the trailing-12-month benchmark.
+  MONTHLY_VOLUME_OUTLIER is one month (VALUE_STR) that is empty or more than 7
+  standard deviations below the average before it.

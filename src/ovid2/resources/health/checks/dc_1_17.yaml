@@ -2,22 +2,30 @@ id: "1.17"
 name: DC 1.17
 part: part1
 edc_table: Table IID
-description: A geographic ZIP / FIPS-location field contains non-conforming values
-operator: bad_zip
+description: >-
+  ZIP codes in the ENCOUNTER or LDS_ADDRESS_HISTORY table have non-conforming
+  values (alphabetical characters or the wrong number of digits)
+operator: edc_ratio
 source_tables:
   - ENCOUNTER
   - LDS_ADDRESS_HISTORY
 params:
-  zip_columns:
-    - {table: ENCOUNTER, column: FACILITY_LOCATION, length: 5}
-    - {table: LDS_ADDRESS_HISTORY, column: ADDRESS_ZIP5, length: 5}
-    - {table: LDS_ADDRESS_HISTORY, column: ADDRESS_ZIP9, length: 9}
+  percent: false
+  items:
+    - {table: LDS_ADDRESS_HISTORY, field: ADDRESS_ZIP5, of: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY,
+        v: ADDRESS_ZIP5, s: ALL_N, minus: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY, v: ADDRESS_ZIP5,
+          s: VALID_N}}}
+    - {table: LDS_ADDRESS_HISTORY, field: ADDRESS_ZIP9, of: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY,
+        v: ADDRESS_ZIP9, s: ALL_N, minus: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY, v: ADDRESS_ZIP9,
+          s: VALID_N}}}
+    - {table: ENCOUNTER, field: FACILITY_LOCATION, of: {d: ENC_L3_N, t: ENCOUNTER, v: FACILITY_LOCATION,
+        s: ALL_N, minus: {d: ENC_L3_N, t: ENCOUNTER, v: FACILITY_LOCATION, s: VALID_N}}}
 metrics:
   - BAD_ZIP_ROWS
 exception_metrics:
   - BAD_ZIP_ROWS
 thresholds:
-  bad_rows_gt: 0.0
+  bad_rows_gt: 0
 enabled: true
 severity: warning
 applies_to_cdms: [pcornet_7_0]
@@ -26,10 +34,8 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 1.17 (Table IID): geographic-code fields conform to the CDM specification —
-  ENCOUNTER.FACILITY_LOCATION and LDS_ADDRESS_HISTORY.ADDRESS_ZIP5 are exactly
-  5 digits, ADDRESS_ZIP9 is exactly 9 digits. A populated value that contains a
-  non-digit character or is the wrong length is non-conforming.
+  DC 1.17 (Table IID): FACILITY_LOCATION and ADDRESS_ZIP5 are exactly 5 digits
+  and ADDRESS_ZIP9 exactly 9, wherever they are filled.
 doc_interpretation: >-
-  BAD_ZIP_ROWS above zero (EXCEPTION) means a geographic-code field carries
-  values that are not the expected number of digits (SAS flags any occurrence).
+  BAD_ZIP_ROWS above zero (EXCEPTION) means that many records hold a value
+  with another length or with other characters.

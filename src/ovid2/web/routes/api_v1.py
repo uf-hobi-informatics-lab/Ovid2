@@ -4161,7 +4161,9 @@ def api_report_catalogue() -> dict[str, Any]:
     dependencies=[Depends(require_capability(Capability.VIEW_RUNS))],
 )
 def api_list_report_sources(
-    kind: str | None = Query(None, description="health | analysis | run_summary | health_trend"),
+    kind: str | None = Query(
+        None, description="health | edc | analysis | run_summary | health_trend"
+    ),
     pipeline: str | None = Query(None),
     instance_id: str | None = Query(None),
     q: str | None = Query(None, max_length=120, description="Substring of title / batch / id."),
@@ -4228,6 +4230,25 @@ def api_build_report_trend(
         raise HTTPException(status_code=404, detail=f"Report source not found: {exc}") from exc
     except SourceError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get(
+    "/report-results",
+    summary="List results of finished runs, each with the report templates it can fill",
+    response_model=dict,
+    dependencies=[Depends(require_capability(Capability.VIEW_RUNS))],
+)
+def api_list_report_results(
+    kind: str | None = Query(None, description="Only results holding this source kind."),
+    instance_id: str | None = Query(None, description="Only the result of this run."),
+    q: str | None = Query(None, max_length=120, description="Words of the name, path or run id."),
+    limit: int = Query(500, ge=1, le=500),
+    ctx: AuthContext = Depends(require_capability(Capability.VIEW_RUNS)),
+) -> dict[str, Any]:
+    """Group report sources by run, newest first; each template names its source."""
+    return reports_svc.results_with_templates(
+        _report_principal(ctx), kind=kind, instance_id=instance_id, q=q, limit=limit
+    )
 
 
 @router.get(

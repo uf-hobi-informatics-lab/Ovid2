@@ -1,224 +1,113 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
+{% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
+{% import "_cards.html" as cards with context %}
+{% import "_form.html" as form with context %}
 {% block title %}LLMs &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_help.html" as help %}
-{% import "_cards.html" as cards with context %}
 {#
-  LLMs index — same visual language as the Pipelines page: stat strip,
-  a routing panel box (System 1 -> threshold -> General flow graphic
-  above the unchanged routing form), then one stacked component box per
-  LLM connection. data-test-llm / data-llm-cell drive the Test script.
+  LLMs — a list page (rule U4), and below the rows the one setting that ties
+  them together: which model Agent Ovid asks first and which one next. Like a
+  pipeline, that is a flow. "Test" puts its answer into the row
+  (static/card_tests.js).
 #}
-{% set n_general = llms | selectattr("role", "equalto", "general") | list | length %}
-{% set n_system1 = llms | selectattr("role", "equalto", "system1") | list | length %}
-<section class="page pl-page">
-  <div class="page-header pl-header">
-    <div class="pl-title">
-      <h1>LLMs
-        {% call help.tip_block(label="How does the assistant pick a model?") %}
-          <strong>Assistant models &mdash; a fast System 1 decides first, a general LLM answers the rest.</strong>
-          The assistant (the <strong>LLM</strong> button on the right rail) uses two kinds of model.
-          <strong>System 1</strong> (e.g. JEV or a similar decision model) is a fast decision model
-          that is asked first. When it abstains, errors, or is not confident enough, the question
-          goes to the <strong>general</strong> LLM (any OpenAI-compatible endpoint). API keys are
-          stored in <code>secrets.d/</code> (mode 0600) and are only read by a short-lived executor
-          subprocess. The web server never holds them.
-        {% endcall %}
-      </h1>
-    </div>
-    <div class="page-actions">
-      <a href="/llms/new?provider=jev&role=system1" class="button small">{{ icons.icon("plus", size=15) }} System 1 LLM</a>
-      <a href="/llms/new?provider=openai_compatible&role=general" class="button primary">{{ icons.icon("plus", size=16) }} General LLM</a>
-    </div>
-  </div>
+{% set what %}
+  <strong>The models behind Agent Ovid.</strong> A question goes to
+  <strong>System 1</strong> first: a fast model that decides what to do. When
+  it is not sure, or there is none, the <strong>general</strong> model answers.
+  Keys are kept as secrets (mode 0600). Only the short program that asks a
+  model reads them, never the web server.
+{% endset %}
+{% set new_llm = "/llms/new?provider=openai_compatible&role=general" %}
+<section class="page">
+  {% call cards.header("LLMs", new_url=new_llm, new_label="New LLM",
+                       help_text=what, help_label="How does Agent Ovid pick a model?") %}
+    {% if llms %}
+    <button type="button" class="button" id="test-all-btn" data-test-all="llms"
+            data-assistant-control="test-all" data-assistant-control-kind="probe">{{ icons.icon("activity", size=16) }} Test all</button>
+    {% endif %}
+  {% endcall %}
 
-  {% if flash %}<div class="flash ok">{{ flash }}</div>{% endif %}
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
-
-  <div class="pl-stats" role="list" aria-label="LLM summary">
-    <div class="pl-stat pl-stat-total" role="listitem">
-      <span class="pl-stat-icon">{{ icons.icon("llm", size=20) }}</span>
-      <span class="pl-stat-body">
-        <span class="pl-stat-value">{{ llms | length }}</span>
-        <span class="pl-stat-label">connections</span>
-      </span>
-    </div>
-    <div class="pl-stat" data-llm-role="general" style="--sc: var(--pk);" role="listitem">
-      <span class="pl-stat-icon">{{ icons.icon("llm", size=20) }}</span>
-      <span class="pl-stat-body">
-        <span class="pl-stat-value">{{ n_general }}</span>
-        <span class="pl-stat-label">general</span>
-      </span>
-    </div>
-    <div class="pl-stat" data-llm-role="system1" style="--sc: var(--pk);" role="listitem">
-      <span class="pl-stat-icon">{{ icons.icon("zap", size=20) }}</span>
-      <span class="pl-stat-body">
-        <span class="pl-stat-value">{{ n_system1 }}</span>
-        <span class="pl-stat-label">system 1</span>
-      </span>
-    </div>
-    <div class="pl-stat {{ 'pl-stat-ok' if routing.enabled else 'pl-stat-off' }}" role="listitem">
-      <span class="pl-stat-icon">{{ icons.icon("check" if routing.enabled else "stop", size=20) }}</span>
-      <span class="pl-stat-body">
-        <span class="pl-stat-value">{{ 'on' if routing.enabled else 'off' }}</span>
-        <span class="pl-stat-label">assistant</span>
-      </span>
-    </div>
-  </div>
-
-  <form data-assistant-form method="post" action="/llms/routing" class="edit-form llm-routing pl-panel" data-llm-routing>
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="pl-panel-head">
-      <span class="pl-card-badge">{{ icons.icon("sliders", size=16) }}</span>
-      <h2>Routing</h2>
-      <span class="pl-status {{ 'is-on' if routing.enabled else 'is-off' }}">
-        <span class="pl-status-dot" aria-hidden="true"></span>{{ 'enabled' if routing.enabled else 'disabled' }}
-      </span>
-    </div>
-
-    <div class="pl-flow" aria-label="Routing: {{ routing.system1 or 'no System 1' }} then {{ routing.general or 'no general LLM' }}">
-      <div class="pl-node {{ 'is-open' if not routing.system1 }}" title="System 1 (decides first)">
-        <span class="pl-node-icon">{{ icons.icon("zap", size=14) }}</span>
-        <span class="pl-node-text">{% if routing.system1 %}{{ routing.system1 }}{% else %}<span class="badge">no system 1</span>{% endif %}</span>
-      </div>
-      <span class="pl-link {{ 'is-off' if not routing.fallback_to_general }}" aria-hidden="true"></span>
-      <div class="pl-node pl-node-engine" title="Confidence threshold{% if not routing.fallback_to_general %} (fallback disabled){% endif %}">
-        <span class="pl-node-icon">{{ icons.icon("sliders", size=14) }}</span>
-        <span class="pl-node-text">&lt; {{ routing.confidence_threshold }}{% if not routing.fallback_to_general %} &middot; no fallback{% endif %}</span>
-      </div>
-      <span class="pl-link {{ 'is-off' if not routing.fallback_to_general }}" aria-hidden="true"></span>
-      <div class="pl-node {{ 'is-open' if not routing.general }}" title="General LLM">
-        <span class="pl-node-icon">{{ icons.icon("llm", size=14) }}</span>
-        <span class="pl-node-text">{% if routing.general %}{{ routing.general }}{% else %}<span class="badge">no general</span>{% endif %}</span>
-      </div>
-    </div>
-
-    <div class="form-row">
-      <label>
-        <input type="checkbox" name="enabled" {% if routing.enabled %}checked{% endif %}>
-        Assistant enabled
-      </label>
-    </div>
-    <div class="form-row">
-      <label for="system1">System 1 (decides first)</label>
-      <select id="system1" name="system1">
-        <option value="">(none)</option>
-        {% for x in system1_choices %}
-          <option value="{{ x.name }}" {% if routing.system1 == x.name %}selected{% endif %}>{{ x.name }} &middot; {{ x.provider }}</option>
-        {% endfor %}
-      </select>
-      <label for="confidence_threshold">Confidence threshold</label>
-      <input type="number" id="confidence_threshold" name="confidence_threshold"
-             min="0" max="1" step="0.05" value="{{ routing.confidence_threshold }}">
-    </div>
-    <div class="form-row">
-      <label for="general">General LLM</label>
-      <select id="general" name="general">
-        <option value="">(none)</option>
-        {% for x in general_choices %}
-          <option value="{{ x.name }}" {% if routing.general == x.name %}selected{% endif %}>{{ x.name }} &middot; {{ x.model or x.provider }}</option>
-        {% endfor %}
-      </select>
-      <label>
-        <input type="checkbox" name="fallback_to_general" {% if routing.fallback_to_general %}checked{% endif %}>
-        Fall back to general when System 1 does not accept
-      </label>
-    </div>
-    <div class="form-row">
-      <label for="max_concurrent_chats">Max concurrent chats</label>
-      <input type="number" id="max_concurrent_chats" name="max_concurrent_chats"
-             min="1" max="64" value="{{ routing.max_concurrent_chats }}">
-      <label for="chat_timeout_seconds">Turn timeout (s)</label>
-      <input type="number" id="chat_timeout_seconds" name="chat_timeout_seconds"
-             min="10" max="1800" value="{{ routing.chat_timeout_seconds }}">
-    </div>
-    <div class="form-row">
-      <label>
-        <input type="checkbox" name="tools_enabled" {% if routing.tools_enabled %}checked{% endif %}>
-        Allow the assistant to call Ovid2 API tools
-      </label>
-      <label for="max_tool_iterations">Max tool steps</label>
-      <input type="number" id="max_tool_iterations" name="max_tool_iterations"
-             min="1" max="20" value="{{ routing.max_tool_iterations }}">
-      <label for="tool_result_max_chars">Tool result cap (chars)</label>
-      <input type="number" id="tool_result_max_chars" name="tool_result_max_chars"
-             min="256" max="200000" value="{{ routing.tool_result_max_chars }}">
-    </div>
-    <div class="form-row">
-      <button type="submit" class="button primary">Save routing</button> {% call help.tip_block() %}Read-only tools (jobs, runs, logs, configs, data space) run automatically with a short-lived token limited to the chatting user's permissions (at most pipeline operator). Actions such as submitting or cancelling a job are shown as proposals you must click <strong>Run</strong> on. No secrets, settings, users or data rows are exposed.{% endcall %}
-    </div>
-  </form>
-
-  <div class="pipeline-group pl-group">
-    <div class="pl-section-head">
-      <span class="pl-group-icon">{{ icons.icon("llm", size=16) }}</span>
-      <span class="group-kind">Connections</span>
-      <span class="group-count">{{ llms | length }}</span>
-      <span class="pl-group-rule" aria-hidden="true"></span>
-    </div>
   {% if llms %}
-    {{ cards.filter("Filter LLM connections…") }}
-    <div class="pl-grid">
+    {{ cards.bar(llms | length | plural("LLM"), placeholder="Search LLMs") }}
+    {% call cards.rows("LLMs") %}
       {% for x in llms %}
-        <article class="pl-card" data-llm-row="{{ x.name }}" data-llm-role="{{ x.role }}">
-          <header class="pl-card-head">
-            <span class="pl-card-badge">{{ icons.icon("zap" if x.role == "system1" else "llm", size=16) }}</span>
-            <div class="pl-card-title">
-              <a href="/llms/{{ x.name }}" class="pl-card-name">{{ x.name }}</a>
-              <span class="pl-card-sub">
-                <span class="pl-kind-label">{{ 'system 1' if x.role == 'system1' else x.role }}</span>
-              </span>
-            </div>
-            {% if routing.general == x.name %}<span class="pl-pill pl-active-pill" title="Active general LLM">general</span>{% endif %}
-            {% if routing.system1 == x.name %}<span class="pl-pill pl-active-pill" title="Active System 1">system 1</span>{% endif %}
-          </header>
-
-          <div class="pl-flow" aria-label="{{ x.name }}: {{ x.provider }} {{ x.model }}">
-            <div class="pl-node pl-node-engine" title="Provider: {{ x.provider }}">
-              <span class="pl-node-icon">{{ icons.icon("api", size=14) }}</span>
-              <span class="pl-node-text">{{ x.provider }}</span>
-            </div>
-            <span class="pl-link" aria-hidden="true"></span>
-            <div class="pl-node {{ 'is-open' if not x.model }}" title="Model: {{ x.model or 'not set' }}">
-              <span class="pl-node-icon">{{ icons.icon("cpu", size=14) }}</span>
-              <span class="pl-node-text">{% if x.model %}{{ x.model }}{% else %}<span class="badge">no model</span>{% endif %}</span>
-            </div>
-            <span class="pl-link" aria-hidden="true"></span>
-            <div class="pl-node {{ 'is-open' if not x.base_url }}" title="Endpoint: {{ x.base_url or 'not set' }}">
-              <span class="pl-node-icon">{{ icons.icon("external", size=14) }}</span>
-              <span class="pl-node-text">{% if x.base_url %}{{ x.base_url }}{% else %}<span class="badge">no endpoint</span>{% endif %}</span>
-            </div>
-          </div>
-
-          <footer class="pl-card-foot">
-            <span class="pl-result" data-llm-cell="{{ x.name }}"><span class="small muted">&mdash;</span></span>
-            <div class="row-actions pl-actions">
-              <button type="button" class="icon-button pl-run" title="Test"
-                      aria-label="Test {{ x.name }}"
-                      data-test-llm="{{ x.name }}" data-assistant-control="test-llm" data-assistant-item="{{ x.name }}" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }}</button>
-              <a href="/llms/{{ x.name }}/edit" class="icon-button"
-                 title="Edit" aria-label="Edit {{ x.name }}">{{ icons.icon("edit", size=15) }}</a>
-            </div>
-          </footer>
-        </article>
+        {% set in_use = x.name in (routing.general, routing.system1) %}
+        {% call cards.row(x.name, href="/llms/" ~ x.name,
+                          sub=[x.model or "No model chosen", x.base_url] | select | join(", "),
+                          meta=(x.provider | type_name) ~ ", " ~ ("System 1" if x.role == "system1" else x.role) ~ (", in use" if in_use else ""),
+                          badge=cards.test_result(x.name),
+                          attrs={"data-llm-row": x.name, "data-llm-role": x.role}) %}
+          <button type="button" class="icon-button is-main" title="Test" aria-label="Test {{ x.name }}"
+                  data-test-llm="{{ x.name }}" data-assistant-control="test-llm"
+                  data-assistant-item="{{ x.name }}" data-assistant-control-kind="probe">{{ icons.icon("activity", size=18) }}</button>
+          <a href="/llms/{{ x.name }}/edit" class="icon-button" title="Edit"
+             aria-label="Edit {{ x.name }}">{{ icons.icon("edit", size=18) }}</a>
+          {% call page.menu("More for " ~ x.name, item=x.name) %}
+            {{ page.menu_post("Delete", "/llms/" ~ x.name ~ "/delete", "trash",
+                              confirm="Delete LLM " ~ x.name ~ "?", danger=True) }}
+          {% endcall %}
+        {% endcall %}
       {% endfor %}
-    </div>
+    {% endcall %}
   {% else %}
-    <div class="pl-empty">
-      <div class="pl-empty-art" aria-hidden="true">
-        <span class="pl-empty-node">{{ icons.icon("zap", size=22) }}</span>
-        <span class="pl-empty-link"></span>
-        <span class="pl-empty-node pl-empty-core">{{ icons.icon("llm", size=26) }}</span>
-      </div>
-      <h2>No LLM connections yet {{ help.tip("You need an OpenAI-compatible base URL (ending in /v1), the model id the endpoint serves, and an API key. Add a System 1 decision model the same way.") }}</h2>
-      <div class="page-actions">
-        <a href="/llms/new?provider=openai_compatible&role=general" class="button primary">{{ icons.icon("plus", size=16) }} General LLM</a>
-        <a href="/llms/new?provider=jev&role=system1" class="button">{{ icons.icon("plus", size=15) }} System 1 LLM</a>
-      </div>
-    </div>
+    {{ cards.empty("No LLMs yet", new_url=new_llm, new_label="New LLM",
+                   help_text="You need the web address of an OpenAI-compatible service (it ends in /v1), the name of a model it serves, and a key.") }}
   {% endif %}
-  </div>
+
+  {% call page.section("Routing", id="routing", help_text="Which model Agent Ovid asks first, how sure that model has to be, and which one answers the rest.") %}
+  <form method="post" action="/llms/routing" class="edit-form" data-assistant-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="pg-check"><label><input type="checkbox" name="enabled"{{ " checked" if routing.enabled }}> Agent Ovid is on</label></p>
+    <div class="pg-flow" role="group" aria-label="Routing">
+      {% call page.flow_field("System 1", "zap", for_id="system1", help_text="Decides first. Leave it empty to send every question to the general model.") %}
+        <select id="system1" name="system1">
+          <option value="">None</option>
+          {% for x in system1_choices %}
+          <option value="{{ x.name }}"{{ " selected" if routing.system1 == x.name }}>{{ x.name }} ({{ x.provider | type_name }})</option>
+          {% endfor %}
+        </select>
+      {% endcall %}
+      {{ page.flow_arrow() }}
+      {% call page.flow_field("Confidence needed", "sliders", for_id="confidence_threshold", help_text="From 0 to 1. A decision System 1 is less sure of goes to the general model.") %}
+        <input type="number" id="confidence_threshold" name="confidence_threshold" min="0" max="1" step="0.05"
+               value="{{ routing.confidence_threshold }}">
+      {% endcall %}
+      {{ page.flow_arrow() }}
+      {% call page.flow_field("General", "llm", for_id="general", help_text="Answers what System 1 does not.") %}
+        <select id="general" name="general">
+          <option value="">None</option>
+          {% for x in general_choices %}
+          <option value="{{ x.name }}"{{ " selected" if routing.general == x.name }}>{{ x.name }} ({{ x.model or (x.provider | type_name) }})</option>
+          {% endfor %}
+        </select>
+      {% endcall %}
+    </div>
+    <p class="pg-check"><label><input type="checkbox" name="fallback_to_general"{{ " checked" if routing.fallback_to_general }}> Ask the general model when System 1 is not sure</label></p>
+    {% set tools %}
+      Agent Ovid can look things up in Ovid2 by itself: runs, logs, settings and the Data Space, with your own rights and at most those of an operator. Anything that changes something is only proposed, and you press <strong>Run</strong>. It never sees secrets, settings of the panel, users or rows of data.
+    {% endset %}
+    <p class="pg-check"><label><input type="checkbox" name="tools_enabled"{{ " checked" if routing.tools_enabled }}> Let Agent Ovid look things up in Ovid2</label> {{ help.tip(tools) }}</p>
+    {% call form.advanced() %}
+      {% call form.fields() %}
+        {% call form.field("Chats at the same time", for_id="max_concurrent_chats") %}
+          <input type="number" id="max_concurrent_chats" name="max_concurrent_chats" min="1" max="64" value="{{ routing.max_concurrent_chats }}">
+        {% endcall %}
+        {% call form.field("Longest answer (seconds)", for_id="chat_timeout_seconds", help_text="An answer that takes longer is stopped.") %}
+          <input type="number" id="chat_timeout_seconds" name="chat_timeout_seconds" min="10" max="1800" value="{{ routing.chat_timeout_seconds }}">
+        {% endcall %}
+        {% call form.field("Look-ups per answer", for_id="max_tool_iterations") %}
+          <input type="number" id="max_tool_iterations" name="max_tool_iterations" min="1" max="20" value="{{ routing.max_tool_iterations }}">
+        {% endcall %}
+        {% call form.field("Longest look-up result (characters)", for_id="tool_result_max_chars", help_text="The rest of a longer result is left out.") %}
+          <input type="number" id="tool_result_max_chars" name="tool_result_max_chars" min="256" max="200000" value="{{ routing.tool_result_max_chars }}">
+        {% endcall %}
+      {% endcall %}
+    {% endcall %}
+    {{ form.section_save("Save routing") }}
+  </form>
+  {% endcall %}
 </section>
 <script src="/static/card_tests.js" defer></script>
 {% endblock %}

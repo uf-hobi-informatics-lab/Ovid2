@@ -2,15 +2,17 @@ id: "3.04"
 name: DC 3.04
 part: part3
 edc_table: Table IB
-description: Fewer than 50% of patients with encounters have a diagnosis
-operator: patient_coverage
+description: >-
+  Less than 50% of patients with encounters have DIAGNOSIS records
+operator: edc_ratio
 source_tables:
   - ENCOUNTER
   - DIAGNOSIS
 params:
-  denominator_table: ENCOUNTER
-  related:
-    - DIAGNOSIS
+  decimals: 1
+  items:
+    - {table: DIAGNOSIS, field: PATID, of: {d: DIA_L3_N, t: DIAGNOSIS, v: PATID, s: DISTINCT_N}, over: {
+        d: ENC_L3_N, t: ENCOUNTER, v: PATID, s: DISTINCT_N}}
 metrics:
   - PATIENT_COVERAGE_PCT
 exception_metrics:
@@ -25,8 +27,8 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 3.04 (Table IB): at least 50% of patients with encounters have at least
-  one DIAGNOSIS record.
+  DC 3.04 (Table IB): patients with DIAGNOSIS records as a share of patients
+  with encounters.
 doc_interpretation: >-
-  PATIENT_COVERAGE_PCT below 50% (EXCEPTION) means diagnosis capture is low
-  relative to the encountered population.
+  PATIENT_COVERAGE_PCT below 50% (EXCEPTION) means most patients seen have
+  none of these records.

@@ -2,51 +2,44 @@ id: "1.08"
 name: DC 1.08
 part: part1
 edc_table: Table IIE
-description: Orphan PATID(s) - a PATID appears in a data table but not in DEMOGRAPHIC
-operator: orphan_fk
+description: >-
+  Tables contain orphan PATIDs (PATIDs that are not present in the DEMOGRAPHIC
+  table)
+operator: edc_ratio
 source_tables:
   - DEMOGRAPHIC
   - ENROLLMENT
   - ENCOUNTER
   - DIAGNOSIS
   - PROCEDURES
+  - DEATH
   - VITAL
   - LAB_RESULT_CM
   - PRESCRIBING
   - DISPENSING
-  - DEATH
   - CONDITION
   - PRO_CM
+  - PCORNET_TRIAL
+  - DEATH_CAUSE
   - MED_ADMIN
   - OBS_CLIN
   - OBS_GEN
-  - IMMUNIZATION
   - HASH_TOKEN
+  - LDS_ADDRESS_HISTORY
+  - IMMUNIZATION
+  - EXTERNAL_MEDS
+  - PAT_RELATIONSHIP
 params:
-  relationships:
-    - {child: ENROLLMENT, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: ENCOUNTER, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: DIAGNOSIS, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: PROCEDURES, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: VITAL, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: LAB_RESULT_CM, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: PRESCRIBING, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: DISPENSING, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: DEATH, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: CONDITION, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: PRO_CM, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: MED_ADMIN, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: OBS_CLIN, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: OBS_GEN, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
-    - {child: IMMUNIZATION, child_key: PATID, parent: DEMOGRAPHIC, parent_key: PATID}
+  percent: false
+  each:
+    rows: {d: XTBL_L3_MISMATCH, s: DISTINCT_N, owner: DEMOGRAPHIC, v: [PATID Orphan, PATID_1 Orphan,
+        PATID_2 Orphan]}
 metrics:
-  - CHILD_ROWS
-  - ORPHAN_ROWS
-  - ORPHAN_PCT
+  - ORPHAN_IDS
 exception_metrics:
-  - ORPHAN_ROWS
+  - ORPHAN_IDS
 thresholds:
-  orphan_rows_gt: 0
+  orphan_ids_gt: 0
 enabled: true
 severity: blocker
 applies_to_cdms: [pcornet_7_0]
@@ -57,6 +50,7 @@ remediation:
   fixers: [patid_orphans]
 doc_summary: >-
   DC 1.08 (Table IIE): every PATID in a data table is present in DEMOGRAPHIC.
+  Counts distinct patients.
 doc_interpretation: >-
-  ORPHAN_ROWS > 0 (EXCEPTION) means a table references a PATID that has no
-  DEMOGRAPHIC record.
+  ORPHAN_IDS > 0 (EXCEPTION) means the table refers to that many patients who
+  have no DEMOGRAPHIC record.

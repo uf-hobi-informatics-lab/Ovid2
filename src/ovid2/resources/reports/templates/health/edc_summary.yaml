@@ -1,7 +1,6 @@
 name: EDC submission summary
 description: >-
-  One-page overview for a data-characterisation submission — headline
-  counts, status mix, per-part breakdown and the checks that need action.
+  One page: headline counts, results per part and the checks that need action.
 layout:
   v: 1
   title: Data-characterisation summary

@@ -6,8 +6,8 @@ audience: [user, admin]
 
 ## In the browser
 
-`/runs/<instance_id>` shows a run's live canvas, timeline and console.
-The **Jobs** page lists every run. See [Jobs & runs](../03-web-panel/jobs.md).
+`/runs/<instance_id>` shows a run's flow and its live console, beside the
+list of runs. The **Runs** page lists every run. See [Runs](../03-web-panel/jobs.md).
 
 The console's *Tables* list shows counts per status, for example
 `12 done · 1 running · 3 waiting · 9 queued`. A table is in the output
@@ -100,7 +100,7 @@ its cluster is removed.
 | What | Where |
 | --- | --- |
 | Event log for one run | `$XDG_RUNTIME_DIR/ovid2/events-<instance_id>.jsonl` (system installs: `/var/run/ovid2/`) |
-| Subprocess console for a web/worker job | the run page's *Console*; files under the web log directory |
+| Subprocess console for a web/worker job | **Worker log** on the run page; files under the web log directory |
 | Service logs | `journalctl -u ovid2-web -u ovid2-web-worker -f` |
 | Daily event archive | the archive directory, one JSONL per day |
 
@@ -112,7 +112,8 @@ jq -c 'select(.kind=="table.failed") | {instance_id, table, error}' \
 
 ## Cancel
 
-- **Web**: click **Cancel** on the run page or in the Jobs list.
+- **Web**: press ■ **Cancel run** in the console of the run's page, or ■ on its line in
+  the [Navigator](../03-web-panel/navigator.md).
 - **API**: `POST /api/v1/jobs/{job_id}/cancel`.
 - **MCP**: `cancel_job`.
 
@@ -144,5 +145,5 @@ normally needs an [overwrite confirmation](overwrite-and-batches.md).
 
 ## E-mail notifications
 
-Fill in *Settings → Notifications* (SMTP host, port, from, to, and a secret
+Fill in *Settings → E-mail* (SMTP host, port, from, to, and a secret
 ref for credentials) to receive batch completion digests.

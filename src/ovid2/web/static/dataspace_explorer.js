@@ -8,12 +8,15 @@
  * storage-type marks (logos.js) so a type reads the same everywhere.
  *
  * Right pane: the selected node —
- *   - root            → storage-type overview + account cards
- *   - account/folder  → sortable listing (name / kind / size / rows / modified)
- *   - table / file    → detail: stats (name, rows, fields, size, last
- *                       modified…), Fields / Sample / Definition tabs and
- *                       an Export dialog (CSV with delimiter + header case,
- *                       Excel, PDF, Word; whole table as a background job).
+ *   - root            → the storage accounts as rows
+ *   - account/folder  → facts and a sortable list (name / kind / size / rows / modified)
+ *   - table / file    → numbers (rows, fields, size) and facts, the tabs
+ *                       Fields / Sample / Definition, and the Export window
+ *                       (CSV, Excel, PDF, Word; a whole table as a run).
+ *
+ * The parts are those of every page (rule U4): the page's title row names
+ * what is open and holds Refresh and Export; facts, number boxes, rows and
+ * tabs use the classes of templates/_page.html and _cards.html.
  *
  * The URL tracks the selection (/dataspace/<account>/<path…>) with
  * history.pushState, so every view is deep-linkable and Back works.
@@ -25,17 +28,6 @@
 import { logoSvg, logoForType } from "/static/logos.js";
 
 const WAREHOUSE_TYPES = new Set(["snowflake", "databricks", "postgres", "mssql"]);
-const TYPE_LABELS = {
-  disc: "Local disc",
-  s3: "Amazon S3",
-  azure_blob: "Azure Blob",
-  gcs: "Google Cloud Storage",
-  snowflake: "Snowflake",
-  databricks: "Databricks",
-  postgres: "PostgreSQL",
-  mssql: "SQL Server",
-  access: "MS Access",
-};
 const DATA_DIR_RE = /\.(csv|tsv|txt|parquet|json|jsonl)(\.gz)?$/i;
 const PREFS_KEY = "ovid2.dataspace.prefs";
 // Table detail tabs a deep link (?tab=) or Agent Ovid may open.
@@ -50,7 +42,7 @@ function esc(v) {
 }
 
 function typeLabel(t) {
-  return TYPE_LABELS[String(t || "").toLowerCase()] || String(t || "unknown");
+  return window.Ovid2Words.typeName(t) || "Unknown";
 }
 
 function fmtBytes(n) {
@@ -69,13 +61,44 @@ function fmtInt(n) {
   return Number(n).toLocaleString();
 }
 
-function fmtDate(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return String(iso);
-  return d.toLocaleString(undefined, {
-    year: "numeric", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit",
-  });
+const when = (value) => window.Ovid2Words.when(value);
+
+function timeHtml(iso) {
+  return iso ? '<time datetime="' + esc(iso) + '">' + esc(when(iso)) + "</time>" : "";
+}
+
+/* The parts of templates/_page.html: facts, a number box, a section. */
+function factsHtml(items) {
+  return '<dl class="pg-facts">' + items.filter((f) => f[1]).map(([label, html, title]) =>
+    '<div class="card card--lite pg-fact"' + (title ? ' title="' + esc(title) + '"' : "") + "><dt>" + esc(label) + "</dt><dd>" + html + "</dd></div>"
+  ).join("") + "</dl>";
+}
+
+function numberHtml(label, value, extra = "") {
+  return '<div class="kpi pg-number"><span class="kpi-value">' + esc(value) + '</span><span class="kpi-label">' + esc(label) + "</span>" + extra + "</div>";
+}
+
+function sectionHtml(inner) {
+  return '<section class="card pg-section">' + inner + "</section>";
+}
+
+function noneHtml(text) {
+  return '<p class="pg-none pg-wrap">' + esc(text) + "</p>";
+}
+
+function errorHtml(text) {
+  return '<p class="flash error pg-wrap" role="alert">' + esc(text) + "</p>";
+}
+
+/* What an entry is, in a word. */
+function kindWord(entry, type) {
+  if (isTableEntry(entry)) return entry.kind === "table" ? "Table" : "Data file";
+  return WAREHOUSE_TYPES.has(type) ? "Schema" : "Folder";
+}
+
+function template(name) {
+  const el = document.querySelector("template[" + name + "]");
+  return el ? el.innerHTML : "";
 }
 
 function parentPath(p) {
@@ -125,6 +148,7 @@ class DataSpaceExplorer {
     this.tree = document.querySelector("[data-ds-tree]");
     this.main = document.querySelector("[data-ds-main]");
     this.crumbs = document.querySelector("[data-role=ds-crumbs]");
+    this.header = document.querySelector(".ds-page > .page-header");
     this.listings = new Map(); // path -> listing body
     this.entries = new Map();  // path -> entry (from a parent listing)
     this.current = null;
@@ -156,6 +180,7 @@ class DataSpaceExplorer {
     this.tree.addEventListener("click", (ev) => this.onTreeClick(ev));
     this.tree.addEventListener("keydown", (ev) => this.onTreeKey(ev));
     this.main.addEventListener("click", (ev) => this.onMainClick(ev));
+    this.header.addEventListener("click", (ev) => this.onMainClick(ev));
     document.addEventListener("click", (ev) => {
       const a = ev.target.closest("a[data-ds-nav]");
       if (!a || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
@@ -217,8 +242,12 @@ class DataSpaceExplorer {
       });
     }
     const sortBtn = document.querySelector("[data-ds-sort]");
-    const sortLabel = document.querySelector("[data-role=ds-sort-label]");
-    const paintSort = () => { sortLabel.textContent = this.prefs.sort === "asc" ? "A→Z" : "Z→A"; };
+    const paintSort = () => {
+      const asc = this.prefs.sort === "asc";
+      for (const i of sortBtn.querySelectorAll("[data-ds-sort-icon]")) i.hidden = i.dataset.dsSortIcon !== (asc ? "asc" : "desc");
+      sortBtn.title = asc ? "Sorted A to Z" : "Sorted Z to A";
+      sortBtn.setAttribute("aria-label", sortBtn.title + ". Turn around");
+    };
     paintSort();
     sortBtn.addEventListener("click", () => {
       this.prefs.sort = this.prefs.sort === "asc" ? "desc" : "asc";
@@ -295,7 +324,7 @@ class DataSpaceExplorer {
   renderTree() {
     const html = [];
     if (!this.accounts.length) {
-      html.push('<li class="tree-msg">No storage accounts are configured. Add one under Storage accounts.</li>');
+      html.push('<li class="tree-msg">No storage accounts yet</li>');
     } else if (this.prefs.group === "type") {
       for (const [t, list] of this.groupedAccounts()) {
         html.push(
@@ -371,7 +400,7 @@ class DataSpaceExplorer {
       return '<li class="tree-msg">' + esc(body.message || "Browsing is not available for this storage type.") + "</li>";
     }
     const entries = body.entries || [];
-    if (!entries.length) return '<li class="tree-msg">' + esc(body.message || "(empty)") + "</li>";
+    if (!entries.length) return '<li class="tree-msg">' + esc(body.message || "Nothing in here") + "</li>";
     const type = body.type;
     const sorted = [...entries].sort((a, b) => {
       const ka = isTableEntry(a) ? 1 : 0, kb = isTableEntry(b) ? 1 : 0;
@@ -499,7 +528,7 @@ class DataSpaceExplorer {
     if (replace) history.replaceState({ dsPath: path }, "", url);
     else if (push && location.pathname !== url) history.pushState({ dsPath: path }, "", url);
     this.renderCrumbs(path);
-    document.title = "Data Space · " + path;
+    this.renderTitle(path);
     this.revealPath(path);
     if (path === "/") return this.renderRoot();
     const entry = await this.entryFor(path);
@@ -520,64 +549,60 @@ class DataSpaceExplorer {
     return this.entries.get(key) || null;
   }
 
+  // The path below the title, once it is longer than the title itself.
   renderCrumbs(path) {
     const parts = path.split("/").filter(Boolean);
     let acc = "";
-    let html = '<a href="/dataspace" data-ds-nav="/">Data Space</a>';
-    for (const p of parts) {
+    this.crumbs.innerHTML = parts.map((p) => {
       acc += "/" + p;
-      html += '<span class="ds-crumb-sep">/</span><a href="/dataspace' + esc(acc) + '" data-ds-nav="' + esc(acc) + '">' + esc(p) + "</a>";
+      return '<span aria-hidden="true">/</span><a href="/dataspace' + esc(acc) + '" data-ds-nav="' + esc(acc) + '">' + esc(p) + "</a>";
+    }).join("");
+    this.crumbs.hidden = parts.length < 2;
+  }
+
+  // The page's title row, as page.header draws it: "Data Space", or
+  // "Data Space / <what is open>".
+  renderTitle(path) {
+    const name = path.split("/").filter(Boolean).pop() || "";
+    this.header.querySelector("h1").innerHTML = name
+      ? '<a class="page-crumb" href="/dataspace" data-ds-nav="/">Data Space</a> <span class="page-crumb-sep" aria-hidden="true">/</span> ' +
+        '<span class="page-name is-item">' + esc(name) + "</span>"
+      : '<span class="page-name">Data Space</span> ' + template("data-ds-help");
+    document.title = (name || "Data Space") + " — Ovid2";
+    this.showButtons();
+  }
+
+  // Which buttons of the title row what is open has.
+  showButtons(...names) {
+    for (const n of ["refresh-list", "refresh-table", "export"]) {
+      this.header.querySelector("[data-ds-" + n + "]").hidden = !names.includes(n);
     }
-    this.crumbs.innerHTML = html;
   }
 
   // ----------------------------------------------------- root view
 
   renderRoot() {
-    const groups = this.groupedAccounts();
-    const total = this.accounts.length;
-    const typeCards = groups.map(([t, list]) =>
-      '<div class="ds-type-card">' +
-      '<span class="ds-type-icon">' + logoSvg(logoForType(t), 28) + "</span>" +
-      '<div><div class="ds-type-name">' + esc(typeLabel(t)) + '</div><div class="muted small">' +
-      list.length + " account" + (list.length === 1 ? "" : "s") + "</div></div></div>"
-    ).join("");
-    const card = (a) =>
-      '<a class="ds-account-card" href="/dataspace' + esc(a.path) + '" data-ds-nav="' + esc(a.path) + '">' +
-      '<span class="ds-type-icon">' + logoSvg(logoForType(a.type), 22) + "</span>" +
-      '<span class="ds-account-body"><span class="ds-account-name mono">' + esc(a.name) + "</span>" +
-      '<span class="muted small">' + esc(typeLabel(a.type)) + "</span></span></a>";
-    let accountsHtml;
-    if (this.prefs.group === "type") {
-      accountsHtml = groups.map(([t, list]) =>
-        '<details class="ds-root-group" open><summary>' + logoSvg(logoForType(t), 16) + " " +
-        esc(typeLabel(t)) + ' <span class="tree-count">' + list.length + "</span></summary>" +
-        '<div class="ds-account-grid">' + list.map(card).join("") + "</div></details>"
-      ).join("");
-    } else {
-      accountsHtml = '<div class="ds-account-grid">' + this.sortedAccounts().map(card).join("") + "</div>";
-    }
-    this.main.innerHTML =
-      '<div class="card">' +
-      '<h2>Storage accounts <span class="tree-count">' + total + "</span> " +
-      (window.Ovid2HelpTip ? window.Ovid2HelpTip.html("Every storage account is a tree of folders — disc, object stores and " +
-        "warehouses alike. Open an account to browse its folders or schemas; open a table to see " +
-        "its fields, row count, a sample of its data and to export it. A folder's full path is the " +
-        "batch id of a run that reads it.") : "") + "</h2>" +
-      '<div class="ds-type-grid">' + typeCards + "</div></div>" +
-      '<div class="card">' + (accountsHtml || '<p class="muted">No storage accounts yet.</p>') + "</div>";
+    if (!this.accounts.length) { this.main.innerHTML = template("data-ds-none"); return; }
+    const accounts = this.prefs.group === "type" ? this.groupedAccounts().flatMap(([, list]) => list) : this.sortedAccounts();
+    this.main.innerHTML = '<ul class="pg-rows" aria-label="Storage accounts">' + accounts.map((a) =>
+      '<li class="card card--lite pg-row"><div class="pg-row-main">' +
+      '<a class="pg-row-name" href="/dataspace' + esc(a.path) + '" data-ds-nav="' + esc(a.path) + '">' + esc(a.name) + "</a>" +
+      '<div class="pg-row-sub">' + esc(typeLabel(a.type)) + "</div></div>" +
+      '<div class="pg-row-meta"></div><div class="pg-row-status"></div><div class="pg-row-actions"></div></li>'
+    ).join("") + "</ul>";
   }
 
   // --------------------------------------------------- folder view
 
   async renderFolder(path) {
-    this.main.innerHTML = '<div class="card ds-loading">Loading ' + esc(path) + "…</div>";
+    this.main.innerHTML = noneHtml("Loading…");
     let body;
     try {
       body = await this.listing(path);
     } catch (err) {
       if (this.current !== path) return;
-      this.main.innerHTML = '<div class="card"><p class="flash error">' + esc(err.message) + "</p></div>";
+      this.main.innerHTML = errorHtml(err.message);
+      this.showButtons("refresh-list");
       return;
     }
     if (this.current !== path) return;
@@ -588,20 +613,22 @@ class DataSpaceExplorer {
   paintFolder() {
     const body = this.folderBody;
     const type = String(body.type || "").toLowerCase();
-    const isAccount = depthOf(body.path) === 1;
-    const icon = isAccount ? logoForType(type) : (WAREHOUSE_TYPES.has(type) ? "schema" : "folder");
-    const meta = [
-      '<span class="ds-chip">' + logoSvg(logoForType(type), 14) + " " + esc(typeLabel(type)) + "</span>",
+    const n = (body.entries || []).length;
+    const facts = [
+      ["Storage account", esc(body.connection || "") + ' <span class="pg-quiet">' + esc(typeLabel(type)) + "</span>"],
+      ["Inside the account", esc(body.location), "The place in the storage account itself"],
+      ["Batch id", esc(body.batch_id), "The batch id of a run that reads this place"],
     ];
-    if (body.location) meta.push('<span class="ds-chip mono">' + esc(body.location) + "</span>");
-    if (body.batch_id) meta.push('<span class="ds-chip" title="Batch id of a run reading this location">batch <span class="mono">' + esc(body.batch_id) + "</span></span>");
-    if (body.address_name) meta.push('<a class="ds-chip" href="/addresses/' + encodeURIComponent(body.address_name) + '">address <span class="mono">' + esc(body.address_name) + "</span></a>");
+    if (body.address_name) {
+      facts.push(["Saved location", '<a href="/addresses/' + encodeURIComponent(body.address_name) + '">' +
+        esc(window.Ovid2Words.place(body.connection, body.location, body.address_name)) + "</a>"]);
+    }
 
     let content;
     if (body.supported === false) {
-      content = '<p class="muted">' + esc(body.message || "Browsing is not available for this storage type.") + "</p>";
-    } else if (!(body.entries || []).length) {
-      content = '<p class="muted">' + esc(body.message || "(empty)") + "</p>";
+      content = noneHtml(body.message || "Folders of this storage type cannot be listed.");
+    } else if (!n) {
+      content = noneHtml(body.message || "Nothing in here.");
     } else {
       const { key, dir } = this.listSort;
       const val = (e) => key === "size" ? (e.size_bytes ?? -1)
@@ -626,47 +653,44 @@ class DataSpaceExplorer {
           (on ? (dir > 0 ? " ▲" : " ▼") : "") + "</button></th>";
       };
       content =
-        '<input type="search" class="ds-filter ds-list-filter" data-ds-list-filter placeholder="Filter this folder…" aria-label="Filter this folder">' +
+        template("data-ds-bar") +
         '<div class="table-wrap"><table class="data-table ds-list"><thead><tr>' +
         th("name", "Name") + th("kind", "Kind") + th("size", "Size", "num") +
-        (anyRows ? th("rows", "Rows", "num") : "") + th("modified", "Last modified") +
+        (anyRows ? th("rows", "Rows", "num") : "") + th("modified", "Last changed") +
         "</tr></thead><tbody>" +
         rows.map((e) => {
-          const kind = isTableEntry(e) ? (e.kind === "table" ? "table" : "data file") : (WAREHOUSE_TYPES.has(type) ? "schema" : "folder");
           return '<tr data-ds-row data-name="' + esc(e.name.toLowerCase()) + '">' +
             '<td><a class="ds-row-link" href="/dataspace' + esc(e.path) + '" data-ds-nav="' + esc(e.path) + '">' +
-            logoSvg(nodeLogo(e, type), 16) + ' <span class="mono">' + esc(e.name) + "</span></a></td>" +
-            "<td>" + esc(kind) + "</td>" +
+            logoSvg(nodeLogo(e, type), 16) + " <span>" + esc(e.name) + "</span></a></td>" +
+            "<td>" + kindWord(e, type) + "</td>" +
             '<td class="num">' + esc(fmtBytes(e.size_bytes)) + "</td>" +
             (anyRows ? '<td class="num">' + esc(fmtInt(e.row_count)) + "</td>" : "") +
-            '<td class="small">' + esc(fmtDate(e.modified_at)) + "</td></tr>";
+            "<td>" + timeHtml(e.modified_at) + "</td></tr>";
         }).join("") +
         "</tbody></table></div>";
     }
-    const n = (body.entries || []).length;
-    this.main.innerHTML =
-      '<div class="card ds-detail-head">' +
-      '<div class="ds-title-row"><span class="ds-title-icon">' + logoSvg(icon, 28) + "</span>" +
-      '<div class="ds-title-text"><h2 class="mono">' + esc(body.path.split("/").filter(Boolean).pop() || "/") + "</h2>" +
-      '<div class="ds-chips">' + meta.join("") + "</div></div>" +
-      '<div class="ds-actions"><span class="muted small">' + n + " item" + (n === 1 ? "" : "s") + "</span>" +
-      '<button type="button" class="button small" data-ds-refresh-list data-assistant-control="refresh-folder"' +
-      ' data-assistant-control-kind="probe">Refresh</button></div></div></div>' +
-      '<div class="card">' + content + "</div>";
+    this.main.innerHTML = factsHtml(facts) + sectionHtml(content);
+    this.countRowsShown();
+    this.showButtons("refresh-list");
+  }
+
+  // "12 items", or "3 of 12 items" while the search hides some.
+  countRowsShown() {
+    const out = this.main.querySelector("[data-list-count]");
+    if (!out) return;
+    const rows = [...this.main.querySelectorAll("[data-ds-row]")];
+    const shown = rows.filter((r) => !r.hidden).length;
+    const all = window.Ovid2Words.plural(rows.length, "item");
+    out.textContent = shown === rows.length ? all : shown + " of " + all;
   }
 
   // ---------------------------------------------------- table view
 
   async renderTable(path, entry) {
-    const type = String(entry.type || "").toLowerCase();
     const wanted = this.wantTab && this.wantTab.path === path ? this.wantTab.tab : null;
     this.wantTab = null;
     this.detail = { path, entry, info: null, sample: null, sampleLimit: 100, tab: wanted || "fields" };
-    this.main.innerHTML =
-      '<div class="card ds-detail-head"><div class="ds-title-row"><span class="ds-title-icon">' + logoSvg("table", 28) +
-      '</span><div class="ds-title-text"><h2 class="mono">' + esc(entry.name) + '</h2><div class="ds-chips">' +
-      '<span class="ds-chip">' + logoSvg(logoForType(type), 14) + " " + esc(typeLabel(type)) + "</span></div></div></div>" +
-      '<div class="ds-loading muted">Reading table metadata…</div></div>';
+    this.main.innerHTML = noneHtml("Reading the table…");
     await this.loadTableInfo(false);
   }
 
@@ -678,7 +702,8 @@ class DataSpaceExplorer {
       d.info = await getJson("/api/v1/dataspace/table?path=" + encodeURIComponent(path) + (refresh ? "&refresh=true" : ""));
     } catch (err) {
       if (this.current !== path) return;
-      this.main.innerHTML = '<div class="card"><h2 class="mono">' + esc(d.entry.name) + '</h2><p class="flash error">' + esc(err.message) + "</p></div>";
+      this.main.innerHTML = errorHtml(err.message);
+      this.showButtons("refresh-table");
       return;
     }
     if (this.current !== path) return;
@@ -691,56 +716,43 @@ class DataSpaceExplorer {
     const t = d.info;
     const type = String(t.type || "").toLowerCase();
     const isDb = !!t.ddl || WAREHOUSE_TYPES.has(type) || type === "access";
-    const chips = [
-      '<span class="ds-chip">' + logoSvg(logoForType(type), 14) + " " + esc(typeLabel(type)) + "</span>",
-      '<span class="ds-chip">' + esc(t.kind === "view" ? "view" : t.format) + "</span>",
-      '<span class="ds-chip mono" title="Data Space path">' + esc(t.path) + "</span>",
+    const facts = [
+      ["Storage account", esc(d.path.split("/").filter(Boolean)[0]) + ' <span class="pg-quiet">' + esc(typeLabel(type)) + "</span>"],
+      ["Kind", esc(t.kind === "view" ? "View" : window.Ovid2Words.label(t.format))],
+      ["Last changed", timeHtml(t.modified_at)],
+      ["Created", timeHtml(t.created_at)],
+      ["Between the values", esc({ "\t": "Tab", ",": "Comma", ";": "Semicolon", "|": "Pipe" }[t.delimiter] || t.delimiter)],
     ];
     if (!t.supported) {
-      this.main.innerHTML =
-        '<div class="card ds-detail-head"><div class="ds-title-row"><span class="ds-title-icon">' + logoSvg("table", 28) +
-        '</span><div class="ds-title-text"><h2 class="mono">' + esc(t.name) + '</h2><div class="ds-chips">' + chips.join("") +
-        '</div></div></div><p class="muted">' + esc(t.message || "Table details are not available for this storage type.") + "</p></div>";
+      this.main.innerHTML = factsHtml(facts) + sectionHtml(noneHtml(t.message || "Tables of this storage type cannot be described."));
+      this.showButtons("refresh-table");
       return;
     }
-    const rows = t.row_count == null ? "—" : fmtInt(t.row_count);
     const estimate = t.row_count != null && !t.row_count_exact;
-    const kpi = (label, value, extra = "") =>
-      '<div class="kpi ds-kpi"><div class="kpi-value">' + value + '</div><div class="kpi-label">' + label + "</div>" + extra + "</div>";
     const countBtn = (!t.row_count_exact || t.row_count == null) && t.previewable
-      ? '<button type="button" class="button small ds-count-btn" data-ds-count data-assistant-control="count-rows"' +
+      ? '<button type="button" class="button small" data-ds-count data-assistant-control="count-rows"' +
         ' data-assistant-control-kind="probe">Count rows</button>' : "";
-    const kpis = [
-      kpi("Rows" + (estimate ? ' <span class="badge status-queued">estimate</span>' : ""), esc(rows), countBtn),
-      kpi("Fields", esc(fmtInt(t.columns.length))),
-      kpi("Size", esc(fmtBytes(t.size_bytes) || "—")),
-      kpi("Last modified", esc(fmtDate(t.modified_at) || "—")),
+    const numbers = [
+      numberHtml(estimate ? "Rows, estimated" : "Rows", t.row_count == null ? "—" : fmtInt(t.row_count), countBtn),
+      numberHtml("Fields", fmtInt(t.columns.length)),
+      numberHtml("Size", fmtBytes(t.size_bytes) || "—"),
     ];
-    if (t.created_at) kpis.push(kpi("Created", esc(fmtDate(t.created_at))));
-    if (t.parts != null) kpis.push(kpi("Part files", esc(fmtInt(t.parts))));
-    if (t.delimiter) kpis.push(kpi("Delimiter", '<span class="mono">' + esc(t.delimiter === "\t" ? "tab" : t.delimiter) + "</span>"));
+    if (t.parts != null) numbers.push(numberHtml("Part files", fmtInt(t.parts)));
 
-    const tabs = [["fields", "Fields (" + t.columns.length + ")"]];
-    if (t.previewable) tabs.push(["sample", "Sample data"]);
+    const tabs = [["fields", "Fields"]];
+    if (t.previewable) tabs.push(["sample", "Sample"]);
     if (isDb || t.ddl) tabs.push(["ddl", "Definition"]);
     if (!tabs.some(([k]) => k === d.tab)) d.tab = "fields";
 
     this.main.innerHTML =
-      '<div class="card ds-detail-head">' +
-      '<div class="ds-title-row"><span class="ds-title-icon">' + logoSvg("table", 28) + "</span>" +
-      '<div class="ds-title-text"><h2 class="mono">' + esc(t.name) + '</h2><div class="ds-chips">' + chips.join("") + "</div></div>" +
-      '<div class="ds-actions">' +
-      '<button type="button" class="button small" data-ds-refresh-table data-assistant-control="refresh-table"' +
-      ' data-assistant-control-kind="probe">Refresh</button>' +
-      (t.previewable ? '<button type="button" class="button primary small" data-ds-export data-assistant-control="off">Export…</button>' : "") +
-      "</div></div>" +
-      (t.message ? '<p class="muted small ds-note">' + esc(t.message) + "</p>" : "") +
-      '<div class="card-grid ds-kpis">' + kpis.join("") + "</div></div>" +
-      '<div class="card"><div class="ds-tabs" role="tablist">' +
-      tabs.map(([k, label]) => '<button type="button" role="tab" class="ds-tab" data-ds-tab="' + k +
+      '<div class="pg-numbers" role="group" aria-label="Numbers">' + numbers.join("") + "</div>" + factsHtml(facts) +
+      (t.message ? '<p class="pg-note ds-note pg-wrap">' + esc(t.message) + "</p>" : "") +
+      '<div class="page-tabs" role="tablist" aria-label="Parts of the table">' +
+      tabs.map(([k, label]) => '<button type="button" role="tab" class="page-tab" data-ds-tab="' + k +
         '" data-assistant-control="table-tab" data-assistant-label="Table tab" data-assistant-item="' + k +
         '" aria-selected="' + (k === d.tab) + '">' + esc(label) + "</button>").join("") +
-      '</div><div class="ds-tab-body" data-ds-tab-body role="tabpanel"></div></div>';
+      '</div><section class="card pg-section" data-ds-tab-body role="tabpanel"></section>';
+    this.showButtons(...(t.previewable ? ["refresh-table", "export"] : ["refresh-table"]));
     this.paintTab();
   }
 
@@ -751,52 +763,51 @@ class DataSpaceExplorer {
     if (!bodyEl) return;
     for (const b of this.main.querySelectorAll("[data-ds-tab]")) b.setAttribute("aria-selected", String(b.dataset.dsTab === d.tab));
     if (d.tab === "fields") {
-      if (!t.columns.length) { bodyEl.innerHTML = '<p class="muted">No fields reported.</p>'; return; }
+      if (!t.columns.length) { bodyEl.innerHTML = noneHtml("The storage account names no fields."); return; }
       const anyNull = t.columns.some((c) => c.nullable != null);
       bodyEl.innerHTML =
-        '<div class="table-wrap"><table class="data-table ds-fields"><thead><tr><th class="num">#</th><th>Field</th><th>Type</th>' +
-        (anyNull ? "<th>Nullable</th>" : "") + "</tr></thead><tbody>" +
-        t.columns.map((c, i) => '<tr><td class="num muted">' + (i + 1) + '</td><td class="mono">' + esc(c.name) +
-          '</td><td class="mono small">' + esc(c.type) + "</td>" +
-          (anyNull ? "<td>" + (c.nullable == null ? "" : c.nullable ? "yes" : "no") + "</td>" : "") + "</tr>").join("") +
+        '<div class="table-wrap"><table class="data-table"><thead><tr><th class="num">No.</th><th>Field</th><th>Type</th>' +
+        (anyNull ? "<th>May be empty</th>" : "") + "</tr></thead><tbody>" +
+        t.columns.map((c, i) => '<tr><td class="num pg-quiet">' + (i + 1) + "</td><td>" + esc(c.name) +
+          "</td><td>" + esc(c.type) + "</td>" +
+          (anyNull ? "<td>" + (c.nullable == null ? "" : c.nullable ? "Yes" : "No") + "</td>" : "") + "</tr>").join("") +
         "</tbody></table></div>";
       return;
     }
     if (d.tab === "ddl") {
       bodyEl.innerHTML = t.ddl
-        ? '<div class="ds-ddl-actions"><button type="button" class="button small" data-ds-copy-ddl data-assistant-control="off">Copy</button></div>' +
-          '<pre class="ds-ddl mono"><code>' + esc(t.ddl) + "</code></pre>"
-        : '<p class="muted">The storage type did not report a table definition.</p>';
+        ? '<div class="ds-sample-bar"><button type="button" class="button small" data-ds-copy-ddl data-assistant-control="off">Copy</button></div>' +
+          '<pre class="code-preview"><code>' + esc(t.ddl) + "</code></pre>"
+        : noneHtml("The storage account gives no definition of this table.");
       return;
     }
     // sample
     const limitSel =
-      '<label class="ds-inline small">Rows <select data-ds-sample-limit data-assistant-control="sample-rows" aria-label="Sample rows">' +
+      '<label class="ds-rows">Rows <select data-ds-sample-limit data-assistant-control="sample-rows" aria-label="Sample rows">' +
       [25, 100, 500].map((n) => '<option value="' + n + '"' + (n === d.sampleLimit ? " selected" : "") + ">" + n + "</option>").join("") +
       '</select></label><button type="button" class="button small" data-ds-sample-reload data-assistant-control="reload-sample"' +
       ' data-assistant-control-kind="probe">Reload</button>';
     if (!d.sample) {
-      bodyEl.innerHTML = '<div class="ds-sample-bar">' + limitSel + '</div><p class="muted ds-loading">Reading a sample…</p>';
+      bodyEl.innerHTML = '<div class="ds-sample-bar">' + limitSel + "</div>" + noneHtml("Reading a sample…");
       this.loadSample();
       return;
     }
     const s = d.sample;
     if (s.supported === false) {
-      bodyEl.innerHTML = '<p class="muted">' + esc(s.message || "Sampling is not available for this storage type.") + "</p>";
+      bodyEl.innerHTML = noneHtml(s.message || "This storage type gives no sample.");
       return;
     }
     if (s.error) {
-      bodyEl.innerHTML = '<div class="ds-sample-bar">' + limitSel + '</div><p class="flash error">' + esc(s.error) + "</p>";
+      bodyEl.innerHTML = '<div class="ds-sample-bar">' + limitSel + "</div>" + errorHtml(s.error);
       return;
     }
     const cell = (v) => v == null ? '<td class="ds-null">NULL</td>' : "<td>" + esc(typeof v === "object" ? JSON.stringify(v) : v) + "</td>";
     bodyEl.innerHTML =
       '<div class="ds-sample-bar">' + limitSel +
-      '<span class="muted small">' + s.rows.length + " row" + (s.rows.length === 1 ? "" : "s") +
-      (s.truncated ? " shown (more in the table)" : "") + "</span></div>" +
-      '<div class="table-wrap ds-sample-wrap"><table class="data-table ds-sample"><thead><tr><th class="num">#</th>' +
-      s.columns.map((c) => '<th class="mono">' + esc(c) + "</th>").join("") + "</tr></thead><tbody>" +
-      s.rows.map((r, i) => '<tr><td class="num muted">' + (i + 1) + "</td>" + r.map(cell).join("") + "</tr>").join("") +
+      '<span class="pg-count">' + (s.truncated ? "The first " : "") + window.Ovid2Words.plural(s.rows.length, "row") + "</span></div>" +
+      '<div class="table-wrap is-tall" tabindex="0" role="region" aria-label="Sample"><table class="data-table ds-sample"><thead><tr><th class="num">No.</th>' +
+      s.columns.map((c) => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" +
+      s.rows.map((r, i) => '<tr><td class="num pg-quiet">' + (i + 1) + "</td>" + r.map(cell).join("") + "</tr>").join("") +
       "</tbody></table></div>";
   }
 
@@ -831,8 +842,7 @@ class DataSpaceExplorer {
     } catch (err) {
       btn.disabled = false;
       btn.textContent = "Count rows";
-      btn.title = err.message;
-      btn.insertAdjacentHTML("afterend", '<div class="flash error small">' + esc(err.message) + "</div>");
+      window.Ovid2Say(err.message, "error");
     }
   }
 
@@ -886,10 +896,8 @@ class DataSpaceExplorer {
       if (!ev.target.matches("[data-ds-list-filter]")) return;
       const q = ev.target.value.trim().toLowerCase();
       for (const tr of this.main.querySelectorAll("[data-ds-row]")) tr.hidden = !!q && !tr.dataset.name.includes(q);
+      this.countRowsShown();
     });
-    for (const b of this.modal.querySelectorAll("[data-ds-export-close]")) b.addEventListener("click", () => this.closeExport());
-    this.modal.addEventListener("click", (ev) => { if (ev.target === this.modal) this.closeExport(); });
-    document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !this.modal.hidden) this.closeExport(); });
     this.form.addEventListener("change", () => this.syncExportForm());
     this.form.addEventListener("submit", (ev) => { ev.preventDefault(); this.runExport(); });
   }
@@ -899,15 +907,9 @@ class DataSpaceExplorer {
     this.modal.querySelector("[data-role=ds-export-name]").textContent = t.name;
     this.form.reset();
     this.hideExportMessages();
-    this.modal.hidden = false;
-    document.body.classList.add("modal-open");
     this.syncExportForm(true);
+    window.Ovid2Dialog.open("ds-export");
     this.form.querySelector("input[name=format]").focus();
-  }
-
-  closeExport() {
-    this.modal.hidden = true;
-    document.body.classList.remove("modal-open");
   }
 
   hideExportMessages() {
@@ -940,9 +942,8 @@ class DataSpaceExplorer {
     const known = t.row_count != null ? Number(t.row_count) : null;
     if (reset || !limit.value || Number(limit.value) > cap) limit.value = String(known != null ? Math.max(1, Math.min(known, cap)) : cap);
     const note = f.querySelector("[data-role=ds-limit-note]");
-    note.textContent = asJob
-      ? "(whole table — runs as a job)"
-      : "(max " + fmtInt(cap) + " for " + fmt.toUpperCase() + (known != null && known > cap ? "; table has " + fmtInt(known) : "") + ")";
+    note.textContent = asJob ? "Every row"
+      : "At most " + fmtInt(cap) + (known != null && known > cap ? " of " + fmtInt(known) : "");
   }
 
   exportOptions() {
@@ -965,14 +966,14 @@ class DataSpaceExplorer {
     const okEl = this.modal.querySelector("[data-role=ds-export-ok]");
     this.hideExportMessages();
     if (o.format === "csv" && (!o.delimiter || o.delimiter.length !== 1) && o.delimiter !== "tab") {
-      errEl.textContent = "The delimiter must be a single character.";
+      errEl.textContent = "Type the one character that goes between the values.";
       errEl.hidden = false;
       return;
     }
     const go = this.form.querySelector("[data-ds-export-go]");
     go.disabled = true;
     const label = go.textContent;
-    go.textContent = o.asJob ? "Queueing…" : "Exporting…";
+    go.textContent = o.asJob ? "Starting…" : "Exporting…";
     try {
       if (o.asJob) {
         const r = await fetch("/api/v1/dataspace/table/export-jobs", {
@@ -983,8 +984,8 @@ class DataSpaceExplorer {
         });
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error((body && body.detail) || "HTTP " + r.status);
-        okEl.innerHTML = "Export job queued. Follow it on <a href=\"/runs/" + encodeURIComponent(body.instance_id) +
-          '">its run page</a>; the download link appears there when it finishes.';
+        okEl.innerHTML = "The export has started. The file will be on <a href=\"/runs/" + encodeURIComponent(body.instance_id) +
+          '">the page of its run</a>.';
         okEl.hidden = false;
       } else {
         const q = new URLSearchParams({ path, format: o.format, delimiter: o.delimiter, header_case: o.header_case });

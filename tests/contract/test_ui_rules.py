@@ -321,11 +321,10 @@ _MAX_NOTE_WORDS = 8
 #: confirmation text the operator must read without hovering. Keyed by
 #: template → substrings that identify the paragraph.
 _U3_ALLOW: dict[str, tuple[str, ...]] = {
-    "login.html": ('role="alert"', "Sealed local-admin fallback"),
-    "pending.html": ("pending approval", "activates your account"),
+    "login.html": ('role="alert"',),
+    "pending.html": ("activates your account", "if this is a mistake"),
     "overwrite_confirm.html": ("overwrite", "replace", "keep the existing data"),
-    "_terminal_pane.html": ("existing data", "overwrite", "keep the existing data"),
-    "install.html": ("On-disk keys", "No <code>ovid2_pipelines", "Finish the pending steps"),
+    "_run_console.html": ("already holds",),
     "install_image_build.html": ("No log output yet",),
     "cdms.html": ("This is unusual",),
 }

@@ -1,0 +1,67 @@
+{#
+  Running a saved pipeline now (rule U4): the "Run" button and the window
+  behind it, for the Pipelines list and a pipeline's own page.
+
+      {% import "_run_window.html" as run with context %}
+      {{ run.button(p) }}                       in a row
+      {{ run.button(p, text="Run…") }}          in a title row
+      {{ run.window() }}                        once per page
+      <script src="/static/location_picker.js" type="module"></script>
+      <script src="/static/pipeline_run.js" type="module"></script>
+
+  The window asks for what the pipeline leaves open and nothing else: its
+  input, its output, and the tables of a copy or a move. Without scripts the
+  button starts the run, and the server asks on Run a pipeline.
+#}
+{% import "_icons.html" as icons %}
+{% import "_io.html" as io %}
+{% import "_page.html" as page with context %}
+{% import "_form.html" as form with context %}
+
+{#- ``all_tables``: the input can list its tables, so naming none runs all. -#}
+{%- macro button(p, all_tables=False, text="") -%}
+{%- set asks = (["input"] if not p.input_address else []) + (["output"] if not p.output_address else [])
+             + (["tables"] if kind_spec(p.kind).tables_mode == "explicit" else []) -%}
+<form method="post" action="/pipelines/{{ p.name | urlencode }}/run">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" data-assistant-control="off" class="{{ 'button primary' if text else 'icon-button is-main' }}"
+          {%- if not text %} title="Run" aria-label="Run {{ p.name }}"{% endif %}
+          data-run-pipeline="{{ p.name }}" data-run-asks="{{ asks | join(' ') }}" data-run-tables="{{ p.tables | join(' ') }}"
+          {%- if all_tables %} data-run-all-tables{% endif %}>
+    {{- icons.icon("play", size=16 if text else 18) }}{% if text %} {{ text }}{% endif -%}
+  </button>
+</form>
+{%- endmacro -%}
+
+{%- macro _wrong(text) -%}<p class="pg-field-error" data-run-error hidden>{{ text }}</p>{%- endmacro -%}
+
+{#- ``flow`` is the pipeline's line "input → engine → output"; in a list the
+    script copies it from the row. -#}
+{%- macro window(name="", flow="") -%}
+{%- set title -%}Run <span class="page-name is-item" data-run-name>{{ name }}</span>{%- endset -%}
+{%- set go -%}{{ icons.icon("play", size=16) }} Run{%- endset -%}
+{% call page.dialog("run-pipeline", title, wide=True) %}
+  <form method="post" data-assistant-form="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="pg-quiet" data-run-flow>{{ flow }}</p>
+    {% call form.fields() %}
+      {% call form.field("Input", wide=True, attrs={"data-run-ask": "input", "hidden": ""},
+                         help_text="The folder, or DATABASE/SCHEMA in a warehouse, this run reads. Its path becomes the batch id of the run.") %}
+        {{ io.browse("run-input", "input", address_field="input_address") }}
+        {{ _wrong("Choose the input.") }}
+      {% endcall %}
+      {% call form.field("Output", wide=True, attrs={"data-run-ask": "output", "hidden": ""},
+                         help_text="The folder, or DATABASE/SCHEMA in a warehouse, this run writes.") %}
+        {{ io.browse("run-output", "output", address_field="output_address") }}
+        {{ _wrong("Choose the output.") }}
+      {% endcall %}
+      {% call form.field("Tables", for_id="run-tables", wide=True, attrs={"data-run-ask": "tables", "hidden": ""},
+                         help_text="The tables to transfer, with a space between them. NAME=PATTERN takes a table whose file has another name, like HASH_TOKEN=*tokens*.") %}
+        <input type="text" id="run-tables" name="tables" autocomplete="off" disabled>
+        {{ _wrong("Name at least one table.") }}
+      {% endcall %}
+    {% endcall %}
+    {{ page.dialog_actions(go) }}
+  </form>
+{% endcall %}
+{%- endmacro -%}

@@ -14,8 +14,8 @@ Space path** of the input location:
 | folder `landing/2026_03` in account `inbox` | `inbox/landing/2026_03` |
 | Snowflake `CHAR_DEMO.PUBLIC` in account `warehouse` | `warehouse/CHAR_DEMO/PUBLIC` |
 
-The web, API and MCP derive it for you, and the Submit page shows it
-read-only. On the CLI you pass `--batch_id`. It is **only a label**: it
+The web, API and MCP derive it for you, and a run's page shows it
+under *Reads*. On the CLI you pass `--batch_id`. It is **only a label**: it
 is never used to build a read or write path.
 
 ## The overwrite gate
@@ -27,8 +27,8 @@ already holds tables, and asks you to confirm if it does.
 | Surface | How to confirm |
 | --- | --- |
 | CLI | add `--overwrite` |
-| Web Submit | the *Overwrite existing data?* page lists the tables. Confirm, or go back. |
-| Web run page (launch / rerun) | an in-page dialog lists the tables. *Cancel* sends nothing. |
+| *Run a pipeline* | the *Overwrite the output?* page names the tables. Confirm, or cancel. |
+| A run's page (**Run** / **Rerun**) | a window names the tables. *Cancel* sends nothing. |
 | REST API | without `confirm_overwrite: true` the API answers **`409 overwrite_required`** with the table list |
 | MCP / assistant | the confirmation becomes a **`run.overwrite` approval** that a human must grant |
 | Scheduled / watch configs | set `allow_overwrite` on the config |
@@ -36,7 +36,7 @@ already holds tables, and asks you to confirm if it does.
 Which tables count:
 
 - `copy` and `move` count only the tables they will write;
-- `health` counts only `dcq_results`;
+- `health` and `dq_checks` count only `dcq_results` and `dcq_characterization`;
 - other kinds count every table at the output location.
 
 > [!CAUTION]

@@ -2,33 +2,28 @@ id: "1.20"
 name: DC 1.20
 part: part1
 edc_table: Table IIG
-description: More than 5% of LOINC records are LOINC panel codes
-operator: panel_loinc_rate
+description: >-
+  More than 5% of LOINC records in the LAB_RESULT_CM, PRO_CM, and OBS_CLIN
+  tables are panel codes based on the LOINC panel type
+operator: edc_ratio
 source_tables:
   - LAB_RESULT_CM
   - OBS_CLIN
   - PRO_CM
 na_when_empty:
   - LAB_RESULT_CM
-  - OBS_GEN
   - OBS_CLIN
+  - PRO_CM
 params:
-  loinc_column: LAB_LOINC
-  # Curated panel-LOINC reference (subset). The authoritative PCORnet package
-  # ships the full LOINC panel list; extend this list from that reference.
-  panel_loincs:
-    - "24323-8"
-    - "24356-8"
-    - "24357-6"
-    - "24362-6"
-    - "57021-8"
-    - "57782-5"
-    - "58410-2"
-    - "24320-4"
-    - "24321-2"
-    - "24322-0"
+  reference: LOINC
+  items:
+    - {table: LAB_RESULT_CM, field: LAB_LOINC, source: LAB_L3_LOINC, of: {d: LAB_L3_LOINC, t: LAB_RESULT_CM,
+        cv: PANEL_TYPE, x: Panel}, over: {d: LAB_L3_LOINC, t: LAB_RESULT_CM, cv: PANEL_TYPE, x: LOINC}}
+    - {table: OBS_CLIN, field: OBSCLIN_CODE, source: OBSCLIN_L3_LOINC, of: {d: OBSCLIN_L3_LOINC, t: OBS_CLIN,
+        cv: PANEL_TYPE, x: Panel}, over: {d: OBSCLIN_L3_LOINC, t: OBS_CLIN, cv: PANEL_TYPE, x: LOINC}}
+    - {table: PRO_CM, field: PRO_CODE, source: PROCM_L3_LOINC, of: {d: PROCM_L3_LOINC, t: PRO_CM,
+        cv: PANEL_TYPE, x: Panel}, over: {d: PROCM_L3_LOINC, t: PRO_CM, cv: PANEL_TYPE, x: LOINC}}
 metrics:
-  - LOINC_ROWS
   - PANEL_LOINC_PCT
 exception_metrics:
   - PANEL_LOINC_PCT
@@ -43,8 +38,9 @@ remediation:
     panel codes with panel_loinc_remover (or move them with loinc_mover).
   fixers: [panel_loinc_remover, loinc_mover]
 doc_summary: >-
-  DC 1.20 (Table IIG): fewer than 5% of LOINC-coded records use a LOINC
-  panel/order code (panels do not carry individual results).
+  DC 1.20 (Table IIG): at most 5% of LOINC-coded records carry a panel code. A
+  panel groups several tests, so it says nothing about the one result
+  recorded.
 doc_interpretation: >-
-  PANEL_LOINC_PCT above 5% (EXCEPTION) means panel-order LOINCs are common in
-  a results table and should be split into component results.
+  PANEL_LOINC_PCT above 5% (EXCEPTION) means panel codes stand where the code
+  of the single test belongs.

@@ -1,23 +1,42 @@
 /*
- * Workflow run view — /workflows/<name>/runs/<run_id>.
+ * One run of a workflow — /workflows/<name>/runs/<run_id>.
  *
- * Draws the run's frozen definition read-only with every step coloured
- * by its state and polls GET /api/v1/workflow-runs/<id> every 2.5 s while
- * the run is active. The side list shows each step's job link, error and
- * rollback action; Cancel / Retry rollback / Run again call the JSON API.
+ * Draws the run's frozen definition read-only, every step coloured by its
+ * state, and one row per step below it (a copy of the row in the page's
+ * <template>). While the run is active both follow
+ * GET /api/v1/workflow-runs/<id>, read every 2.5 s. Cancel, undo and Rerun
+ * call the JSON API. Words, dates and lengths of time: Ovid2Words.
  */
 import {
-  PanZoom, bounds, drawGraph, esc, layout, measure, mountCanvas, whenFontsReady,
+  PanZoom, bounds, drawGraph, layout, measure, mountCanvas, whenFontsReady,
 } from "/static/workflow_graph.js";
 import { summarise } from "/static/workflow_conditions.js";
 
 const root = document.getElementById("wf-run");
+const words = window.Ovid2Words;
 const NAME = root.dataset.name;
 const RUN_ID = root.dataset.runId;
 const CAN_RUN = root.dataset.canRun === "true";
+// The clock counts from the server's times, so it uses the server's clock.
+const SKEW_MS = Number(root.dataset.serverNow) - Date.now() || 0;
 const catalog = JSON.parse(document.getElementById("wf-catalog").textContent || "{}");
 const PIPES = Object.fromEntries((catalog.pipelines || []).map((p) => [p.name, p]));
 const CONDS = catalog.conditions || {};
+const ACTIVE = new Set(["running", "stopping", "rolling_back", "finishing"]);
+const OVER = new Set(["done", "failed", "cancelled", "skipped", "rolled_back", "rollback_failed"]);
+const UNDO = {
+  drop: "Removing the new tables.",
+  restore: "Putting the overwritten tables back.",
+  "drop-backup": "Removing the backup.",
+  "nothing to undo": "Nothing to undo.",
+};
+
+let run = JSON.parse(document.getElementById("wf-run-initial").textContent || "{}");
+const $ = (sel) => root.querySelector(sel);
+
+const svg = $("[data-wf-canvas]");
+const { layer, graph } = mountCanvas(svg);
+const pz = new PanZoom(svg, layer);
 
 function edgeLabel(e) {
   const on = e.on || "success";
@@ -27,13 +46,6 @@ function edgeLabel(e) {
   if (e.when) return { text: e.label || "if", cls: "is-cond", title: summarise(e.when, CONDS) };
   return null;
 }
-let run = JSON.parse(document.getElementById("wf-run-initial").textContent || "{}");
-const ACTIVE = new Set(["running", "stopping", "rolling_back", "finishing"]);
-const $ = (sel) => root.querySelector(sel);
-
-const svg = $("[data-wf-canvas]");
-const { layer, graph } = mountCanvas(svg);
-const pz = new PanZoom(svg, layer);
 
 function model() {
   const d = run.definition || { steps: [], edges: [], trigger: { type: run.trigger } };
@@ -42,6 +54,11 @@ function model() {
 
 function stepRun(id) {
   return (run.steps || []).find((s) => s.step_id === id) || {};
+}
+
+function stepName(id) {
+  const def = model().steps.find((s) => s.id === id);
+  return def ? def.label || def.pipeline : id;
 }
 
 /* What the graph shows for each step / link (also what sizes them). */
@@ -76,59 +93,92 @@ function draw() {
   const decisions = Object.fromEntries((run.edges || []).map((d) => [`${d.from}\u2192${d.to}`, d]));
   drawGraph(graph, m, pos, Object.assign(ctx, { status, decisions, sizes }));
   // The canvas is as large as the graph; the stage scrolls when it is larger.
+  const first = !pz.box;
   pz.setContent(box);
+  // One that is only a little too wide opens smaller, so every step shows.
+  const room = (pz.scroller.clientWidth - 2 * pz.pad) / box.w;
+  if (first && room < 1 && room >= 0.7) pz.fit(box);
 }
 
-const ACTION_LABEL = {
-  drop: "removing new tables",
-  restore: "restoring overwritten tables",
-  "drop-backup": "removing backup",
-  "nothing to undo": "nothing to undo",
-};
+/* The step's flow as in every list: input → engine → output. */
+function fillFlow(row, step) {
+  const def = model().steps.find((s) => s.id === step.step_id) || {};
+  const io = graphCtx().resolveIO({ ...def, id: step.step_id });
+  const pipe = PIPES[step.pipeline] || {};
+  const sides = row.querySelectorAll(".pg-flowline-side");
+  sides[0].textContent = io.input || "chosen when it starts";
+  sides[1].textContent = (def.overrides || {}).engine || pipe.engine || "default engine";
+  sides[2].textContent = io.output || "chosen when it starts";
+}
 
-function renderSide() {
-  const pill = $("[data-run-status]");
-  pill.className = `wf-run-pill status-${run.status}`;
-  pill.innerHTML = `<span class="wf-run-dot" aria-hidden="true"></span>${esc(String(run.status).replace(/_/g, " "))}`;
+/* What happened after a step, when not every link simply held. */
+function branches(stepId) {
+  const out = (run.edges || []).filter((d) => d.from === stepId);
+  if (out.every((d) => d.taken && /^on (success|always)$/.test(d.reason))) return "";
+  const list = (taken) => out.filter((d) => d.taken === taken).map((d) => `${stepName(d.to)} (${d.reason})`).join(", ");
+  const next = list(true), not = list(false);
+  return [next && `Next: ${next}.`, not && `Not taken: ${not}.`].filter(Boolean).join(" ");
+}
+
+function sentence(text) {
+  const t = String(text || "").trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".") : "";
+}
+
+function fillNote(row, step) {
+  const note = row.querySelector(".pg-row-note");
+  const saved = (step.pre_existing_tables || []).length;
+  const parts = [
+    sentence(step.error),
+    sentence(step.reason),
+    saved ? `Backed up ${words.plural(saved, "table")} it overwrites.` : "",
+    UNDO[step.rollback_action] || sentence(step.rollback_action),
+    branches(step.step_id),
+  ].filter(Boolean);
+  note.hidden = !parts.length;
+  note.classList.toggle("is-error", Boolean(step.error));
+  note.textContent = parts.join(" ");
+}
+
+function stepRow(step) {
+  const row = root.querySelector("template[data-step-row]").content.firstElementChild.cloneNode(true);
+  const name = row.querySelector(".pg-row-name");
+  row.dataset.step = step.step_id;
+  name.textContent = stepName(step.step_id);
+  if (step.instance_id) name.href = `/runs/${encodeURIComponent(step.instance_id)}`;
+  else name.removeAttribute("href");
+  fillFlow(row, step);
+  fillNote(row, step);
+  const began = step.started_at ? words.when(step.started_at) : "";
+  const took = step.started_at && step.ended_at
+    ? words.duration((Date.parse(step.ended_at) - Date.parse(step.started_at)) / 1000) : "";
+  row.querySelector(".pg-row-meta").textContent = [began, took].filter(Boolean).join(", ");
+  words.paintStatus(row.querySelector("[data-status]"), step.status);
+  return row;
+}
+
+function clock() {
+  const began = Date.parse(run.started_at || run.created_at);
+  const end = run.ended_at ? Date.parse(run.ended_at) : Date.now() + SKEW_MS;
+  $("[data-run-elapsed]").textContent = words.duration(Math.max(0, end - began) / 1000);
+}
+
+function render() {
+  words.paintStatus($("[data-run-status]"), run.status);
   const err = $("[data-run-error]");
   err.hidden = !run.error;
-  err.textContent = run.error || "";
-  if (run.ended_at) $("[data-run-ended]").textContent = new Date(run.ended_at).toLocaleString();
-  const order = (model().steps || []).map((s) => s.id);
+  err.textContent = sentence(run.error);
+  const order = model().steps.map((s) => s.id);
   const steps = [...(run.steps || [])].sort((a, b) => order.indexOf(a.step_id) - order.indexOf(b.step_id));
-  $("[data-run-steps]").innerHTML = steps.map((s) => {
-    const def = model().steps.find((x) => x.id === s.step_id) || {};
-    const job = s.instance_id
-      ? `<a href="/runs/${encodeURIComponent(s.instance_id)}" class="small">open job</a>` : "";
-    const action = s.rollback_action
-      ? `<div class="wf-step-rb small">${esc(ACTION_LABEL[s.rollback_action] || s.rollback_action)}</div>` : "";
-    const pre = s.pre_existing_tables && s.pre_existing_tables.length
-      ? `<div class="small">backed up ${s.pre_existing_tables.length} existing table(s)</div>` : "";
-    return `<li class="wf-run-step status-${esc(s.status)}">` +
-      `<span class="wf-run-step-dot" aria-hidden="true"></span>` +
-      `<div class="wf-run-step-body"><div class="wf-run-step-head"><strong>${esc(def.label || s.pipeline)}</strong>` +
-      `<span class="wf-run-pill status-${esc(s.status)}">${esc(String(s.status).replace(/_/g, " "))}</span></div>` +
-      `<div class="mono small">${esc(s.input_address || "")} \u2192 ${esc(s.output_address || "")}</div>` +
-      pre + action + (s.error ? `<div class="wf-step-err small">${esc(s.error)}</div>` : "") +
-      (s.reason ? `<div class="wf-step-reason small">${esc(s.reason)}</div>` : "") +
-      branches(s.step_id) + job +
-      `</div></li>`;
-  }).join("");
+  $("[data-run-steps]").replaceChildren(...steps.map(stepRow));
+  $("[data-run-progress]").textContent = ACTIVE.has(run.status)
+    ? `${steps.filter((s) => OVER.has(s.status)).length} of ${steps.length}` : steps.length;
+  clock();
   if (CAN_RUN) {
     $("[data-run-act=cancel]").hidden = !ACTIVE.has(run.status) || run.status === "rolling_back";
     $("[data-run-act=rollback]").hidden = run.status !== "rollback_failed";
     $("[data-run-act=rerun]").hidden = ACTIVE.has(run.status);
   }
-}
-
-function branches(stepId) {
-  const out = (run.edges || []).filter((d) => d.from === stepId);
-  if (!out.length || out.every((d) => d.taken && /^on (success|always)$/.test(d.reason))) return "";
-  const name = (id) => { const s = model().steps.find((x) => x.id === id); return s ? (s.label || s.pipeline) : id; };
-  return `<ul class="wf-run-branches small">` + out.map((d) =>
-    `<li class="${d.taken ? "is-taken" : "is-not-taken"}" title="${esc(d.reason)}">` +
-    `<span aria-hidden="true">${d.taken ? "\u2713" : "\u2715"}</span> ${esc(name(d.to))}` +
-    `<span class="mono"> \u2014 ${esc(d.reason)}</span></li>`).join("") + `</ul>`;
 }
 
 async function call(method, path) {
@@ -143,9 +193,9 @@ async function call(method, path) {
 
 async function poll() {
   try {
+    const before = JSON.stringify(run);
     run = await call("GET", `/workflow-runs/${encodeURIComponent(RUN_ID)}`);
-    draw();
-    renderSide();
+    if (JSON.stringify(run) !== before) { draw(); render(); }
   } catch (_e) { /* keep last state */ }
   if (ACTIVE.has(run.status)) window.setTimeout(poll, 2500);
 }
@@ -160,7 +210,7 @@ root.addEventListener("click", async (ev) => {
     }
     const act = b.dataset.runAct;
     if (act === "cancel") {
-      if (!window.confirm("Cancel this run? Finished steps will be rolled back.")) return;
+      if (!window.confirm("Cancel this run? The finished steps are undone.")) return;
       run = await call("POST", `/workflow-runs/${encodeURIComponent(RUN_ID)}/cancel`);
     } else if (act === "rollback") {
       run = await call("POST", `/workflow-runs/${encodeURIComponent(RUN_ID)}/rollback`);
@@ -170,7 +220,7 @@ root.addEventListener("click", async (ev) => {
       return;
     }
     draw();
-    renderSide();
+    render();
     window.setTimeout(poll, 1000);
   } catch (err) {
     const e = $("[data-run-error]");
@@ -182,5 +232,11 @@ root.addEventListener("click", async (ev) => {
 draw();
 // Web fonts that arrive late change every text width: measure and draw again.
 whenFontsReady(() => { draw(); pz.centre(); });
-renderSide();
-if (ACTIVE.has(run.status)) window.setTimeout(poll, 1500);
+render();
+if (ACTIVE.has(run.status)) {
+  window.setTimeout(poll, 1500);
+  const tick = window.setInterval(() => {
+    if (ACTIVE.has(run.status)) clock();
+    else window.clearInterval(tick);
+  }, 1000);
+}

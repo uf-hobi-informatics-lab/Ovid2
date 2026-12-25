@@ -1,0 +1,54 @@
+{#
+  The spec editor: one YAML document, as a form or as text
+  (static/spec_builder.js ``Editor``). A transform's form page puts the parts
+  on the page itself; the package builder and the Navigator show ``panel``.
+
+      {% import "_spec_editor.html" as spec with context %}
+      {{ spec.tabs() }}
+      {% call spec.body() %} what shows before a document is open {% endcall %}
+#}
+{% import "_icons.html" as icons %}
+
+{#- Form or YAML: two views of the same document. -#}
+{%- macro tabs(hidden=False) -%}
+<div class="page-tabs" role="tablist" aria-label="Edit as" data-editor-tabs{{ " hidden" if hidden }}>
+  <button type="button" class="page-tab" role="tab" data-tab="form" aria-selected="true" data-assistant-control="editor-tab" data-assistant-item="form" data-assistant-label="Editor view">Form</button>
+  <button type="button" class="page-tab" role="tab" data-tab="yaml" aria-selected="false" data-assistant-control="editor-tab" data-assistant-item="yaml" data-assistant-label="Editor view">YAML</button>
+</div>
+{%- endmacro -%}
+
+{#- What the tabs show, then what is wrong with it. The template holds the
+    buttons of one step; the script clones it. -#}
+{%- macro body() -%}
+<div data-editor-body>{{ caller() if caller is defined }}</div>
+<div data-pane="yaml" hidden>
+  <textarea class="mono" rows="20" spellcheck="false" aria-label="YAML" data-yaml-source></textarea>
+</div>
+<ul class="flash error pg-errors" data-editor-errors role="alert" hidden></ul>
+<template data-step-tools>
+  <span class="pb-step-tools">
+    <button type="button" class="icon-button" data-step-up title="Move up" aria-label="Move up" data-assistant-control="off">{{ icons.icon("chevron-down", size=16) }}</button>
+    <button type="button" class="icon-button" data-step-down title="Move down" aria-label="Move down" data-assistant-control="off">{{ icons.icon("chevron-down", size=16) }}</button>
+    <button type="button" class="icon-button" data-step-remove title="Remove" aria-label="Remove" data-assistant-control="off">{{ icons.icon("close", size=16) }}</button>
+  </span>
+</template>
+{%- endmacro -%}
+
+{#- The editor as one panel of a tool: the document's name, the tabs, the
+    document, then its buttons. ``cls`` is the panel's own look. -#}
+{%- macro panel(title, can_write, cls="card pg-section", attrs={}) -%}
+<section class="{{ cls }}" id="pb-editor-panel"{{ attrs | xmlattr }}>
+  <div class="pg-section-head">
+    <h2 data-editor-title>{{ title }}</h2>
+    <span class="pg-status pg-wrap" data-editor-path></span>
+  </div>
+  {{ tabs(hidden=True) }}
+  {% call body() %}{{ caller() if caller is defined }}{% endcall %}
+  <div class="pg-editor-actions" data-editor-actions hidden>
+    <span class="pg-status" data-editor-status role="status"></span>
+    <button type="button" class="button danger" data-editor-delete data-assistant-control="off" hidden>Delete</button>
+    <button type="button" class="button" data-editor-revert data-assistant-control="off">Undo changes</button>
+    <button type="button" class="button primary" data-editor-save data-assistant-control="off"{% if not can_write %} disabled title="You need the right to change the configuration"{% endif %}>Save</button>
+  </div>
+</section>
+{%- endmacro -%}

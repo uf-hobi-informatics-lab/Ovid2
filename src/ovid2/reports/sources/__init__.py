@@ -48,12 +48,18 @@ class SourceError(ValueError):
 
 @dataclass(frozen=True)
 class SourceAdapter:
-    """Registry entry for one source kind."""
+    """Registry entry for one source kind.
+
+    ``expected_from`` names the run kinds that should leave this source, and
+    ``missing_note`` is what the user reads when such a run did not.
+    """
 
     kind: str
     label: str
     description: str
     build: Callable[..., dict[str, Any]]
+    expected_from: tuple[str, ...] = ()
+    missing_note: str = ""
 
 
 def column(
@@ -63,13 +69,20 @@ def column(
     *,
     sensitivity: str = "aggregate",
     is_count: bool = False,
+    derived_from: str | None = None,
 ) -> dict[str, Any]:
-    """Return a dataset column descriptor."""
+    """Return a dataset column descriptor.
+
+    ``derived_from`` names the count a value is worked out from (a
+    percentage): it is hidden whenever that count is.
+    """
     out: dict[str, Any] = {"name": name, "type": ctype, "sensitivity": sensitivity}
     if title:
         out["title"] = title
     if is_count:
         out["is_count"] = True
+    if derived_from:
+        out["derived_from"] = derived_from
     return out
 
 
@@ -216,7 +229,7 @@ def describe_source(doc: Mapping[str, Any], *, redact_row_values: bool = False) 
 
 
 def _registry() -> dict[str, SourceAdapter]:
-    from ovid2.reports.sources import analysis, health, health_trend, run_summary
+    from ovid2.reports.sources import analysis, edc, health, health_trend, run_summary
 
     return {
         "health": SourceAdapter(
@@ -224,6 +237,15 @@ def _registry() -> dict[str, SourceAdapter]:
             "Data-health / EDC checks",
             "Check outcomes, per-part summaries and metric rows from an `ovid2 health` / `dq_checks` run.",
             health.build,
+        ),
+        "edc": SourceAdapter(
+            "edc",
+            "PCORnet EDC report",
+            "Every table and chart of the EDC report, from an EDC checks run (`dq_checks`).",
+            edc.build,
+            expected_from=("dq_checks",),
+            missing_note="The PCORnet EDC report needs numbers this run did not save. "
+            "Run all the EDC checks again.",
         ),
         "analysis": SourceAdapter(
             "analysis",

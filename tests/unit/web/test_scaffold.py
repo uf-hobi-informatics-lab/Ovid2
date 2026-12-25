@@ -89,10 +89,8 @@ def test_pipeline_new_page_lists_templates(web_client) -> None:  # type: ignore[
     r = web_client.get("/pipeline-packages/new")
     assert r.status_code == 200
     body = r.text
-    assert "New pipeline" in body
+    assert "New package" in body
     assert "PCORnet ETL" in body
-    # Links to the direct editor for non-ETL kinds.
-    assert "/pipelines/new" in body
 
 
 @pytest.mark.unit
@@ -104,7 +102,7 @@ def test_pipeline_new_post_scaffolds_and_redirects(web_client, temp_pipelines_ro
     )
     assert r.status_code == 303
     loc = r.headers["location"]
-    assert loc == "/pipeline-packages/formhosp"
+    assert loc.startswith("/pipeline-packages/formhosp?flash=")
     assert (temp_pipelines_root / "formhosp").is_dir()
 
 

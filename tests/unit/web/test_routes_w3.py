@@ -227,7 +227,7 @@ def test_submit_html_error_redirect(web_client: object) -> None:
 
 @pytest.mark.unit
 def test_jobs_redirects_to_runs(web_client: object, pipeline_env_w3: str) -> None:
-    """Legacy /jobs 302-redirects into the merged runs workspace."""
+    """Legacy /jobs 302-redirects to the list of runs."""
     resp = web_client.get(  # type: ignore[attr-defined]
         "/jobs", follow_redirects=False
     )
@@ -236,9 +236,9 @@ def test_jobs_redirects_to_runs(web_client: object, pipeline_env_w3: str) -> Non
 
 
 @pytest.mark.unit
-def test_runs_workspace_lists_batch(web_client: object, pipeline_env_w3: str) -> None:
-    """The merged /runs workspace renders and includes the batch id."""
-    web_client.post(  # type: ignore[attr-defined]
+def test_runs_page_lists_a_submitted_run(web_client: object, pipeline_env_w3: str) -> None:
+    """A run submitted over the API is a row of /runs that opens its page."""
+    job = web_client.post(  # type: ignore[attr-defined]
         "/api/v1/runs",
         json={
             "pipeline": pipeline_env_w3,
@@ -246,13 +246,17 @@ def test_runs_workspace_lists_batch(web_client: object, pipeline_env_w3: str) ->
             "input_address": "in_test",
             "output_address": "out_test",
         },
-    )
+    ).json()
     response = web_client.get("/runs")  # type: ignore[attr-defined]
     assert response.status_code == 200
-    assert "B_JOBS" in response.text
-    # Master-detail workspace markers.
-    assert 'class="run-list"' in response.text
-    assert 'id="run-detail-region"' in response.text
+    assert f'data-run-row="{job["instance_id"]}"' in response.text
+    assert f'href="/runs/{job["instance_id"]}"' in response.text
+    # Searching for the batch still finds the run, although a row shows
+    # where the data comes from instead of the batch.
+    found = web_client.get("/runs?q=B_JOBS").text  # type: ignore[attr-defined]
+    assert f'data-run-row="{job["instance_id"]}"' in found
+    missed = web_client.get("/runs?q=no-such-batch").text  # type: ignore[attr-defined]
+    assert "data-run-row=" not in missed and "No runs match" in missed
 
 
 @pytest.mark.unit

@@ -42,7 +42,7 @@ System 1 **never executes anything**: it only opens drafts the human confirms. W
 tools** off (the default) the general LLM is chat-only; see
 [Assistant tools](#assistant-tools) to let it query and act on Ovid2.
 
-## Configure (left menu → **Configure → LLMs**)
+## Configure (left menu → **Connect → LLMs**)
 
 1. Click **+ General LLM** and fill in the form:
 

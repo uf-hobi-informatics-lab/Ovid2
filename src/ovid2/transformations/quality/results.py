@@ -39,6 +39,15 @@ METRIC_ROW_COLUMNS: tuple[str, ...] = (
 )
 
 
+class CheckNotApplicable(Exception):
+    """Raised by an operator that cannot be judged on this input.
+
+    The message is the reason shown to the user, for example "no previous
+    refresh to compare with". The check is reported ``not_applicable``, never
+    ``passed``.
+    """
+
+
 @dataclass(frozen=True)
 class MetricRow:
     """One metric emitted by a check.
@@ -174,6 +183,7 @@ class CheckOutcome:
 
 __all__ = [
     "METRIC_ROW_COLUMNS",
+    "CheckNotApplicable",
     "CheckOutcome",
     "CheckStatus",
     "MetricRow",

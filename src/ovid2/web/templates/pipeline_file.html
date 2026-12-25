@@ -1,10 +1,19 @@
 {% extends "base.html" %}
-{% block title %}{{ pipeline }}/{{ relative_path }} &mdash; Ovid2{% endblock %}
+{% import "_page.html" as page with context %}
+{% block title %}{{ relative_path }} &mdash; Ovid2{% endblock %}
 {% block content %}
+{# One file of a package, to read — an item page (rule U4). #}
 <section class="page">
-  <p><a href="/pipelines/{{ pipeline }}/config">&larr; back to {{ pipeline }}</a></p>
-  <h1><span class="mono">{{ pipeline }}</span> &mdash; <span class="mono small">{{ relative_path }}</span></h1>
-  <p class="mono small">{{ absolute_path }} &mdash; {{ size_bytes }} bytes</p>
+  {{ page.header(relative_path, parent=pipeline, parent_url="/pipeline-packages/" ~ pipeline, item=True,
+                 badge=page.badge("Read-only", "is-off"),
+                 help_text="It is changed in its file on the server. Settings and fixes can also be changed under Customize on the package's page.") }}
+  {% call page.facts() %}
+    {{ page.fact("Lines", content.splitlines() | length) }}
+    {{ page.fact("Size", size_bytes | filesizeformat) }}
+  {% endcall %}
+  {% call page.section("Source") %}
+  {{ page.kv([("File", absolute_path)]) }}
   <pre class="code-preview"><code>{{ content }}</code></pre>
+  {% endcall %}
 </section>
 {% endblock %}

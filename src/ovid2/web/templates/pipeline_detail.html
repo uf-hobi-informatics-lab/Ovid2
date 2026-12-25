@@ -1,163 +1,86 @@
 {% extends "base.html" %}
-{% block title %}Package {{ pipeline.name }} &mdash; Ovid2{% endblock %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% block title %}{{ pipeline.name }} &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_help.html" as help %}
+{#
+  One package — an item page (rule U4): the pipelines that use it, then what
+  it holds. Changing it happens in the package builder ("Customize").
+#}
+{% set p = pipeline %}
+{% set base = "/pipeline-packages/" ~ p.name %}
+{% macro files(items, folder) %}
+  {% call page.lines(folder | capitalize) %}
+    {% for f in items %}
+    {% set stem = f.name.rsplit(".", 1)[0] %}
+    {{ page.line(stem, base ~ "/" ~ folder ~ "/" ~ stem,
+                 facts=("YAML" if f.name.endswith((".yaml", ".yml")) else "Python", "changed " ~ (f.mtime | when | in_sentence))) }}
+    {% endfor %}
+  {% endcall %}
+{% endmacro %}
+{% macro file_buttons(folder, noun) %}
+  <button type="button" class="button small" data-assistant-control="off"
+          hx-post="{{ base }}/{{ folder }}/validate" hx-target="#{{ noun }}-validation" hx-swap="innerHTML">{{ icons.icon("check", size=14) }} Check all</button>
+  <a class="button small" href="{{ base }}/{{ folder }}/new">{{ icons.icon("plus", size=14) }} New {{ noun }}</a>
+{% endmacro %}
 <section class="page">
-  <p class="form-back"><a href="/pipeline-packages">&larr; all packages</a></p>
-  <h1>Package: {{ pipeline.name }}
-    <a href="/pipeline-packages/{{ pipeline.name }}/builder" class="button primary small">Customize &rarr;</a>
-    <a href="/navigator?p={{ pipeline.name | urlencode }}" class="button small">Open in navigator</a>
+  {% call page.header(p.name, parent="Packages", parent_url="/pipeline-packages", item=True,
+                      badge=page.badge("In use", "is-on") if pipelines else page.badge("Not used", "is-off")) %}
     {% if can_write and not is_template_source %}
-      <form action="/pipeline-packages/{{ pipeline.name }}/delete" method="post" class="pl-inline-form"
-            onsubmit="return confirm('Delete pipeline package {{ pipeline.name }}{% if package_configs %} and its run config(s) {{ package_configs | join(', ') }}{% endif %}? It is moved to the trash folder.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% if package_configs %}<input type="hidden" name="with_configs" value="1">{% endif %}
-        <button type="submit" class="button small danger">Delete package</button>
-      </form>
-      {{ help.tip("Moves this package folder to $XDG_STATE_HOME/ovid2/trash/pipelines/ (restore with mv) and deletes the run configs that use it. It disappears from the navigator immediately.") }}
-    {% endif %}</h1>
-  <p class="mono small">{{ pipeline.path }}</p>
+    {% call page.menu("More for " ~ p.name, item=p.name) %}
+      {% set names = pipelines | map(attribute="name") | sort | join(", ") %}
+      {{ page.menu_post("Delete", base ~ "/delete", "trash", danger=True, fields={"with_configs": "1"} if names else {},
+                        confirm="Delete package " ~ p.name ~ (" and the pipelines that use it (" ~ names ~ ")" if names else "") ~ "? The package's folder is moved to the trash folder on the server.") }}
+    {% endcall %}
+    {% endif %}
+    <a href="/navigator?p={{ p.name | urlencode }}" class="button">{{ icons.icon("navigator", size=16) }} Open in Navigator</a>
+    <a href="{{ base }}/builder" class="button primary">{{ icons.icon("sliders", size=16) }} Customize</a>
+  {% endcall %}
 
-  {% if pipeline_config %}
-    <section class="card form-section">
-      <h2>Pipeline definition
-        <a href="/pipelines/{{ pipeline_config.name }}" class="button small">edit definition &rarr;</a>
-      </h2>
-      <table class="kv-table">
-        <tbody>
-          <tr><th>Kind</th><td class="mono small">{{ pipeline_config.kind }}</td></tr>
-          {% if pipeline_config.cdm %}<tr><th>CDM</th><td class="mono small">{{ pipeline_config.cdm }}</td></tr>{% endif %}
-          <tr><th>Input</th><td class="mono small">{{ pipeline_config.input_address }}</td></tr>
-          <tr><th>Output</th><td class="mono small">{{ pipeline_config.output_address }}</td></tr>
-          <tr><th>Trigger</th><td class="mono small">{{ pipeline_config.trigger_type }}</td></tr>
-          <tr><th>Enabled</th><td class="mono small">{{ pipeline_config.enabled }}</td></tr>
-        </tbody>
-      </table>
-    </section>
-  {% else %}
-    <p class="empty">
-      No runnable pipeline definition yet.
-      <a href="/pipelines/new">Create one &rarr;</a>
-      to wire input / output storage and a warehouse.
-    </p>
-  {% endif %}
+  {% call page.facts() %}
+    {{ page.fact("Data model", cdm or "Not set") }}
+    {{ page.fact("Formatters", p.formatters | length or "None") }}
+    {{ page.fact("Mappers", p.mappers | length or "None") }}
+    {{ page.fact("Pipelines", pipelines | length or "None") }}
+  {% endcall %}
 
-  <div class="grid two-col">
-    <section class="card form-section">
-      <h2>pipeline_settings.py</h2>
-      {% if pipeline.settings %}
-        <table class="kv-table">
-          <tbody>
-            {% for key, value in pipeline.settings.items() %}
-              <tr><th class="mono">{{ key }}</th><td class="mono small">{{ value }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      {% else %}
-        <p class="empty">No settings module found.</p>
-      {% endif %}
-      {% if pipeline.pipeline_settings_file %}
-        <p class="more">
-          <a href="/pipeline-packages/{{ pipeline.name }}/file?relative_path=pipeline_settings.py">view file &rarr;</a>
-          <span class="small mono">({{ pipeline.pipeline_settings_file.line_count }} lines)</span>
-        </p>
-      {% endif %}
-    </section>
+  {% set new_pipeline %}<a class="button small" href="/pipelines/new">{{ icons.icon("plus", size=14) }} New pipeline</a>{% endset %}
+  {% call page.section("Pipelines that use it", actions=new_pipeline) %}
+    {% if pipelines %}
+    {% call page.lines("Pipelines that use it") %}
+      {% for c in pipelines %}
+      {{ page.line(c.name, "/pipelines/" ~ c.name, facts=(kind_spec(c.kind).label or c.kind, c | starts),
+                   badge=page.badge("Enabled", "is-on") if c.enabled else page.badge("Disabled", "is-off")) }}
+      {% endfor %}
+    {% endcall %}
+    {% else %}
+    <p class="pg-none">No pipeline uses it yet. A pipeline gives it an input, an output and an engine.</p>
+    {% endif %}
+  {% endcall %}
 
-    <section class="card form-section">
-      <h2>Python sources {% call help.tip_block() %}Fixer chains and literal settings are editable in the <a href="/pipeline-packages/{{ pipeline.name }}/builder">pipeline builder</a> (fixer chains are saved as <code>fixer_configs.yaml</code>). Other Python sources are read-only in the UI &mdash; edit on disk (git) or via pull request.{% endcall %}</h2>
-      <ul class="check-list compact">
-        {% for src in [pipeline.dictionaries_file, pipeline.fixer_configs_file] if src %}
-          <li>
-            <span class="check-name mono">{{ src.name }}</span>
-            <span class="check-message">
-              <a href="/pipeline-packages/{{ pipeline.name }}/file?relative_path={{ src.name }}">view</a>
-              <span class="small mono">({{ src.line_count }} lines, {{ src.size_bytes }} B, mtime {{ src.mtime | localtime }})</span>
-            </span>
-          </li>
-        {% endfor %}
-      </ul>
-    </section>
-  </div>
-
-  <section class="card form-section">
-    <h2>Formatters
-      <a href="/pipeline-packages/{{ pipeline.name }}/formatters/new"
-         class="button primary small">+ New</a>
-      <button type="button"
-              class="secondary small" data-assistant-control="off"
-              hx-post="/pipeline-packages/{{ pipeline.name }}/formatters/validate"
-              hx-target="#formatter-validation"
-              hx-swap="innerHTML">
-        Validate all
-      </button>
-    </h2>
+  {% call page.section("Formatters", actions=file_buttons("formatters", "formatter"), help_text="A formatter says which files or tables of the input one table is made from, and where each of its columns comes from.") %}
     <div id="formatter-validation"></div>
-    {% if pipeline.formatters %}
-      <table class="runs-table">
-        <thead>
-          <tr><th>Table</th><th>Kind</th><th class="num">Lines</th><th class="num">Bytes</th><th>Modified</th></tr>
-        </thead>
-        <tbody>
-          {% for f in pipeline.formatters %}
-            <tr>
-              <td>
-                <a href="/pipeline-packages/{{ pipeline.name }}/formatters/{{ f.name.rsplit('.', 1)[0] }}">
-                  {{ f.name.rsplit('.', 1)[0] }}
-                </a>
-              </td>
-              <td class="mono small">{{ f.name.rsplit('.', 1)[1] }}</td>
-              <td class="num">{{ f.line_count }}</td>
-              <td class="num">{{ f.size_bytes }}</td>
-              <td class="small">{{ f.mtime | localtime }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    {% else %}
-      <p class="empty">No formatter specs in <code>formatters/</code>.</p>
-    {% endif %}
-  </section>
+    {% if p.formatters %}{{ files(p.formatters, "formatters") }}{% else %}<p class="pg-none">No formatters yet.</p>{% endif %}
+  {% endcall %}
 
-  <section class="card form-section">
-    <h2>Mappers
-      <a href="/pipeline-packages/{{ pipeline.name }}/mappers/new"
-         class="button primary small">+ New</a>
-      <button type="button"
-              class="secondary small" data-assistant-control="off"
-              hx-post="/pipeline-packages/{{ pipeline.name }}/mappers/validate"
-              hx-target="#mapper-validation"
-              hx-swap="innerHTML">
-        Validate all
-      </button>
-    </h2>
+  {% call page.section("Mappers", actions=file_buttons("mappers", "mapper"), help_text="A mapper changes a table's values: codes, letters, ids.") %}
     <div id="mapper-validation"></div>
-    {% if pipeline.mappers %}
-      <table class="runs-table">
-        <thead>
-          <tr><th>Table</th><th>Kind</th><th class="num">Lines</th><th class="num">Bytes</th><th>Modified</th></tr>
-        </thead>
-        <tbody>
-          {% for m in pipeline.mappers %}
-            <tr>
-              <td>
-                <a href="/pipeline-packages/{{ pipeline.name }}/mappers/{{ m.name.rsplit('.', 1)[0] }}">
-                  {{ m.name.rsplit('.', 1)[0] }}
-                </a>
-              </td>
-              <td class="mono small">{{ m.name.rsplit('.', 1)[1] }}</td>
-              <td class="num">{{ m.line_count }}</td>
-              <td class="num">{{ m.size_bytes }}</td>
-              <td class="small">{{ m.mtime | localtime }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    {% else %}
-      <p class="empty">
-        No mapper specs in <code>mappers/</code>. Pipeline falls back to
-        the legacy class-based mapper (<code>{{ pipeline.settings.get('mappers_type', '?') }}</code>).
-      </p>
-    {% endif %}
-  </section>
+    {% if p.mappers %}{{ files(p.mappers, "mappers") }}
+    {% else %}<p class="pg-none">No mappers yet, so runs use the shared ones{% if p.settings.get("mappers_type") %} ({{ p.settings.mappers_type }}){% endif %}.</p>{% endif %}
+  {% endcall %}
+
+  {% call page.section("Settings", help_text="They are changed under Customize.") %}
+    {% if settings %}{{ page.kv(settings) }}{% else %}<p class="pg-none">This package has no settings file.</p>{% endif %}
+  {% endcall %}
+
+  {% call page.section("Files", help_text="Settings and fixes are changed under Customize. Other Python files can be read here and are changed on the server.") %}
+    {% call page.lines("Files") %}
+      {% for f in [p.pipeline_settings_file, p.dictionaries_file, p.fixer_configs_file] if f %}
+      {{ page.line(f.name, base ~ "/file?relative_path=" ~ (f.name | urlencode),
+                   facts=(f.line_count | plural("line"), "changed " ~ (f.mtime | when | in_sentence))) }}
+      {% endfor %}
+    {% endcall %}
+    {{ page.kv([("Folder", p.path)]) }}
+  {% endcall %}
 </section>
 {% endblock %}

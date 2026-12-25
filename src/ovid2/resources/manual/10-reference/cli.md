@@ -244,7 +244,8 @@ Run the PCORnet EDC / Data-Characterization checks selected by report-cycle pack
 | `--parts` `PARTS` | Check parts to run (part1..part4, mapping, freshness, integrity, completeness, semantic) or 'all'. Overridden by --packages / --checks. |  | `['all']` |
 | `--checks` `CHECKS` | Explicit check ids/names to run (e.g. 1.01 DC_3_09). Overrides --packages and --parts. |  |  |
 | `--list-packages` | List the available EDC/DC report-cycle packages and exit. |  |  |
-| `--prev_input_address` `PREV_INPUT_ADDRESS` | Prior-refresh input address for the freshness / volume-trend panel. |  |  |
+| `--prev_input_address` `PREV_INPUT_ADDRESS` | Previous refresh to compare with: an address holding its CDM tables, or the results of its own checks run (dcq_characterization). |  |  |
+| `--as_of` `YYYY-MM-DD` | Query date of the run (default: today). Sets the 10-year lookback, the recent months and the age of the patients; give the date of an official EDC report to compare with it. |  |  |
 | `--engine` `ENGINE` |  |  | `pyspark` |
 | `--overwrite` | Allow writing into an output location that already holds tables (the address is the exact write location; without this flag the run refuses to overwrite existing data). |  |  |
 | `--workers` `WORKERS` |  |  | `25` |
@@ -272,7 +273,8 @@ Run the PCORnet EDC / Data Curation Query checks plus Ovid2 health panels agains
 | `--packages` `PACKAGES` | EDC/DC report-cycle packages to run (e.g. 20r1). Runs the union of the packages' member checks. Overrides --parts; ignored when --checks is given. |  |  |
 | `--checks` `CHECKS` | Explicit check ids/names to run (e.g. 1.01 DC_3_09). Overrides --packages and --parts. |  |  |
 | `--list-packages` | List the available EDC/DC report-cycle packages and exit. |  |  |
-| `--prev_input_address` `PREV_INPUT_ADDRESS` | Prior-refresh input address for the freshness / volume-trend panel. |  |  |
+| `--prev_input_address` `PREV_INPUT_ADDRESS` | Previous refresh to compare with: an address holding its CDM tables, or the results of its own checks run (dcq_characterization). |  |  |
+| `--as_of` `YYYY-MM-DD` | Query date of the run (default: today). Sets the 10-year lookback, the recent months and the age of the patients; give the date of an official EDC report to compare with it. |  |  |
 | `--engine` `ENGINE` | Compute engine (default: pyspark). |  | `pyspark` |
 | `--overwrite` | Allow writing into an output location that already holds tables (the address is the exact write location; without this flag the run refuses to overwrite existing data). |  |  |
 | `--workers` `WORKERS` | Workers for an isolated cluster. |  | `25` |

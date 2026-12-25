@@ -1,93 +1,64 @@
 {% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% import "_cards.html" as cards with context %}
+{% import "_form.html" as form with context %}
 {% block title %}Settings profiles &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_help.html" as help %}
+{#
+  Settings profiles — a list page (rule U4; adr-settings-profiles.md). One
+  profile opens in its form, settings_profile.html, at this address with
+  ``?name=``. static/settings_profiles.js saves the current settings as a new
+  profile over /api/v1/settings/profiles.
+#}
+{% set what %}
+  <strong>One document with the settings of the whole installation:</strong>
+  global settings, runtime settings, enabled packs, and the storage accounts,
+  locations, engines and models of every workspace. Saving a profile changes
+  nothing; applying it writes the settings the same checked way as the other
+  pages. A profile never holds a secret, only the secret's name.
+{% endset %}
+{% set items = listing.profiles %}
 <section class="page" id="profiles-page">
-  <div class="page-header">
-    <h1>Settings profiles {{ help.tip("A profile is one YAML document for the whole installation: global settings, runtime settings, enabled packs, and each workspace's connections, addresses, engines and model connections. Saving a profile changes nothing; applying it writes the settings through the same checked, audited paths as the other pages. Secrets are never stored in a profile, only the name of the secrets file.") }}</h1>
-    <a href="/settings">Global settings</a>
-  </div>
+  {% call page.header("Profiles", parent="Settings", parent_url="/settings", help_text=what, help_label="What is a profile?") %}
+    <button type="button" class="button primary" data-dialog-open="save-current" data-assistant-control="off">{{ icons.icon("plus", size=16) }} Save current settings</button>
+  {% endcall %}
 
-  <div class="flash" id="sp-flash" hidden></div>
-  <div class="flash error" id="sp-error" hidden></div>
+  {% if items %}
+  {{ cards.bar(items | length | plural("profile"), placeholder="Search profiles", label="Search profiles") }}
+  {% call cards.rows("Profiles") %}
+    {% for p in items %}
+    {% set applied %}{% if p.active %}Applied {{ listing.applied_at | when | in_sentence }}{% if listing.applied_by not in ("", "web") %} by {{ listing.applied_by }}{% endif %}{% elif p.automatic %}Saved by Ovid2{% endif %}{% endset %}
+    {% call cards.row(p.name, href="/settings/profiles?name=" ~ (p.name | urlencode), sub=p.description, meta=applied,
+                      badge=page.badge("Active", "is-on") if p.active else "",
+                      note="The settings were changed after this profile was applied." if p.active and listing.modified_since_applied else "") %}
+      {% if not p.active %}
+      {% call page.menu("More for " ~ p.name, item=p.name) %}
+        {{ page.menu_delete("/settings/profiles/" ~ (p.name | urlencode), p.name, "The settings themselves do not change.") }}
+      {% endcall %}
+      {% endif %}
+    {% endcall %}
+    {% endfor %}
+  {% endcall %}
+  {% else %}
+  {{ cards.empty("No profiles yet", help_text="Save the current settings as the first one, for example before you change something.") }}
+  {% endif %}
 
-  <p id="sp-active"></p>
-
-  <h2>Stored profiles</h2>
-  <div class="table-wrap">
-    <table class="runs-table" id="sp-list">
-      <thead><tr><th>Name</th><th>Description</th><th>State</th><th></th></tr></thead>
-      <tbody></tbody>
-    </table>
-  </div>
-  <p id="sp-empty" hidden>No profiles yet.</p>
-
-  <form class="edit-form" id="sp-capture">
-    <div class="form-row">
-      <label for="sp-capture-name">Save the current settings as {{ help.tip("Captures the live installation into a new profile. Letters, digits, dot, dash and underscore; a profile of the same name is replaced.") }}</label>
-      <input type="text" id="sp-capture-name" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}" autocomplete="off">
-      <label for="sp-capture-desc">Description</label>
-      <input type="text" id="sp-capture-desc" autocomplete="off">
-      <button type="submit">Save current settings</button>
-    </div>
+  {% call page.dialog("save-current", "Save current settings", help_text="Writes down the settings of the whole installation as they are now. Nothing changes.") %}
+  <form method="dialog" data-capture-form>
+    {% call form.fields() %}
+      {% call form.field("Name", for_id="sp-capture-name", required=True, wide=True, help_text="Letters, digits, dots, dashes and underscores.") %}
+        <input type="text" id="sp-capture-name" required pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}" autocomplete="off" spellcheck="false">
+      {% endcall %}
+      {% call form.field("Description", for_id="sp-capture-desc", wide=True) %}
+        <input type="text" id="sp-capture-desc" autocomplete="off">
+      {% endcall %}
+    {% endcall %}
+    <p class="pg-note is-error" data-capture-error role="alert" hidden></p>
+    {{ page.dialog_actions("Save") }}
   </form>
-
-  <section id="sp-editor" hidden>
-    <h2>Profile <code id="sp-name"></code></h2>
-    <div class="pb-tabs" role="tablist">
-      <button type="button" class="pb-tab" role="tab" data-tab="form" aria-selected="true" data-assistant-control="profile-tab" data-assistant-item="form" data-assistant-label="Profile view">Form</button>
-      <button type="button" class="pb-tab" role="tab" data-tab="yaml" aria-selected="false" data-assistant-control="profile-tab" data-assistant-item="yaml" data-assistant-label="Profile view">YAML</button>
-    </div>
-    <div id="sp-form" data-panel="form"></div>
-    <div id="sp-yaml" data-panel="yaml" hidden>
-      <textarea id="sp-yaml-text" rows="28" spellcheck="false" aria-label="Profile YAML"></textarea>
-    </div>
-
-    <div class="form-row">
-      <button type="button" id="sp-save" data-assistant-control="off">Save profile</button>
-      <button type="button" id="sp-preview" data-assistant-control="off">Preview changes</button>
-    </div>
-
-    <div id="sp-issues" hidden>
-      <h3>Findings</h3>
-      <div class="table-wrap">
-        <table class="runs-table">
-          <thead><tr><th>Level</th><th>Where</th><th>Finding</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </div>
-
-    <div id="sp-diff" hidden>
-      <h3>What applying would change {{ help.tip("Compared with the live installation right now. Workspace items are created or updated, never deleted. The global settings are replaced; leave out the auth section to keep sign-in as it is.") }}</h3>
-      <p id="sp-nochange" hidden>Nothing would change.</p>
-      <div class="table-wrap">
-        <table class="runs-table" id="sp-changes">
-          <thead><tr><th>Section</th><th>Setting</th><th>Now</th><th>After</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <div id="sp-runtime" hidden>
-        <h3>Waiting for a terminal {{ help.tip("Runtime settings come from the environment file that the services read when they start. The panel never writes that file. Apply them on the server with the command shown, then restart the services.") }}</h3>
-        <p>Run on the server: <code id="sp-runtime-cmd"></code></p>
-        <div class="table-wrap">
-          <table class="runs-table" id="sp-runtime-changes">
-            <thead><tr><th>Section</th><th>Setting</th><th>Now</th><th>After</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </div>
-      <div id="sp-auth-off" hidden>
-        <p class="flash error">This profile switches sign-in OFF. After that, everyone who can reach this panel is a full administrator. A second approval on the Approvals page is required.</p>
-        <label><input type="checkbox" id="sp-auth-confirm" data-assistant-control="off"> I understand; request the approval and switch sign-in off</label>
-      </div>
-      <div class="form-row">
-        <button type="button" id="sp-apply" data-assistant-control="off" disabled>Apply profile</button>
-      </div>
-    </div>
-  </section>
-
-  <script type="application/json" id="sp-choices">{{ choices | tojson }}</script>
-  <script type="module" src="/static/settings_profiles.js"></script>
+  {% endcall %}
+  <script type="application/json" id="sp-names">{{ items | map(attribute="name") | list | tojson }}</script>
 </section>
+<script src="/static/settings_profiles.js" type="module"></script>
 {% endblock %}

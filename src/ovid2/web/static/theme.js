@@ -18,7 +18,7 @@
  * /api/v1/me/appearance``) so the look follows the user to any browser
  * or laptop; nothing is kept in the browser. The document is:
  *   theme         the selected theme slug (null = the shipped default,
- *                 DEFAULT_THEME = "data-factory")
+ *                 DEFAULT_THEME = "clinical")
  *   colors        quick colour overrides, any subset of
  *                 { accent, bg, surface, fg }
  *   appearance    a flat map of per-component CSS-var overrides
@@ -42,7 +42,7 @@
   var CUSTOM_KEYS = ["accent", "bg", "surface", "fg"];
   // Theme used when the user has not chosen one (mirrors the pre-paint
   // fallback in templates/_appearance_prepaint.html).
-  var DEFAULT_THEME = "data-factory";
+  var DEFAULT_THEME = "clinical";
 
   // slug -> full theme metadata. swatch colours mirror the palette
   // token values authored in ovid2.css so the switcher preview matches

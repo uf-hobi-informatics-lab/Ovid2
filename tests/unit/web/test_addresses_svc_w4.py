@@ -43,7 +43,7 @@ def test_create_writes_disc_config(isolated_xdg: Path) -> None:
 @pytest.mark.unit
 def test_create_only_refuses_legacy_shape(isolated_xdg: Path) -> None:
     """W7: creating a new address with the legacy shape is refused."""
-    with pytest.raises(addresses_svc.AddressError, match="no longer creatable"):
+    with pytest.raises(addresses_svc.AddressError, match="can no longer be created"):
         addresses_svc.write_address(
             "legacy_new",
             AddressWrite(src_name="disc", src_args={"path": "/tmp/x"}),

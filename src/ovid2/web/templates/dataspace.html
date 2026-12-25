@@ -1,116 +1,122 @@
 {% extends "base.html" %}
-{% block title %}Data Space &middot; {{ target.path }}{% endblock %}
+{% import "_icons.html" as icons %}
+{% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
+{% import "_cards.html" as cards with context %}
+{% import "_form.html" as form with context %}
+{% set here = crumbs[-1][0] if crumbs else "" %}
+{% block title %}{{ here or "Data Space" }} &mdash; Ovid2{% endblock %}
 {% block content %}
 {#
-  Ovid Data Space explorer.
+  Data Space — a tool page (rule U4): title row, then a tree beside what is
+  open in it.
 
-  Left: a collapsible tree of every storage account the user can see,
-  grouped by storage type (or flat, sorted by name). Accounts, folders,
-  databases and schemas expand lazily (GET /api/v1/dataspace?path=…).
-  Right: the detail pane — the root overview, a folder / schema
-  listing, or a table's detail (stats, fields, sample, definition,
-  export). The URL tracks the selection (/dataspace/<account>/<path…>)
-  so any view is deep-linkable. static/dataspace_explorer.js drives it.
+  Left: every storage account the user can see, grouped by type or by name.
+  Accounts, folders, databases and schemas expand lazily
+  (GET /api/v1/dataspace?path=…). Right: the accounts as rows, a folder's
+  list, or a table (numbers, facts, fields, sample, definition). The address
+  follows the selection (/dataspace/<account>/<path…>), so any view can be
+  linked. static/dataspace_explorer.js draws the tree and the right side, and
+  keeps the title row in step.
 
-  Server-rendered here: the shell, the storage-account list (so the tree
-  paints instantly), and the initial path.
+  Drawn here: the title row, the bar of the tree, the export window, the
+  accounts (for the script, and as links without it) and the first path.
 #}
+{% set what %}
+  Every storage account is a tree of folders: discs, object stores and warehouses alike.
+  Open an account to see its folders or schemas, and a table to see its fields, its rows and a sample.
+  The full path of a folder is the batch id of a run that reads it.
+{% endset %}
 <section class="page ds-page">
-  <div class="page-header">
-    <h1 class="ds-crumbs mono" data-role="ds-crumbs">
-      <a href="/dataspace" data-ds-nav="/">Data Space</a>{% for name, href in crumbs %}<span class="ds-crumb-sep">/</span><a href="/dataspace{{ href }}" data-ds-nav="{{ href }}">{{ name }}</a>{% endfor %}
-    </h1>
-  </div>
+  {% call page.header(here or "Data Space", parent="Data Space" if here else "", parent_url="/dataspace",
+                      item=here != "", help_text="" if here else what) %}
+    <button type="button" class="button" data-ds-refresh-list data-assistant-control="refresh-folder"
+            data-assistant-control-kind="probe" hidden>{{ icons.icon("refresh", size=16) }} Refresh</button>
+    <button type="button" class="button" data-ds-refresh-table data-assistant-control="refresh-table"
+            data-assistant-control-kind="probe" hidden>{{ icons.icon("refresh", size=16) }} Refresh</button>
+    <button type="button" class="button primary" data-ds-export data-assistant-control="off" hidden>{{ icons.icon("download", size=16) }} Export</button>
+  {% endcall %}
+  <template data-ds-help>{{ help.tip(what) }}</template>
 
   <div class="ds-layout">
-    {# ---------------------------------------------------------- tree #}
-    <aside class="ds-nav card" aria-label="Storage accounts">
+    <aside class="card ds-nav" aria-label="Storage accounts">
       <div class="ds-toolbar">
-        <div class="ds-seg" role="group" aria-label="Group by">
-          <button type="button" class="ds-seg-btn" data-ds-group="type" data-assistant-control="group-by" data-assistant-item="type" data-assistant-label="Group the tree" aria-pressed="true">By type</button>
-          <button type="button" class="ds-seg-btn" data-ds-group="none" data-assistant-control="group-by" data-assistant-item="none" aria-pressed="false">A&ndash;Z</button>
+        <div class="pg-choice" role="group" aria-label="Order of the tree">
+          <button type="button" data-ds-group="type" data-assistant-control="group-by" data-assistant-item="type"
+                  data-assistant-label="Group the tree" aria-pressed="true">By type</button>
+          <button type="button" data-ds-group="none" data-assistant-control="group-by" data-assistant-item="none"
+                  aria-pressed="false">By name</button>
         </div>
-        <button type="button" class="ds-icon-btn" data-ds-sort data-assistant-control="sort" title="Sort by name" aria-label="Toggle sort order">
-          <span data-role="ds-sort-label">A&rarr;Z</span>
-        </button>
-        <button type="button" class="ds-icon-btn" data-ds-expand-all data-assistant-control="expand-all" title="Expand all groups">&#x229E;</button>
-        <button type="button" class="ds-icon-btn" data-ds-collapse-all data-assistant-control="collapse-all" title="Collapse all">&#x229F;</button>
+        <span class="ds-toolbar-end">
+          <button type="button" class="icon-button" data-ds-sort data-assistant-control="sort">
+            <span data-ds-sort-icon="asc">{{ icons.icon("sort-az", size=18) }}</span><span data-ds-sort-icon="desc" hidden>{{ icons.icon("sort-za", size=18) }}</span>
+          </button>
+          <button type="button" class="icon-button" data-ds-expand-all data-assistant-control="expand-all"
+                  title="Open all groups" aria-label="Open all groups">{{ icons.icon("chevrons-down", size=18) }}</button>
+          <button type="button" class="icon-button" data-ds-collapse-all data-assistant-control="collapse-all"
+                  title="Close everything" aria-label="Close everything">{{ icons.icon("chevrons-up", size=18) }}</button>
+        </span>
       </div>
-      <input type="search" class="ds-filter" data-ds-filter placeholder="Filter accounts / loaded items&hellip;"
-             aria-label="Filter storage accounts">
+      <label class="pl-search pg-search">
+        {{ icons.icon("search", size=15) }}
+        <input type="search" data-ds-filter placeholder="Search the tree" autocomplete="off" aria-label="Search the tree">
+      </label>
       <ul class="tree-root ds-tree" role="tree" data-ds-tree aria-label="Data Space"></ul>
       <noscript>
         <ul>
-          {% for a in accounts %}<li><a href="/dataspace{{ a.path }}">{{ a.name }}</a> ({{ a.type }})</li>{% endfor %}
+          {% for a in accounts %}<li><a href="/dataspace{{ a.path }}">{{ a.name }}</a>, {{ a.type | type_name }}</li>{% endfor %}
         </ul>
       </noscript>
     </aside>
 
-    {# -------------------------------------------------------- detail #}
-    <div class="ds-main" data-ds-main aria-live="polite">
-      <div class="card ds-loading">Loading&hellip;</div>
+    <div class="ds-main">
+      <nav class="ds-path" data-role="ds-crumbs" aria-label="Path"{% if crumbs | length < 2 %} hidden{% endif %}>
+        {%- for name, href in crumbs %}<span aria-hidden="true">/</span><a href="/dataspace{{ href }}" data-ds-nav="{{ href }}">{{ name }}</a>{% endfor -%}
+      </nav>
+      <div data-ds-main aria-live="polite"><p class="pg-none">Loading&hellip;</p></div>
     </div>
   </div>
+
+  <template data-ds-bar>{{ cards.bar(placeholder="Search this folder", label="Search this folder", own=True, in_url=False,
+                                     search_attrs={"data-ds-list-filter": ""}) }}</template>
+  <template data-ds-none>
+    {%- if has_cap(request, "manage_config") %}{{ cards.empty("No storage accounts yet", new_url="/connections/new", new_label="New storage account") }}
+    {%- else %}{{ cards.empty("No storage accounts yet") }}{% endif -%}
+  </template>
 </section>
 
-{# ------------------------------------------------------- export modal #}
-<div class="modal-backdrop" data-ds-export-modal hidden>
-  <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="ds-export-title">
-    <div class="modal-header">
-      <h2 class="card-title" id="ds-export-title">Export <span class="mono" data-role="ds-export-name"></span></h2>
-      <button type="button" class="button small" data-ds-export-close data-assistant-control="off" aria-label="Close">&times;</button>
-    </div>
-    <form class="ds-export-form" data-ds-export-form>
-      <fieldset class="ds-field">
-        <legend>Format</legend>
-        <div class="kind-chips">
-          <label class="kind-chip"><input type="radio" name="format" value="csv" checked><span class="kind-chip-label">CSV</span></label>
-          <label class="kind-chip"><input type="radio" name="format" value="xlsx"><span class="kind-chip-label">Excel (.xlsx)</span></label>
-          <label class="kind-chip"><input type="radio" name="format" value="pdf"><span class="kind-chip-label">PDF</span></label>
-          <label class="kind-chip"><input type="radio" name="format" value="docx"><span class="kind-chip-label">Word (.docx)</span></label>
+{% set export_title %}Export <span class="page-name is-item" data-role="ds-export-name"></span>{% endset %}
+{% call page.dialog("ds-export", export_title, attrs={"data-ds-export-modal": ""}) %}
+  <form data-ds-export-form data-assistant-form="off">
+    {% call form.fields() %}
+      {% call form.field("Format", wide=True) %}
+        {{ form.choice("format", [("csv", "CSV"), ("xlsx", "Excel"), ("pdf", "PDF"), ("docx", "Word")], value="csv", label="Format") }}
+      {% endcall %}
+      {% call form.field("Between the values", wide=True, attrs={"data-ds-csv-only": ""}) %}
+        <div class="pg-inline">
+          {{ form.choice("delimiter", [(",", "Comma"), (";", "Semicolon"), ("tab", "Tab"), ("|", "Pipe"), ("custom", "Other")], value=",", label="Between the values") }}
+          <input type="text" name="delimiter_custom" maxlength="1" size="2" class="ds-delimiter" aria-label="The other character" hidden>
         </div>
-      </fieldset>
-      <fieldset class="ds-field" data-ds-csv-only>
-        <legend>Delimiter</legend>
-        <div class="kind-chips">
-          <label class="kind-chip"><input type="radio" name="delimiter" value="," checked><span class="kind-chip-label mono">, comma</span></label>
-          <label class="kind-chip"><input type="radio" name="delimiter" value=";"><span class="kind-chip-label mono">; semicolon</span></label>
-          <label class="kind-chip"><input type="radio" name="delimiter" value="tab"><span class="kind-chip-label mono">&#x21E5; tab</span></label>
-          <label class="kind-chip"><input type="radio" name="delimiter" value="|"><span class="kind-chip-label mono">| pipe</span></label>
-          <label class="kind-chip"><input type="radio" name="delimiter" value="custom"><span class="kind-chip-label">custom</span></label>
-          <input type="text" name="delimiter_custom" maxlength="1" size="2" class="ds-delim-custom mono" aria-label="Custom delimiter" hidden>
-        </div>
-      </fieldset>
-      <fieldset class="ds-field">
-        <legend>Header case</legend>
-        <div class="kind-chips">
-          <label class="kind-chip"><input type="radio" name="header_case" value="asis" checked><span class="kind-chip-label">As stored</span></label>
-          <label class="kind-chip"><input type="radio" name="header_case" value="upper"><span class="kind-chip-label mono">UPPER</span></label>
-          <label class="kind-chip"><input type="radio" name="header_case" value="lower"><span class="kind-chip-label mono">lower</span></label>
-        </div>
-      </fieldset>
-      <fieldset class="ds-field">
-        <legend>Rows</legend>
-        <label class="ds-inline">
-          First <input type="number" name="limit" min="1" class="ds-limit mono" data-ds-limit> rows
-          <span class="muted small" data-role="ds-limit-note"></span>
-        </label>
-        {% if can_submit %}
-        <label class="ds-inline" data-ds-job-row>
-          <input type="checkbox" name="as_job" data-ds-as-job>
-          Export the <strong>whole table</strong> as a background job (CSV / Excel only)
-        </label>
-        {% endif %}
-      </fieldset>
-      <p class="flash error small" data-role="ds-export-error" hidden></p>
-      <p class="flash small" data-role="ds-export-ok" hidden></p>
-      <div class="modal-footer">
-        <button type="button" class="button" data-ds-export-close data-assistant-control="off">Cancel</button>
-        <button type="submit" class="button primary" data-ds-export-go>Export</button>
-      </div>
-    </form>
-  </div>
-</div>
+      {% endcall %}
+      {% call form.field("Column names", wide=True) %}
+        {{ form.choice("header_case", [("asis", "As stored"), ("upper", "UPPER CASE"), ("lower", "lower case")], value="asis", label="Column names") }}
+      {% endcall %}
+      {% call form.field("Rows", for_id="ds-export-limit", help_text="The first rows of the table. The file is made while you wait, so each format has a highest number.") %}
+        <input type="number" id="ds-export-limit" name="limit" min="1" data-ds-limit>
+        <p class="pg-note" data-role="ds-limit-note"></p>
+      {% endcall %}
+      {% if can_submit %}
+      <p class="pg-check pg-field--wide" data-ds-job-row>
+        <label><input type="checkbox" name="as_job" data-ds-as-job> Export the whole table in the background</label>
+        {{ help.tip("Starts a run that writes every row to a CSV or Excel file. The download is on the page of that run when it is done.") }}
+      </p>
+      {% endif %}
+    {% endcall %}
+    <p class="flash error pg-wrap" data-role="ds-export-error" role="alert" hidden></p>
+    <p class="flash ok pg-wrap" data-role="ds-export-ok" role="status" hidden></p>
+    {{ page.dialog_actions("Export", attrs={"data-ds-export-go": ""}) }}
+  </form>
+{% endcall %}
 
 <script type="application/json" id="ds-boot">{{ boot | tojson }}</script>
 <script type="module" src="/static/dataspace_explorer.js"></script>

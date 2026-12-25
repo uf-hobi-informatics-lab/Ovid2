@@ -1,136 +1,52 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% import "_cards.html" as cards with context %}
 {% block title %}Engines &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_help.html" as help %}
-{% import "_cards.html" as cards with context %}
 {#
-  Engines index — stacked component boxes (same visual language as
-  the Pipelines page). Each box: head (badge + name + type) | flow strip
-  (type -> secret -> config file) | foot (test result + actions).
-  The data-engine-row / data-test-engine / data-test-cell hooks drive
-  the inline Test / Test-all script below.
+  Engines — a list page (rule U4). A row says what is set on the engine and
+  what it is. "Test" puts its answer into the row (static/card_tests.js).
 #}
-{% set type_labels = {"pyspark": "PySpark", "databricks_spark": "Databricks", "snowpark": "Snowpark"} %}
-<section class="page pl-page">
-  <div class="page-header pl-header">
-    <div class="pl-title">
-      <h1>Engines
-        {% call help.tip_block(label="What is an engine?") %}
-          <strong>Compute backends pipelines run on &mdash; pick the engine and its resource knobs.</strong>
-          An <strong>engine</strong> selects the compute backend a pipeline
-          runs on (PySpark, Databricks Connect, or Snowpark) and its resource
-          knobs (executor memory, cluster id, Snowflake warehouse size). Engines
-          control <em>how</em> the pipeline computes; they never influence
-          application logic. Pipelines reference an engine by name.
-        {% endcall %}
-      </h1>
-    </div>
-    <div class="page-actions">
-      {% if engines %}
-        <button type="button" id="test-all-btn" class="button small"
-                data-test-all="engines" data-assistant-control="test-all" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }} Test all</button>
-      {% endif %}
-      <a href="/engines/new" class="button primary">{{ icons.icon("plus", size=16) }} New engine</a>
-    </div>
-  </div>
+{% set what %}
+  <strong>What pipelines run on, and how much of it they may use.</strong>
+  An <strong>engine</strong> is PySpark, DuckDB, Databricks or Snowpark with
+  its settings: memory, cores, cluster or warehouse. It decides how a pipeline
+  computes, never what it computes. Pipelines name their engine.
+{% endset %}
+<section class="page">
+  {% call cards.header("Engines", new_url="/engines/new", new_label="New engine",
+                       help_text=what, help_label="What is an engine?") %}
+    {% if engines %}
+    <button type="button" class="button" id="test-all-btn" data-test-all="engines"
+            data-assistant-control="test-all" data-assistant-control-kind="probe">{{ icons.icon("activity", size=16) }} Test all</button>
+    {% endif %}
+  {% endcall %}
 
   {% if engines %}
-    <div class="pl-stats" role="list" aria-label="Engine summary">
-      <div class="pl-stat pl-stat-total" role="listitem">
-        <span class="pl-stat-icon">{{ icons.icon("engines", size=20) }}</span>
-        <span class="pl-stat-body">
-          <span class="pl-stat-value">{{ engines | length }}</span>
-          <span class="pl-stat-label">engines</span>
-        </span>
-      </div>
-      {% for t, label in type_labels.items() %}
-        {% set n = engines | selectattr("type", "equalto", t) | list | length %}
-        {% if n %}
-          <div class="pl-stat" data-etype="{{ t }}" style="--sc: var(--pk);" role="listitem">
-            <span class="pl-stat-icon">{{ icons.icon("cpu", size=20) }}</span>
-            <span class="pl-stat-body">
-              <span class="pl-stat-value">{{ n }}</span>
-              <span class="pl-stat-label">{{ label }}</span>
-            </span>
-          </div>
-        {% endif %}
-      {% endfor %}
-    </div>
-
-    {{ cards.filter("Filter engines…") }}
-    <div id="test-all-summary" class="flash" hidden></div>
-    <div class="pl-grid">
+    {{ cards.bar(engines | length | plural("engine"), placeholder="Search engines") }}
+    {% call cards.rows("Engines") %}
       {% for e in engines %}
-        <article class="pl-card" data-engine-row="{{ e.name }}" data-etype="{{ e.type }}">
-          <header class="pl-card-head">
-            <span class="pl-card-badge">{{ icons.icon("cpu", size=16) }}</span>
-            <div class="pl-card-title">
-              <a href="/engines/{{ e.name }}" class="pl-card-name">{{ e.name }}</a>
-              <span class="pl-card-sub">
-                <span class="pl-kind-label">{{ type_labels.get(e.type, e.type) }}</span>
-              </span>
-            </div>
-          </header>
-
-          <div class="pl-flow" aria-label="Engine {{ e.name }}: {{ e.type }}">
-            <div class="pl-node pl-node-engine" title="Engine type: {{ e.type }}">
-              <span class="pl-node-icon">{{ icons.icon("engines", size=14) }}</span>
-              <span class="pl-node-text">{{ e.type }}</span>
-            </div>
-            <span class="pl-link" aria-hidden="true"></span>
-            <div class="pl-node {{ 'is-open' if not e.secret_ref }}"
-                 title="{{ ('Secret: ' ~ e.secret_ref) if e.secret_ref else 'No secret file' }}">
-              <span class="pl-node-icon">{{ icons.icon("secrets", size=14) }}</span>
-              <span class="pl-node-text">{% if e.secret_ref %}{{ e.secret_ref }}{% else %}<span class="badge">no secret</span>{% endif %}</span>
-            </div>
-            <span class="pl-link" aria-hidden="true"></span>
-            <div class="pl-node" title="{{ e.path }}">
-              <span class="pl-node-icon">{{ icons.icon("file", size=14) }}</span>
-              <span class="pl-node-text">{{ e.path }}</span>
-            </div>
-          </div>
-
-          <footer class="pl-card-foot">
-            <span class="pl-result test-result-cell" data-test-cell="{{ e.name }}">
-              <span class="small muted">&mdash;</span>
-            </span>
-            <div class="row-actions pl-actions">
-              <button type="button" class="icon-button pl-run" title="Test"
-                      aria-label="Test {{ e.name }}"
-                      data-test-engine="{{ e.name }}" data-assistant-control="test-engine" data-assistant-item="{{ e.name }}" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }}</button>
-              <a href="/engines/{{ e.name }}/edit" class="icon-button"
-                 title="Edit" aria-label="Edit {{ e.name }}">{{ icons.icon("edit", size=15) }}</a>
-              <form action="/engines/{{ e.name }}/delete" method="post" class="pl-inline-form"
-                    onsubmit="return confirm('Delete engine {{ e.name }}?')">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="icon-button danger"
-                        title="Delete" aria-label="Delete {{ e.name }}">{{ icons.icon("trash", size=15) }}</button>
-              </form>
-            </div>
-          </footer>
-        </article>
-      {% endfor %}
-    </div>
-  {% else %}
-    <div class="pl-empty">
-      <div class="pl-empty-art" aria-hidden="true">
-        <span class="pl-empty-node">{{ icons.icon("secrets", size=22) }}</span>
-        <span class="pl-empty-link"></span>
-        <span class="pl-empty-node pl-empty-core">{{ icons.icon("cpu", size=26) }}</span>
-        <span class="pl-empty-link"></span>
-        <span class="pl-empty-node">{{ icons.icon("database", size=22) }}</span>
-      </div>
-      <h2>No engines yet
-        {% call help.tip_block(label="Where are engines stored?") %}
-          The bare type name <code>pyspark</code> works everywhere as a built-in fallback with default settings; create a named engine only to override the defaults. Files land under <code>$XDG_CONFIG_HOME/ovid2/engines/</code>.
+        {% call cards.row(e.name, href="/engines/" ~ e.name, sub=e.name | engine_setup,
+                          meta=e.type | type_name, badge=cards.test_result(e.name),
+                          attrs={"data-engine-row": e.name, "data-etype": e.type}) %}
+          <button type="button" class="icon-button is-main" title="Test" aria-label="Test {{ e.name }}"
+                  data-test-engine="{{ e.name }}" data-assistant-control="test-engine"
+                  data-assistant-item="{{ e.name }}" data-assistant-control-kind="probe">{{ icons.icon("activity", size=18) }}</button>
+          <a href="/engines/{{ e.name }}/edit" class="icon-button" title="Edit"
+             aria-label="Edit {{ e.name }}">{{ icons.icon("edit", size=18) }}</a>
+          {% call page.menu("More for " ~ e.name, item=e.name) %}
+            {{ page.menu_post("Delete", "/engines/" ~ e.name ~ "/delete", "trash",
+                              confirm="Delete engine " ~ e.name ~ "?", danger=True) }}
+          {% endcall %}
         {% endcall %}
-      </h2>
-      <a href="/engines/new" class="button primary">{{ icons.icon("plus", size=16) }} New engine</a>
-    </div>
+      {% endfor %}
+    {% endcall %}
+  {% else %}
+    {{ cards.empty("No engines yet", new_url="/engines/new", new_label="New engine",
+                   help_text="Pipelines run on PySpark with its default settings until you add an engine. Add one to choose DuckDB, Databricks or Snowpark, or to set memory and cores.") }}
   {% endif %}
 </section>
-
 {% if engines %}
 <script src="/static/card_tests.js" defer></script>
 {% endif %}

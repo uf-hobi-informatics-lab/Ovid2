@@ -1,112 +1,114 @@
 {#
-  Shared catalogue-field renderer — the single implementation behind the
-  connection / warehouse / LLM / address forms.
+  The fields of a catalogue, drawn as form fields: what a storage account, an
+  engine, a model or a location asks for (connections/registry.py,
+  drivers/*/metadata.py, config/engines.py, config/llms.py). One drawing for
+  every form (rules U2 to U4):
 
-  UI rules (AGENTS.md "UI rules"):
-    U2 — a field whose value must come from a known list renders as a
-         <select> (``widget: choices`` + ``choices: [...]``); booleans
-         render as a checkbox. Never free text.
-    U3 — the field's ``help`` text sits under a "?" tip next to its
-         label, never as a visible column / paragraph.
+  - a value from a known list is a ``<select>`` (``widget: choices``), a yes
+    or no a ``<select>`` too (a location's is a tick box), never free text;
+  - the stored name reads as words (``host_path`` is *Host path*) and what
+    the field means sits under its "?";
+  - a stored secret shows as ``***``: leaving it keeps it, and it never comes
+    back to the browser.
 
   Usage
   -----
 
-      {% import "_field.html" as fld %}
-      <table class="kv-table edit"><tbody>
-        {% for f in spec.args %}{{ fld.row(f, args.get(f.name), "arg_") }}{% endfor %}
-      </tbody></table>
+      {% import "_field.html" as fld with context %}
+      {% call form.fields() %}{{ fld.all(spec.args, args, "arg_") }}{% endcall %}
+      {% call form.fields() %}{{ fld.all(spec.secrets, secrets, "sec_", secret=True, mode=mode) }}{% endcall %}
+      …after the form, when one of the fields is a folder of this server:
+      {{ fld.folder_window(spec.args) }}
 
-  ``prefix`` is the form-name prefix the route parses (``arg_`` / ``sec_``
-  / ``loc_``). ``secret=True`` renders a masked input. Location specs
-  carry the widget on ``type``; catalogue specs on ``widget`` — both are
-  honoured.
+  ``prefix`` is what the route parses: ``arg_``, ``sec_`` or ``loc_``.
+  Location specs carry the widget on ``type``, the others on ``widget``.
 #}
 {% import "_help.html" as help %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% import "_form.html" as form with context %}
 
-{%- macro widget_of(f) -%}
-{%- if f.multiline -%}multiline{%- elif f.widget and f.widget != 'str' -%}{{ f.widget }}{%- else -%}{{ f.type or 'str' }}{%- endif -%}
+{%- macro _kind(f) -%}
+{{ "multiline" if f.multiline else (f.widget if f.widget and f.widget != "str" else f.type or "str") }}
 {%- endmacro -%}
 
-{%- macro input(f, value, prefix, secret=false, mode="new") -%}
-{%- set w = widget_of(f) -%}
-{%- set fid = prefix ~ f.name -%}
-{%- set v = '' if value is none else value -%}
-{%- if w == 'choices' -%}
-  <select id="{{ fid }}" name="{{ fid }}" class="mono"{% if f.required %} required{% endif %}>
-    {%- if not f.required %}<option value="">{{ ('(default — ' ~ f.default ~ ')') if (f.default is defined and f.default is not none and f.default | string) else '(not set)' }}</option>{% endif -%}
-    {%- for c in f.choices or [] %}
-    <option value="{{ c }}"{% if v | string == c | string %} selected{% endif %}>{{ c }}</option>
-    {%- endfor %}
-    {%- if v and (v | string) not in ((f.choices or []) | map('string') | list) %}
-    <option value="{{ v }}" selected>{{ v }} (current)</option>
-    {%- endif %}
-  </select>
-{%- elif w == 'bool' and prefix == 'loc_' -%}
-  {#- Location booleans: a checkbox (``_parse_location_form`` reads presence). -#}
-  {%- set on = (v | string | lower) in ('true', 'on', '1', 'yes') or (v == '' and (f.default | string | lower) == 'true' and mode == 'new') -%}
-  <input type="checkbox" id="{{ fid }}" name="{{ fid }}" value="on"{% if on %} checked{% endif %}>
-{%- elif w == 'bool' -%}
-  {#- Catalogue booleans are stored as strings; a blank keeps the default. -#}
-  <select id="{{ fid }}" name="{{ fid }}" class="mono">
-    <option value="">{{ ('(default — ' ~ f.default ~ ')') if (f.default is defined and f.default is not none and f.default | string) else '(not set)' }}</option>
-    {%- for c in ('true', 'false') %}
-    <option value="{{ c }}"{% if (v | string | lower) == c %} selected{% endif %}>{{ c }}</option>
-    {%- endfor %}
-  </select>
-{%- elif w == 'int' -%}
-  <input type="number" id="{{ fid }}" name="{{ fid }}" value="{{ v }}" class="mono wide"
-         placeholder="{{ f.default if f.default is not none else '' }}"{% if f.required %} required{% endif %}>
-{%- elif w == 'multiline' -%}
-  <textarea id="{{ fid }}" name="{{ fid }}" class="mono wide" rows="{{ 8 if secret else 4 }}"
-            spellcheck="false" autocomplete="off"
-            placeholder="{{ '***' if (secret and mode == 'edit') else '' }}">{{ v }}</textarea>
-  {%- if secret %}
-  <label class="small mono field-upload">
-    <input type="file" accept=".p8,.pem,.key,.json,text/plain,application/x-pem-file"
-           onchange="(function(el){var f=el.files&&el.files[0];if(!f)return;var r=new FileReader();r.onload=function(){var ta=document.getElementById('{{ fid }}');if(ta)ta.value=r.result;};r.readAsText(f);})(this);">
-    &hellip; or upload a file
-  </label>
+{#- What an empty choice stands for. -#}
+{%- macro _unset(f) -%}
+{%- if f.default is defined and f.default is not none and f.default | string -%}
+Default ({{ (f.default | string | lower if _kind(f) == "bool" else f.default) | value_text(listed=not f.choices_from) }})
+{%- else -%}Not set{%- endif -%}
+{%- endmacro -%}
+
+{%- macro _control(f, value, prefix, secret, mode) -%}
+{%- set kind = _kind(f) -%}
+{%- set id = prefix ~ f.name -%}
+{%- set v = "" if value is none else value -%}
+{%- set needed = " required" if f.required and not (secret and mode == "edit") else "" -%}
+{%- if kind == "choices" -%}
+<select id="{{ id }}" name="{{ id }}"{{ needed }}>
+  {%- if not f.required or not v %}<option value="">{{ _unset(f) if not f.required else "Choose…" }}</option>{% endif -%}
+  {%- for c in f.choices or [] %}
+  <option value="{{ c }}"{{ " selected" if v | string == c | string }}>{{ c if f.choices_from else c | value_text(listed=True) }}</option>
+  {%- endfor %}
+  {%- if v and (v | string) not in ((f.choices or []) | map("string") | list) %}
+  <option value="{{ v }}" selected>{{ v }} (not in the list)</option>
   {%- endif %}
-{%- elif w == 'path_picker' -%}
-  <div class="path-picker-field">
-    <input type="text" id="{{ fid }}" name="{{ fid }}" value="{{ v }}" class="mono wide"
-           {% if f.required %}required{% endif %} placeholder="{{ f.default or '' }}">
-    <button type="button" class="button" data-assistant-control="off"
-            hx-get="/fs/picker?target={{ fid }}" hx-target="#fs-picker-modal" hx-swap="innerHTML"
-            onclick="document.getElementById('fs-picker-modal').style.display='block';">Browse&hellip;</button>
-  </div>
+</select>
+{%- elif kind == "bool" -%}
+{#- Stored as text; an empty answer keeps the default. -#}
+<select id="{{ id }}" name="{{ id }}">
+  <option value="">{{ _unset(f) }}</option>
+  {%- for c in ("true", "false") %}
+  <option value="{{ c }}"{{ " selected" if v | string | lower == c }}>{{ c | value_text(listed=True) }}</option>
+  {%- endfor %}
+</select>
+{%- elif kind == "multiline" -%}
+<textarea id="{{ id }}" name="{{ id }}" class="mono" rows="{{ 8 if secret else 4 }}" spellcheck="false"
+          autocomplete="{{ 'new-password' if secret else 'off' }}"{{ needed }}>{{ v }}</textarea>
+{%- if secret %}
+<div data-js-only><button type="button" class="button small" data-load-file="{{ id }}" data-assistant-control="off">{{ icons.icon("file", size=14) }} Load from a file…</button></div>
+{%- endif %}
+{%- elif kind == "path_picker" -%}
+<div class="pg-inline">
+  <span><input type="text" id="{{ id }}" name="{{ id }}" value="{{ v }}" class="mono" autocomplete="off" spellcheck="false"{{ needed }}></span>
+  <button type="button" class="button" data-js-only data-browse-for="{{ id }}" data-assistant-control="off">{{ icons.icon("folder-open", size=16) }} Browse…</button>
+</div>
 {%- elif secret -%}
-  <input type="password" id="{{ fid }}" name="{{ fid }}" value="{{ v }}" class="mono wide"
-         autocomplete="new-password" placeholder="{{ '***' if mode == 'edit' else '' }}"
-         {% if f.required and mode == 'new' %}required{% endif %}>
+<input type="password" id="{{ id }}" name="{{ id }}" value="{{ v }}" class="mono" autocomplete="new-password"{{ needed }}>
 {%- else -%}
-  <input type="text" id="{{ fid }}" name="{{ fid }}" value="{{ v }}" class="mono wide"
-         {% if f.required %}required{% endif %} placeholder="{{ f.default if f.default is not none else '' }}">
+<input type="{{ 'number' if kind == 'int' else 'text' }}" id="{{ id }}" name="{{ id }}" value="{{ v }}" autocomplete="off" spellcheck="false"
+       {%- if f.default is defined and f.default is not none %} placeholder="{{ f.default }}"{% endif %}{{ needed }}>
 {%- endif -%}
 {%- endmacro -%}
 
-{%- macro label(f, prefix) -%}
-<label for="{{ prefix ~ f.name }}" class="mono">{{ f.name }}{% if f.required %} <span class="danger">*</span>{% endif %}</label>
-{%- if f.help %} {{ help.tip(f.help) }}{% endif -%}
+{%- macro one(f, value, prefix, secret=False, mode="new") -%}
+{%- if _kind(f) == "bool" and prefix == "loc_" -%}
+{#- The route reads whether the box is there at all (``_parse_location_form``).
+    A location saved without an answer runs with the default, so that shows. -#}
+{%- set on = (f.default if value is none else value) | string | lower in ("true", "on", "1", "yes") -%}
+<div class="pg-check">
+  <label><input type="checkbox" id="{{ prefix ~ f.name }}" name="{{ prefix ~ f.name }}" value="on"{{ " checked" if on }}> {{ f.name | label }}</label>
+  {%- if f.help %} {{ help.tip(f.help) }}{% endif %}
+</div>
+{%- else -%}
+{%- call form.field(f.name | label, for_id=prefix ~ f.name, help_text=f.help or "", required=f.required,
+                    wide=_kind(f) in ("multiline", "path_picker")) -%}
+{{ _control(f, value, prefix, secret, mode) }}
+{%- endcall -%}
+{%- endif -%}
 {%- endmacro -%}
 
-{%- macro row(f, value, prefix, secret=false, mode="new") -%}
-<tr>
-  <td>{{ label(f, prefix) }}</td>
-  <td>{{ input(f, value, prefix, secret=secret, mode=mode) }}</td>
-</tr>
+{#- Every field; a long text comes last, so the others stay side by side. -#}
+{%- macro all(fields, values, prefix, secret=False, mode="new") -%}
+{%- for f in fields | rejectattr("multiline") | list + fields | selectattr("multiline") | list %}
+{{ one(f, (values or {}).get(f.name), prefix, secret=secret, mode=mode) }}
+{%- endfor -%}
 {%- endmacro -%}
 
-{#- A whole args/secrets table. ``title`` renders as an <h2>; ``tip`` (text)
-    hangs a "?" off it. -#}
-{%- macro table(fields, values, prefix, secret=false, mode="new") -%}
-<table class="kv-table edit">
-  <thead><tr><th>Key</th><th>Value</th></tr></thead>
-  <tbody>
-    {%- for f in fields %}
-    {{ row(f, values.get(f.name) if values else none, prefix, secret=secret, mode=mode) }}
-    {%- endfor %}
-  </tbody>
-</table>
+{#- The window behind "Browse…". static/form_page.js fills it from
+    ``GET /fs/picker`` (_fs_picker.html). It stands outside the form. -#}
+{%- macro folder_window(fields) -%}
+{%- for f in fields if _kind(f) == "path_picker" %}{% if loop.first %}
+{% call page.dialog("folder-window", "Choose a folder") %}<div data-folder-body></div>{% endcall %}
+{% endif %}{% endfor -%}
 {%- endmacro -%}

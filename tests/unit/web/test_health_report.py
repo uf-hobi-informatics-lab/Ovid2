@@ -154,12 +154,33 @@ def test_api_report_200(web_client) -> None:
     assert r.json()["summary"]["checks_exception"] == 1
 
 
-def test_report_viewer_html(web_client) -> None:
+def test_report_page_says_what_failed_first(web_client) -> None:
+    """The checks by how they ended; a check opens to what it measured."""
     _write_report("20260101-000000-abcdef")
     r = web_client.get("/runs/20260101-000000-abcdef/report")
     assert r.status_code == 200
-    for needle in ("Data-health report", "DC_1_01", "MISSING_REQUIRED_TABLE_FLAG"):
-        assert needle in r.text
+    assert "Health report" in r.text and 'href="/runs/20260101-000000-abcdef">demo</a>' in r.text
+    failed = r.text.split('data-checks="exception"')[1].split("</section>")[0]
+    # The anchor is inside the closed line, so a link to it opens the line.
+    assert 'class="pg-fold-body" id="check-1_01"' in failed
+    assert "Required tables present" in failed
+    # A yes / no measure is said in words; the stored name stays findable.
+    row = failed.split("<tbody>")[1]
+    assert 'title="MISSING_REQUIRED_TABLE_FLAG">Missing required table</td>' in row
+    assert "<td>Yes</td>" in row and "HARVEST" in row
+    assert 'data-checks="passed"' not in r.text
+
+
+def test_report_page_without_a_job_or_a_summary(web_client) -> None:
+    """A report from the command line has no saved run; an old one no summary."""
+    report = _report_dict("20260101-000000-abcdef")
+    report["summary"] = None
+    report["checks"][0]["metrics"] = []
+    work = _work_dir()
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "health-report-20260101-000000-abcdef.json").write_text(json.dumps(report))
+    r = web_client.get("/runs/20260101-000000-abcdef/report")
+    assert r.status_code == 200 and "This check measured nothing." in r.text
 
 
 def test_report_viewer_404(web_client) -> None:

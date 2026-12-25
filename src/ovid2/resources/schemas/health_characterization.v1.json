@@ -1,0 +1,618 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://ovid2.dev/schemas/health_characterization.v1.json",
+    "title": "Ovid2 characterization spec",
+    "description": "What each CDM table contributes to the numbers behind the EDC checks and the EDC report (`dcq_characterization`). Read by ovid2.transformations.quality.characterize; dataset names are those of the PCORnet Data Curation query package.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "v",
+        "id",
+        "cdm",
+        "lookback_months",
+        "flavours",
+        "patient",
+        "encounter",
+        "provider",
+        "harvest",
+        "codes",
+        "cohorts",
+        "tables"
+    ],
+    "$defs": {
+        "name": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "names": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/name"
+            },
+            "uniqueItems": true
+        },
+        "sql": {
+            "type": "string",
+            "minLength": 3,
+            "description": "Portable SQL condition over the table's own columns (trimmed text, dates, numbers)."
+        },
+        "datasets": {
+            "type": "object",
+            "propertyNames": {
+                "$ref": "#/$defs/name"
+            },
+            "additionalProperties": {
+                "$ref": "#/$defs/name"
+            },
+            "description": "Column -> dataset."
+        },
+        "bands": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            },
+            "minItems": 1,
+            "description": "Ordered group labels: `<0`, `21-45`, `>=95`, optionally followed by a unit."
+        },
+        "table": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "prefix",
+                "key"
+            ],
+            "properties": {
+                "prefix": {
+                    "$ref": "#/$defs/name",
+                    "description": "Prefix of the table's dataset names."
+                },
+                "key": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                        "name",
+                        "columns"
+                    ],
+                    "properties": {
+                        "name": {
+                            "$ref": "#/$defs/name"
+                        },
+                        "columns": {
+                            "$ref": "#/$defs/names"
+                        }
+                    }
+                },
+                "ids": {
+                    "$ref": "#/$defs/names",
+                    "description": "Id columns: values, distinct values, blanks."
+                },
+                "patients": {
+                    "$ref": "#/$defs/names",
+                    "description": "Columns holding patient ids, when not the patient table's id."
+                },
+                "providers": {
+                    "$ref": "#/$defs/names",
+                    "description": "Columns holding provider ids."
+                },
+                "date": {
+                    "$ref": "#/$defs/name",
+                    "description": "The table's event date (monthly volume)."
+                },
+                "dates": {
+                    "$ref": "#/$defs/names",
+                    "description": "Date columns: ranges, blanks, future dates."
+                },
+                "times": {
+                    "$ref": "#/$defs/names",
+                    "description": "Time columns."
+                },
+                "numbers": {
+                    "$ref": "#/$defs/names",
+                    "description": "Numeric columns named in conditions."
+                },
+                "lookback": {
+                    "$ref": "#/$defs/names",
+                    "description": "The dates that place a record in the lookback."
+                },
+                "by": {
+                    "$ref": "#/$defs/name",
+                    "description": "Column the counts are split by (encounter type)."
+                },
+                "by_dataset": {
+                    "$ref": "#/$defs/name"
+                },
+                "by_date_dataset": {
+                    "$ref": "#/$defs/name"
+                },
+                "date_dataset": {
+                    "$ref": "#/$defs/name"
+                },
+                "other_dates": {
+                    "$ref": "#/$defs/datasets"
+                },
+                "values": {
+                    "$ref": "#/$defs/datasets",
+                    "description": "Bounded columns: one count per permitted value."
+                },
+                "fields": {
+                    "$ref": "#/$defs/datasets",
+                    "description": "Free columns: filled and blank."
+                },
+                "by_fields": {
+                    "$ref": "#/$defs/datasets",
+                    "description": "Columns counted per value of `by`."
+                },
+                "valid": {
+                    "type": "object",
+                    "propertyNames": {
+                        "$ref": "#/$defs/name"
+                    },
+                    "additionalProperties": {
+                        "$ref": "#/$defs/sql"
+                    },
+                    "description": "Column -> what a valid value looks like."
+                },
+                "visit": {
+                    "$ref": "#/$defs/names",
+                    "description": "Columns whose combination is one visit."
+                },
+                "date_logic": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "date": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "against": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                }
+                            },
+                            "label": {
+                                "type": "string"
+                            },
+                            "where": {
+                                "$ref": "#/$defs/sql"
+                            },
+                            "after_stop": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "days": {
+                                "type": "integer"
+                            },
+                            "start": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "stop": {
+                                "$ref": "#/$defs/name"
+                            }
+                        }
+                    }
+                },
+                "replicated": {
+                    "$ref": "#/$defs/names",
+                    "description": "Columns copied from the encounter."
+                },
+                "absent_from": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "table",
+                            "id"
+                        ],
+                        "properties": {
+                            "table": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "id": {
+                                "$ref": "#/$defs/name"
+                            }
+                        }
+                    }
+                },
+                "principal": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                        "dataset",
+                        "column",
+                        "value",
+                        "origin",
+                        "where"
+                    ],
+                    "properties": {
+                        "dataset": {
+                            "$ref": "#/$defs/name"
+                        },
+                        "group_dataset": {
+                            "$ref": "#/$defs/name"
+                        },
+                        "column": {
+                            "$ref": "#/$defs/name"
+                        },
+                        "value": {
+                            "type": "string"
+                        },
+                        "group_variable": {
+                            "$ref": "#/$defs/name"
+                        },
+                        "origin": {
+                            "$ref": "#/$defs/name"
+                        },
+                        "where": {
+                            "$ref": "#/$defs/sql"
+                        }
+                    }
+                },
+                "codes": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "code"
+                        ],
+                        "properties": {
+                            "dataset": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "code": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "type": {
+                                "$ref": "#/$defs/name"
+                            }
+                        }
+                    }
+                },
+                "encounter_types": {
+                    "$ref": "#/$defs/name",
+                    "description": "Dataset of the records per encounter type, looked up through the encounter."
+                },
+                "measures": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "column"
+                        ],
+                        "properties": {
+                            "column": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "variable": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "stats": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "groups": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "group_variable": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "bands": {
+                                "$ref": "#/$defs/bands"
+                            }
+                        }
+                    }
+                },
+                "age": {
+                    "type": "object",
+                    "properties": {
+                        "stats": {
+                            "$ref": "#/$defs/name"
+                        },
+                        "groups": {
+                            "$ref": "#/$defs/name"
+                        },
+                        "variable": {
+                            "$ref": "#/$defs/name"
+                        },
+                        "group_variable": {
+                            "$ref": "#/$defs/name"
+                        },
+                        "bands": {
+                            "$ref": "#/$defs/bands"
+                        }
+                    }
+                },
+                "completeness": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                        "dataset",
+                        "rows"
+                    ],
+                    "properties": {
+                        "dataset": {
+                            "$ref": "#/$defs/name"
+                        },
+                        "rows": {
+                            "type": "object",
+                            "propertyNames": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "additionalProperties": {
+                                "$ref": "#/$defs/sql"
+                            }
+                        }
+                    }
+                },
+                "tokens": {
+                    "type": "object"
+                },
+                "subsets": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "dataset",
+                            "column",
+                            "value"
+                        ],
+                        "properties": {
+                            "dataset": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "column": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "value": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "properties": {
+        "v": {
+            "const": 1
+        },
+        "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$"
+        },
+        "cdm": {
+            "type": "string"
+        },
+        "lookback_months": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Records older than this many months before the query date are left out."
+        },
+        "flavours": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            },
+            "description": "Coded values that mean 'not known'."
+        },
+        "patient": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "table",
+                "id",
+                "birth",
+                "death_table",
+                "death"
+            ],
+            "properties": {
+                "table": {
+                    "$ref": "#/$defs/name"
+                },
+                "id": {
+                    "$ref": "#/$defs/name"
+                },
+                "birth": {
+                    "$ref": "#/$defs/name"
+                },
+                "death_table": {
+                    "$ref": "#/$defs/name"
+                },
+                "death": {
+                    "$ref": "#/$defs/name"
+                }
+            }
+        },
+        "encounter": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "table",
+                "id",
+                "type",
+                "start",
+                "stop"
+            ],
+            "properties": {
+                "table": {
+                    "$ref": "#/$defs/name"
+                },
+                "id": {
+                    "$ref": "#/$defs/name"
+                },
+                "type": {
+                    "$ref": "#/$defs/name"
+                },
+                "start": {
+                    "$ref": "#/$defs/name"
+                },
+                "stop": {
+                    "$ref": "#/$defs/name"
+                }
+            }
+        },
+        "provider": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "table",
+                "id"
+            ],
+            "properties": {
+                "table": {
+                    "$ref": "#/$defs/name"
+                },
+                "id": {
+                    "$ref": "#/$defs/name"
+                }
+            }
+        },
+        "harvest": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "table",
+                "key",
+                "datamart",
+                "prefix",
+                "suffix",
+                "aliases",
+                "max_of"
+            ],
+            "properties": {
+                "table": {
+                    "$ref": "#/$defs/name"
+                },
+                "key": {
+                    "$ref": "#/$defs/names"
+                },
+                "datamart": {
+                    "$ref": "#/$defs/name"
+                },
+                "prefix": {
+                    "type": "string"
+                },
+                "suffix": {
+                    "type": "string"
+                },
+                "aliases": {
+                    "$ref": "#/$defs/datasets",
+                    "description": "Table -> refresh-date column, where it does not repeat the table name."
+                },
+                "max_of": {
+                    "$ref": "#/$defs/names"
+                }
+            }
+        },
+        "codes": {
+            "type": "object",
+            "description": "Packaged code references.",
+            "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "path",
+                    "delimiter"
+                ],
+                "properties": {
+                    "path": {
+                        "type": "string"
+                    },
+                    "delimiter": {
+                        "type": "string"
+                    },
+                    "brand_types": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "cohorts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "windows",
+                "flags",
+                "datasets"
+            ],
+            "properties": {
+                "windows": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer",
+                        "minimum": 1
+                    }
+                },
+                "flags": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "table"
+                        ],
+                        "properties": {
+                            "table": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "date": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "where": {
+                                "$ref": "#/$defs/sql"
+                            }
+                        }
+                    }
+                },
+                "datasets": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "dataset",
+                            "all"
+                        ],
+                        "properties": {
+                            "dataset": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "table": {
+                                "$ref": "#/$defs/name"
+                            },
+                            "variable": {
+                                "type": "string"
+                            },
+                            "window": {
+                                "type": "integer"
+                            },
+                            "all": {
+                                "type": "array",
+                                "items": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                },
+                                "description": "Every group must hold; a group holds when any of its flags does."
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "tables": {
+            "type": "object",
+            "propertyNames": {
+                "$ref": "#/$defs/name"
+            },
+            "additionalProperties": {
+                "$ref": "#/$defs/table"
+            }
+        }
+    }
+}

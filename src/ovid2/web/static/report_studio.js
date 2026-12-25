@@ -14,6 +14,8 @@
  * titles / captions / bodies, info rows, checklist items) is edited in
  * place and committed as one op; a floating toolbar moves / hides /
  * duplicates / removes the selected block; "+" points insert blocks.
+ * The bar on top formats the selection (renderFormatBar); the settings
+ * pane on the right opens only when asked for (setPane).
  * Two views: continuous and pages (sheets at the report's page size).
  *
  * Private notes (only their author sees them) are NOT layout blocks: they
@@ -45,7 +47,7 @@
     // True once the assistant edited the working copy: autosave then waits
     // for a human Save (the assistant never saves on its own).
     agentEdits: false,
-    view: "continuous", zoom: "1", showHidden: false, showPrivate: true,
+    view: "continuous", zoom: "fit", showHidden: false, showPrivate: true,
     notes: [], tab: "content", editing: false
   };
 
@@ -80,13 +82,18 @@
 
   var noticeTimer = null;
   function notice(text, kind, sticky) {
-    var n = $("[data-notice]");
-    n.textContent = text || "";
-    n.className = "rs-notice" + (kind ? " rs-notice-" + kind : "");
-    n.hidden = !text;
+    window.Ovid2Say(text || "", kind);
     clearTimeout(noticeTimer);
-    if (text && !sticky && kind !== "error") noticeTimer = setTimeout(function () { n.hidden = true; }, 4000);
+    if (text && !sticky && kind !== "error") noticeTimer = setTimeout(function () { window.Ovid2Say(""); }, 4000);
   }
+  var words = window.Ovid2Words;
+  /* A picture from the page's <template data-rs-…>. */
+  function picture(name) {
+    var n = el("span", "rs-icon"); n.innerHTML = $("template[data-rs-" + name + "]").innerHTML;
+    return n;
+  }
+  function openDialog(id) { return window.Ovid2Dialog.open(id); }
+  function closeDialog(id) { document.getElementById(id).close(); }
 
   function showErrors(list) {
     var ul = $("[data-errors]");
@@ -124,17 +131,16 @@
     if (d) scheduleAutosave();
     var u = $("[data-undo]"); if (u) u.disabled = !S.undo.length || S.busy;
     var r = $("[data-redo]"); if (r) r.disabled = !S.redo.length || S.busy;
-    var t = theme(S.layout && S.layout.theme);
-    $("[data-theme-label]").textContent = "Theme: " + (t ? t.label : (S.layout && S.layout.theme) || "publication");
+    if (S.layout) $(".page-header .page-name").textContent = S.layout.title;
   }
 
   /* Validate + apply ``ops`` on the server against the working copy.
    * Resolves to the change notes; rejects with the validation errors. */
   function applyOps(ops, opts) {
     opts = opts || {};
-    if (!canEdit) return Promise.reject(new Error("You have view-only access to this report."));
+    if (!canEdit) return Promise.reject(new Error("You can only view this report."));
     if (!Array.isArray(ops) || !ops.length) return Promise.reject(new Error("No changes."));
-    if (S.busy) return Promise.reject(new Error("Busy — try again in a moment."));
+    if (S.busy) return Promise.reject(new Error("Still working. Try again in a moment."));
     S.busy = true; refreshChrome();
     return api("POST", "/reports/" + encodeURIComponent(RID) + "/ops",
                { ops: ops, save: false, render: true, layout: S.layout,
@@ -173,7 +179,7 @@
     afterHistory();
   }
   function afterHistory() {
-    renderOutline(); renderInspector(); refreshChrome();
+    renderOutline(); renderInspector(); renderFormatBar(); refreshChrome();
     if (canEdit) rerender().catch(function (e) { notice(e.message, "error"); });
   }
 
@@ -184,9 +190,7 @@
     clearTimeout(autosaveTimer); autosaveTimer = null;
     if (!dirty() || S.busy) return Promise.resolve();
     S.busy = true; refreshChrome();
-    var title = $("[data-title]").value.trim() || S.layout.title;
-    var lay = clone(S.layout); lay.title = title;
-    var body = { layout: lay, expected_version: S.version };
+    var body = { layout: S.layout, expected_version: S.version };
     if (opts.auto) body.note = "Autosave";
     setSaveState(opts.auto ? "Saving…" : "");
     return api("PUT", "/reports/" + encodeURIComponent(RID), body)
@@ -195,11 +199,11 @@
         // server copy is exactly the working copy.
         S.report = rep; S.version = rep.version; S.layout = clone(rep.layout); S.saved = clone(rep.layout);
         S.agentEdits = false;
-        $("[data-meta]").textContent = "v" + rep.version + " · " + rep.permission + (rep.folder ? " · " + rep.folder : "");
         var db = $("[data-draft-badge]"); if (db) db.remove();
-        if (opts.auto) setSaveState("Autosaved v" + rep.version);
-        else { setSaveState(""); notice("Saved version " + rep.version + ".", "ok"); }
+        if (opts.auto) setSaveState("Saved");
+        else { setSaveState(""); notice("Saved as version " + rep.version + ".", "ok"); }
         renderOutline();
+        if (S.sel.kind === "report") renderInspector();
       })
       .catch(function (e) {
         setSaveState("");
@@ -207,10 +211,10 @@
         // the remembered preference is unchanged.
         var paused = opts.auto || autosaveOn();
         if (paused) setAutosave(false, true);
-        if (e.status === 409) notice("Someone saved this report since you opened it (now v" + (e.detail && e.detail.current_version) + "). Reload to see their changes — your edits are still here." + (paused ? " Autosave is paused." : ""), "error", true);
+        if (e.status === 409) notice("Somebody else saved this report after you opened it (version " + (e.detail && e.detail.current_version) + "). Your changes are still here; load the page again to see theirs." + (paused ? " Autosave is off for now." : ""), "error", true);
         else {
           showErrors(e.errors && e.errors.length ? e.errors : [e.message]);
-          if (paused) notice("Save failed — autosave is paused. Fix the problem and press Save.", "error", true);
+          if (paused) notice("Saving failed, so autosave is off for now. Correct the problem, then press Save.", "error", true);
         }
       })
       .then(function () { S.busy = false; refreshChrome(); });
@@ -346,36 +350,33 @@
         else if (ev.key === "Enter" && (!opts.multiline || ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); finish(true); }
         else if (opts.onKey) opts.onKey(ev, node, finish);
       }
-      function onBlur() { setTimeout(function () { if (!mdBarHasFocus()) finish(true); }, 120); }
+      function onBlur() { setTimeout(function () { finish(true); }, 120); }
       node.addEventListener("keydown", onKey);
       node.addEventListener("blur", onBlur);
     }
   }
 
-  /* Markdown helper bar for multi-line inline edits: inserts markdown
-   * syntax around the selection (the server renders it, raw HTML off). */
-  var mdBar = null, mdTarget = null;
-  function mdBarHasFocus() { return mdBar && mdBar.contains(document.activeElement); }
+  /* While a longer text is typed, the bar on top holds buttons that put
+   * markdown around the selection (the server renders it, raw HTML off). */
+  var mdTarget = null;
+  var MD_BUTTONS = [["B", "**", "**", "Bold (Ctrl+B)"], ["I", "_", "_", "Italic (Ctrl+I)"], ["H", "### ", "", "Heading"],
+    ["\u2022", "- ", "", "Bulleted list"], ["1.", "1. ", "", "Numbered list"], ["\u201C", "> ", "", "Quote"],
+    ["</>", "`", "`", "Code"], ["\u{1F517}", "[", "](https://)", "Link"]];
+  function mdTools(bar) {
+    MD_BUTTONS.forEach(function (d) {
+      var b = el("button", "rs-mdbtn", d[0]); b.setAttribute("data-assistant-control", "off"); b.type = "button"; b.title = d[3]; b.setAttribute("aria-label", d[3]);
+      b.tabIndex = -1;
+      // Taking the focus would end the edit.
+      b.addEventListener("mousedown", function (ev) { ev.preventDefault(); });
+      b.addEventListener("click", function () { wrapSel(d[1], d[2], !d[2]); });
+      bar.appendChild(b);
+    });
+    bar.appendChild(el("span", "rs-mdhint", "Ctrl+Enter to save, Esc to cancel"));
+  }
   function showMdBar(node) {
-    if (!mdBar) {
-      mdBar = el("div", "rs-mdbar"); mdBar.setAttribute("role", "toolbar"); mdBar.setAttribute("aria-label", "Formatting");
-      [["B", "**", "**", "Bold (Ctrl+B)"], ["I", "_", "_", "Italic (Ctrl+I)"], ["H", "### ", "", "Heading"],
-       ["\u2022", "- ", "", "Bulleted list"], ["1.", "1. ", "", "Numbered list"], ["\u201C", "> ", "", "Quote"],
-       ["</>", "`", "`", "Code"], ["\u{1F517}", "[", "](https://)", "Link"]].forEach(function (d) {
-        var b = el("button", "rs-mdbtn", d[0]); b.setAttribute("data-assistant-control", "off"); b.type = "button"; b.title = d[3]; b.setAttribute("aria-label", d[3]);
-        b.addEventListener("mousedown", function (ev) { ev.preventDefault(); wrapSel(d[1], d[2], !d[2]); });
-        mdBar.appendChild(b);
-      });
-      var hint = el("span", "rs-mdhint", "Ctrl+Enter to save · Esc to cancel");
-      mdBar.appendChild(hint);
-      document.body.appendChild(mdBar);
-    }
     mdTarget = node;
-    var r = node.getBoundingClientRect();
-    mdBar.style.top = Math.max(8, r.top + window.scrollY - 40) + "px";
-    mdBar.style.left = Math.max(8, r.left + window.scrollX) + "px";
-    mdBar.hidden = false;
     node.addEventListener("keydown", mdKeys);
+    renderFormatBar();
   }
   function mdKeys(ev) {
     if (!(ev.ctrlKey || ev.metaKey)) return;
@@ -384,9 +385,10 @@
     else if (k === "i") { ev.preventDefault(); wrapSel("_", "_"); }
   }
   function hideMdBar() {
-    if (mdBar) mdBar.hidden = true;
-    if (mdTarget) mdTarget.removeEventListener("keydown", mdKeys);
+    if (!mdTarget) return;
+    mdTarget.removeEventListener("keydown", mdKeys);
     mdTarget = null;
+    renderFormatBar();
   }
   function wrapSel(pre, post, linePrefix) {
     if (!mdTarget) return;
@@ -414,7 +416,6 @@
     head.classList.add("rs-pickable");
     head.addEventListener("click", function () { select("report", null); });
     inline(head.querySelector(".ovr-title"), L.title, function (v) {
-      $("[data-title]").value = v;
       return applyOps([{ op: "set_report", set: { title: v } }]);
     }, { required: "A report needs a title.", placeholder: "Report title" });
     var sub = head.querySelector(".ovr-subtitle");
@@ -442,12 +443,14 @@
     if (s.visible === false) sec.appendChild(el("span", "rs-badge rs-badge-hidden", "Hidden"));
   }
 
-  /* "+" insertion points between blocks (and at the end of a section). */
+  /* "+" insertion points between blocks (and at the end of a section). They
+   * sit inside the block they come before: as items of the grid they would
+   * break its rows, and blocks could never stand side by side. */
   function wireGrid(grid, s) {
     if (s.private || !canEdit && !s.blocks.length) return;
     var cards = Array.prototype.slice.call(grid.children);
     cards.forEach(function (card, i) {
-      grid.insertBefore(addPoint(s, i), card);
+      card.appendChild(addPoint(s, i));
     });
     var tail = addPoint(s, cards.length);
     tail.classList.add("rs-addpoint-tail");
@@ -584,13 +587,6 @@
       var dn = tbButton("\u2193", "Move down (Alt+\u2193)", function () { moveSel(1); });
       dn.disabled = idx === f.section.blocks.length - 1 && sectionIndex(f.section.id) === S.layout.sections.length - 1;
       toolbar.appendChild(up); toolbar.appendChild(dn);
-      var widths = [["full", "Full"], ["two_thirds", "\u2154"], ["half", "\u00BD"], ["third", "\u2153"]];
-      var ws = el("select", "rs-tb-select"); ws.setAttribute("aria-label", "Width"); ws.title = "Width";
-      widths.forEach(function (w) { var o = el("option", null, w[1]); o.value = w[0]; ws.appendChild(o); });
-      ws.value = f.block.width || "full";
-      ws.addEventListener("click", function (ev) { ev.stopPropagation(); });
-      ws.addEventListener("change", function () { upd(id, { width: ws.value }).catch(function () {}); });
-      toolbar.appendChild(ws);
       toolbar.appendChild(tbButton(f.block.visible === false ? "\u25CC" : "\u25C9", f.block.visible === false ? "Show (H)" : "Hide (H)", function () { toggleHidden(); }));
       if (FREE_TYPES.indexOf(f.block.type) !== -1) {
         var ex = f.block.export !== false;
@@ -646,7 +642,7 @@
     S.sel = { kind: kind, id: id };
     if (kind !== S.lastKind) S.tab = "content";
     S.lastKind = kind;
-    renderOutline(); renderInspector(); markSelection();
+    renderOutline(); renderInspector(); renderFormatBar(); markSelection();
     var t = selectedNode();
     if (t && !S.editing) {
       var cr = $("[data-canvas]").getBoundingClientRect(), r = t.getBoundingClientRect();
@@ -705,7 +701,7 @@
     if (!canEdit) return;
     if (S.sel.kind === "section") {
       var s = findSection(S.sel.id); if (!s) return;
-      if (!window.confirm("Remove the section “" + s.title + "” and its " + (s.blocks || []).length + " block(s)? (Undo restores it.)")) return;
+      if (!window.confirm("Remove the section “" + s.title + "” and its " + (s.blocks || []).length + " parts? Undo brings it back.")) return;
       applyOps([{ op: "remove_section", section_id: s.id }]).then(function () { select("report", null); }).catch(function () {});
     } else if (S.sel.kind === "block") {
       var f = findBlock(S.sel.id); if (!f) return;
@@ -757,7 +753,7 @@
     addMenu.appendChild(pn);
     if (canEdit) {
       var more = el("button", "rs-addmenu-more", "Chart, table or KPI…"); more.setAttribute("data-assistant-control", "off"); more.type = "button";
-      more.addEventListener("click", function () { closeAddMenu(); S.sel = { kind: "new-block", id: s.id, index: index }; renderOutline(); renderInspector(); markSelection(); });
+      more.addEventListener("click", function () { closeAddMenu(); S.sel = { kind: "new-block", id: s.id, index: index }; renderOutline(); renderInspector(); renderFormatBar(); markSelection(); setPane(true); });
       addMenu.appendChild(more);
     }
     document.body.appendChild(addMenu);
@@ -795,14 +791,14 @@
   function refreshNotes(selectId) {
     return loadNotes().then(function () { return rerender(); }).then(function () {
       renderOutline();
-      if (selectId) select("note", selectId); else renderInspector();
+      if (selectId) select("note", selectId); else { renderInspector(); renderFormatBar(); }
     });
   }
   function createNote(sectionId, afterId) {
     if (!S.showPrivate) { S.showPrivate = true; var t = $("[data-toggle-private]"); if (t) t.checked = true; }
     return api("POST", notesPath(), { section_id: sectionId, after_block_id: afterId,
                                       block: { type: "note", text: "", tone: "note", export: false } })
-      .then(function (n) { notice("Private note added — only you can see it.", "ok"); return refreshNotes(n.note_id); })
+      .then(function (n) { notice("Private note added. Only you see it.", "ok"); return refreshNotes(n.note_id); })
       .catch(function (e) { notice(e.message, "error"); });
   }
   function saveNote(id, set) {
@@ -811,7 +807,7 @@
       .catch(function (e) { notice(e.message, "error"); throw e; });
   }
   function deleteNote(id) {
-    if (!window.confirm("Delete this private note? This cannot be undone.")) return;
+    if (!window.confirm("Delete this private note? It cannot be brought back.")) return;
     api("DELETE", notesPath(id)).then(function () { S.sel = { kind: "report", id: null }; return refreshNotes(null); })
       .catch(function (e) { notice(e.message, "error"); });
   }
@@ -836,7 +832,7 @@
   }
   function shareNote(id) {
     var n = privateNote(id); if (!n || !canEdit) return;
-    if (!window.confirm("Make this note shared? Everyone with access to the report will see it. (It moves into the report; Undo removes it again.)")) return;
+    if (!window.confirm("Share this note? Everybody who can open the report will see it. Undo takes it back.")) return;
     var sec = findSection(n.section_id);
     var block = clone(n.block); delete block.id; delete block.author; delete block.updated_at; block.export = true;
     var at = 0;
@@ -846,12 +842,12 @@
                      { op: "add_block", section_id: "notes_" + id.slice(3, 9), block: block }];
     applyOps(ops).then(function () { return api("DELETE", notesPath(id)); })
       .then(function () { return refreshNotes(null); })
-      .then(function () { notice("Note is now shared — press Save to keep it.", "ok"); })
+      .then(function () { notice("The note is shared. Save to keep it so.", "ok"); })
       .catch(function (e) { if (e && e.message) notice(e.message, "error"); });
   }
   function privatiseBlock(id) {
     var f = findBlock(id); if (!f) return;
-    if (!window.confirm("Make this note private? It is removed from the shared report (older versions in History still contain it).")) return;
+    if (!window.confirm("Make this note private? It leaves the shared report. Older versions in the history still have it.")) return;
     var idx = f.section.blocks.map(function (b) { return b.id; }).indexOf(id);
     var after = idx > 0 ? f.section.blocks[idx - 1].id : null;
     var block = clone(f.block); delete block.id; delete block.author; delete block.updated_at;
@@ -859,7 +855,7 @@
       .then(function (n) {
         return applyOps([{ op: "remove_block", block_id: id }]).then(function () { return refreshNotes(n.note_id); });
       })
-      .then(function () { notice("Note is now private — press Save to remove it from the shared report.", "ok"); })
+      .then(function () { notice("The note is private. Save to take it out of the shared report.", "ok"); })
       .catch(function (e) { if (e && e.message) notice(e.message, "error"); });
   }
 
@@ -867,13 +863,15 @@
 
   var drag = null;
 
+  function grip() { var n = picture("grip"); n.classList.add("rs-grip"); n.hidden = !canEdit; return n; }
+
   function eyeButton(node, isSection) {
     var b = el("button", "rs-eye" + (node.visible === false ? " off" : "")); b.setAttribute("data-assistant-control", "off");
     b.type = "button";
-    b.title = node.visible === false ? "Hidden — click to show" : "Shown — click to hide";
+    b.title = node.visible === false ? "Show it" : "Hide it";
     b.setAttribute("aria-pressed", node.visible === false ? "false" : "true");
     b.setAttribute("aria-label", (node.visible === false ? "Show " : "Hide ") + (node.title || node.id));
-    b.textContent = node.visible === false ? "\u25CC" : "\u25C9";
+    b.appendChild(picture(node.visible === false ? "eye-off" : "eye"));
     b.disabled = !canEdit;
     b.addEventListener("click", function (ev) {
       ev.stopPropagation();
@@ -903,7 +901,7 @@
                      divider: "Divider", spacer: "Spacer" };
   function blockLabel(b) {
     if (b.title) return b.title;
-    if (b.type === "chart") { var c = chart(b.chart); return (c ? c.label : b.chart) + (b.dataset ? " · " + b.dataset : ""); }
+    if (b.type === "chart") { var c = chart(b.chart); var p = b.params || {}, what = p.label || p.value; return (c ? c.label : b.chart) + (what && typeof what === "string" ? ": " + (p.label || words.label(what)) : ""); }
     if ((b.type === "note" || b.type === "text") && b.text) return String(b.text).replace(/[#*_`>\-]/g, "").trim().slice(0, 40) || TYPE_LABEL[b.type];
     return TYPE_LABEL[b.type] || b.type;
   }
@@ -916,8 +914,7 @@
   function noteRow(b) {
     var li = el("li", "rs-node rs-node-block rs-node-private");
     var row = el("div", "rs-row" + (S.sel.kind === "note" && S.sel.id === b.id ? " active" : ""));
-    row.appendChild(el("span", "rs-lock", "\uD83D\uDD12"));
-    row.appendChild(el("span", "rs-kind", "private"));
+    row.appendChild(picture("lock"));
     row.appendChild(el("span", "rs-label", b.title || (b.markdown || "").slice(0, 40) || "Private note"));
     row.addEventListener("click", function () { select("note", b.id); });
     li.appendChild(row);
@@ -930,14 +927,13 @@
     var rb = $("[data-select-report]");
     rb.classList.toggle("active", S.sel.kind === "report");
     var sections = S.layout.sections || [];
-    if (!sections.length) ol.appendChild(el("li", "note small", "No sections yet."));
+    if (!sections.length) ol.appendChild(el("li", "pg-none", "No sections yet."));
     sections.forEach(function (s, si) {
       var li = el("li", "rs-node rs-node-section" + (s.visible === false ? " rs-off" : "") + (s.kind === "notes" ? " rs-node-notes" : ""));
       li.setAttribute("data-kind", "section"); li.setAttribute("data-id", s.id);
       var row = el("div", "rs-row" + (S.sel.kind === "section" && S.sel.id === s.id ? " active" : ""));
       row.draggable = canEdit;
-      row.appendChild(el("span", "rs-grip", "\u2807"));
-      if (s.kind === "notes") row.appendChild(el("span", "rs-kind", "notes"));
+      row.appendChild(grip());
       row.appendChild(el("span", "rs-label", s.title));
       row.appendChild(moveButtons("section", s.id, si, sections.length));
       row.appendChild(eyeButton(s, true));
@@ -952,8 +948,7 @@
         var bli = el("li", "rs-node rs-node-block" + (b.visible === false ? " rs-off" : "") + (b.export === false ? " rs-noexport" : ""));
         var brow = el("div", "rs-row" + (S.sel.kind === "block" && S.sel.id === b.id ? " active" : ""));
         brow.draggable = canEdit;
-        brow.appendChild(el("span", "rs-grip", "\u2807"));
-        brow.appendChild(el("span", "rs-kind", b.type === "chart" ? (b.chart || "chart") : b.type));
+        brow.appendChild(grip());
         brow.appendChild(el("span", "rs-label", blockLabel(b)));
         brow.appendChild(moveButtons("block", b.id, bi, s.blocks.length));
         brow.appendChild(eyeButton(b, false));
@@ -977,7 +972,7 @@
     trays.forEach(function (s) {
       var li = el("li", "rs-node rs-node-section rs-node-notes");
       var row = el("div", "rs-row");
-      row.appendChild(el("span", "rs-lock", "\uD83D\uDD12"));
+      row.appendChild(picture("lock"));
       row.appendChild(el("span", "rs-label", "Unplaced notes"));
       li.appendChild(row);
       var bl = el("ol", "rs-tree-blocks");
@@ -1044,7 +1039,7 @@
 
   function field(label, input, hint) {
     var w = el("label", "rs-field");
-    var lab = el("span", "rs-field-label", label);
+    var lab = el("span", "rs-field-label", label.charAt(0).toUpperCase() + label.slice(1));
     // UI rule U3: the field's description hangs off a "?" tip.
     if (hint && window.Ovid2HelpTip) { lab.appendChild(document.createTextNode(" ")); lab.appendChild(window.Ovid2HelpTip.tip(hint)); }
     w.appendChild(lab);
@@ -1081,7 +1076,7 @@
     return c;
   }
 
-  /* Tabs: Content / Format (/ Data for charts). */
+  /* Tabs: a chart has Content and Data. Formatting is in the bar on top. */
   function renderTabs(tabs) {
     var bar = $("[data-inspector-tabs]");
     bar.innerHTML = "";
@@ -1089,7 +1084,7 @@
     if (bar.hidden) return;
     if (tabs.indexOf(S.tab) === -1) S.tab = tabs[0];
     tabs.forEach(function (t) {
-      var b = el("button", "rs-tab", t.charAt(0).toUpperCase() + t.slice(1)); b.setAttribute("data-assistant-control", "inspector-tab"); b.setAttribute("data-assistant-item", t); b.setAttribute("data-assistant-label", "Switch the inspector tab"); b.type = "button";
+      var b = el("button", "page-tab", t.charAt(0).toUpperCase() + t.slice(1)); b.setAttribute("data-assistant-control", "inspector-tab"); b.setAttribute("data-assistant-item", t); b.setAttribute("data-assistant-label", "Switch the inspector tab"); b.type = "button";
       b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(S.tab === t));
       b.addEventListener("click", function () { S.tab = t; renderInspector(); });
       bar.appendChild(b);
@@ -1103,14 +1098,12 @@
     if (S.sel.kind === "section" && findSection(S.sel.id)) {
       var s = findSection(S.sel.id);
       t.textContent = s.kind === "notes" ? "Notes section" : "Section";
-      renderTabs(["content", "format"]);
-      if (S.tab === "format") formatPanel(box, s, "section"); else inspectSection(box, s);
+      renderTabs(null); inspectSection(box, s);
     } else if (S.sel.kind === "block" && findBlock(S.sel.id)) {
       var f = findBlock(S.sel.id);
       t.textContent = f.block.type === "chart" ? "Chart" : (TYPE_LABEL[f.block.type] || "Block");
-      renderTabs(f.block.type === "chart" ? ["content", "format", "data"] : ["content", "format"]);
-      if (S.tab === "format") formatPanel(box, f.block, "block");
-      else if (S.tab === "data") inspectData(box, f);
+      renderTabs(f.block.type === "chart" ? ["content", "data"] : null);
+      if (f.block.type === "chart" && S.tab === "data") inspectData(box, f);
       else inspectBlock(box, f);
     } else if (S.sel.kind === "note" && privateNote(S.sel.id)) {
       t.textContent = "Private note"; renderTabs(null); inspectNote(box, privateNote(S.sel.id));
@@ -1119,7 +1112,7 @@
     } else { S.sel = { kind: "report", id: null }; t.textContent = "Report"; renderTabs(null); inspectReport(box); }
   }
 
-  /* ---------------- format panel ---------------- */
+  /* ---------------- formatting (the bar on top) ---------------- */
 
   var COLOR_ROLES = [["accent", "Accent"], ["text", "Text"], ["muted", "Muted"], ["surface", "Surface"],
                      ["background", "Paper"], ["border", "Border"]];
@@ -1179,7 +1172,7 @@
     ["passed", "warning", "exception"].forEach(function (k) { if ((th.status || {})[k]) opt("status:" + k, th.status[k], "Status · " + k); });
     var custom = el("label", "rs-swatch-custom"); custom.title = "Custom colour (fixed — does not follow theme changes)";
     var inp = el("input"); inp.type = "color"; inp.value = (ref && ref.charAt(0) === "#") ? ref : (resolveRef(ref) || inherit.hex || "#1f6feb");
-    inp.setAttribute("aria-label", label + " custom colour");
+    inp.setAttribute("aria-label", label + " custom colour"); inp.setAttribute("data-fk", key);
     inp.addEventListener("change", function () { var o = {}; o[key] = inp.value.toLowerCase(); onSet(o); });
     custom.appendChild(inp);
     grid.appendChild(custom);
@@ -1197,11 +1190,11 @@
       head.appendChild(rs);
     }
     w.appendChild(head);
-    var seg = el("div", "rs-seg rs-seg-sm"); seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", label);
+    var seg = el("div", "pg-choice"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", label);
     var cur = style[key] || dflt;
     options.forEach(function (o) {
-      var b = el("button", null, o[1]); b.setAttribute("data-assistant-control", "off"); b.type = "button"; b.setAttribute("role", "radio");
-      b.setAttribute("aria-checked", String(cur === o[0])); b.disabled = !canEdit;
+      var b = el("button", null, o[1]); b.setAttribute("data-assistant-control", "off"); b.type = "button";
+      b.setAttribute("aria-pressed", String(cur === o[0])); b.disabled = !canEdit; b.setAttribute("data-fk", key + ":" + o[0]);
       if (o[2]) b.title = o[2];
       b.addEventListener("click", function () { var x = {}; x[key] = o[0] === dflt && !style[key] ? null : o[0]; onSet(x); });
       seg.appendChild(b);
@@ -1210,81 +1203,154 @@
     return w;
   }
 
-  function formatPanel(box, node, kind) {
-    var th = currentTheme();
-    var style = node.style || {};
-    var c = th.colors || {};
-    function onSet(o) {
-      var op = kind === "section" ? { op: "update_section", section_id: node.id, set: { style: o }, merge_style: true }
-                                  : { op: "update_block", block_id: node.id, set: { style: o }, merge_style: true };
-      return applyOps([op]).then(function () { renderInspector(); }).catch(function () {});
-    }
-    // Effective formatting summary (what the selection looks like now).
-    var eff = el("div", "rs-effective");
-    eff.appendChild(el("h3", "rs-group-title", "Effective formatting"));
-    var fonts = th.fonts || {}, sizes = th.sizes || {};
-    var scale = { sm: 0.88, md: 1, lg: 1.18 }[style.font_scale || "md"];
-    var dl = el("dl", "rs-eff-list");
-    function row(k, v, hex) {
-      dl.appendChild(el("dt", null, k));
-      var dd = el("dd");
-      if (hex) { var d = el("span", "rs-swatch-dot"); d.style.background = hex; dd.appendChild(d); }
-      dd.appendChild(document.createTextNode(v));
-      dl.appendChild(dd);
-    }
-    row("Theme", th.label || th.name || "");
-    row("Font", String(fonts[kind === "section" ? "heading" : "body"] || "").split(",")[0].replace(/['"]/g, ""));
-    row("Size", Math.round((kind === "section" ? sizes.heading || 15 : sizes.base || 11) * scale * 10) / 10 + " pt");
-    row("Text", resolveRef(style.text_color) || c.text || "", resolveRef(style.text_color) || c.text);
-    row("Accent", resolveRef(style.accent) || c.accent || "", resolveRef(style.accent) || c.accent);
-    row("Fill", resolveRef(style.background) || (style.emphasis === "filled" ? c.surface : "none"), resolveRef(style.background) || (style.emphasis === "filled" ? c.surface : null));
-    eff.appendChild(dl);
-    box.appendChild(eff);
+  /* One drop-down of the bar (static/menus.js closes it). ``stay`` keeps it
+   * open while things are chosen in it. */
+  function formatMenu(key, label, face, stay, fill) {
+    var d = el("details", "pg-menu rs-fmt-menu"); d.setAttribute("data-menu", ""); d.setAttribute("data-fmt", key);
+    if (stay) d.setAttribute("data-menu-stay", "");
+    var sum = el("summary", "icon-button"); sum.setAttribute("data-assistant-control", "off"); sum.setAttribute("data-fk", key);
+    sum.title = label; sum.setAttribute("aria-label", label);
+    sum.appendChild(face); sum.appendChild(picture("chevron-down"));
+    d.appendChild(sum);
+    var panel = el("div", "card card--lite pg-menu-panel rs-fmt-panel");
+    fill(panel);
+    d.appendChild(panel);
+    return d;
+  }
+  function colorMenu(key, name, label, style, inherit, onSet, hint) {
+    var face = el("span", "rs-fmt-face"); face.appendChild(picture(name));
+    var line = el("span", "rs-fmt-line"); line.style.background = resolveRef(style[key]) || inherit.hex || "transparent";
+    face.appendChild(line);
+    return formatMenu(key, label, face, false, function (panel) {
+      panel.appendChild(colorField(label, key, style, inherit, onSet, hint));
+    });
+  }
+  function barSelect(key, label, options, value, onChange) {
+    var s = selectInput(options, value, onChange);
+    s.title = label; s.setAttribute("aria-label", label); s.setAttribute("data-fk", key); s.setAttribute("data-assistant-control", "off");
+    return s;
+  }
+  function separator() { var n = el("span", "rs-bar-sep"); n.setAttribute("aria-hidden", "true"); return n; }
 
-    box.appendChild(el("h3", "rs-group-title", "Colour"));
-    box.appendChild(colorField("Text colour", "text_color", style, { hex: c.text, label: "text" }, onSet,
+  /* What the bar offers depends on the selection. It is drawn again after
+   * every change: an open "Box" menu and the keyboard focus come back. */
+  function renderFormatBar() {
+    var bar = $("[data-format-bar]");
+    var on = bar.contains(document.activeElement) ? document.activeElement.getAttribute("data-fk") : null;
+    var open = bar.querySelector("details[data-menu-stay][open]");
+    var openKey = open ? open.getAttribute("data-fmt") : null;
+    bar.innerHTML = "";
+    if (!S.layout) return;
+    if (mdTarget) { mdTools(bar); return; }
+    var kind = S.sel.kind;
+    if (kind === "note" && privateNote(S.sel.id)) noteTools(bar, privateNote(S.sel.id));
+    else if (!canEdit) return;
+    else if (kind === "section" && findSection(S.sel.id)) styleTools(bar, findSection(S.sel.id), "section");
+    else if (kind === "block" && findBlock(S.sel.id)) styleTools(bar, findBlock(S.sel.id).block, "block");
+    else themeTools(bar);
+    if (openKey) { var d = bar.querySelector('details[data-fmt="' + openKey + '"]'); if (d) d.open = true; }
+    if (on) { var f = bar.querySelector('[data-fk="' + on + '"]'); if (f) f.focus(); }
+  }
+
+  function noteTools(bar, n) {
+    var tones = ["note", "info", "success", "warning", "danger"].map(function (x) { return { value: x, label: x.charAt(0).toUpperCase() + x.slice(1) }; });
+    var s = barSelect("tone", "Colour of the note", tones, n.block.tone || "note", function (v) { saveNote(n.note_id, { tone: v }).catch(function () {}); });
+    s.disabled = false; // a private note is its author's, also in a view-only report
+    bar.appendChild(el("span", "rs-bar-label", "Note colour")); bar.appendChild(s);
+  }
+
+  function themeTools(bar) {
+    var now = S.layout.theme || S.catalogue.default_theme;
+    function set(v) { applyOps([{ op: "set_report", set: { theme: v } }]).catch(renderFormatBar); }
+    bar.appendChild(el("span", "rs-bar-label", "Report theme"));
+    bar.appendChild(barSelect("theme", "Report theme", (S.catalogue.themes || []).map(function (th) { return { value: th.name, label: th.label }; }), now, set));
+    var swatches = el("div", "rs-theme-swatches");
+    (S.catalogue.themes || []).forEach(function (th) {
+      var b = el("button", "rs-swatch" + (now === th.name ? " active" : "")); b.setAttribute("data-assistant-control", "off");
+      b.type = "button"; b.title = th.label + ": " + th.description; b.setAttribute("aria-label", th.label);
+      b.setAttribute("aria-pressed", String(now === th.name)); b.setAttribute("data-fk", "theme:" + th.name);
+      b.style.background = th.colors.background; b.style.borderColor = th.colors.border;
+      (th.palette || []).slice(0, 4).forEach(function (c) { var d = el("span"); d.style.background = c; b.appendChild(d); });
+      b.addEventListener("click", function () { set(th.name); });
+      swatches.appendChild(b);
+    });
+    bar.appendChild(swatches);
+    if (window.Ovid2HelpTip) bar.appendChild(window.Ovid2HelpTip.tip("The colours and fonts of the canvas and of every export. The theme of this page changes nothing in the report. Select a part to format only that part."));
+  }
+
+  function styleTools(bar, node, kind) {
+    var style = node.style || {}, c = currentTheme().colors || {};
+    function change(set, merge) {
+      var op = kind === "section" ? { op: "update_section", section_id: node.id, set: { style: set } }
+                                  : { op: "update_block", block_id: node.id, set: { style: set } };
+      if (merge) op.merge_style = true;
+      return applyOps([op]).catch(renderFormatBar);
+    }
+    function onSet(o) { return change(o, true); }
+    bar.appendChild(colorMenu("text_color", "text-color", "Text colour", style, { hex: c.text, label: "text" }, onSet,
       "Theme colours follow the report theme when you switch it; a custom colour stays fixed."));
-    box.appendChild(colorField("Accent", "accent", style, { hex: c.accent, label: "accent" }, onSet,
+    bar.appendChild(colorMenu("accent", "droplet", "Accent", style, { hex: c.accent, label: "accent" }, onSet,
       "Used for chart marks, the callout / note edge, outlines, dividers and ticked boxes."));
-    box.appendChild(colorField("Background", "background", style, { hex: null, label: "none" }, onSet));
+    bar.appendChild(colorMenu("background", "fill", "Background", style, { hex: null, label: "none" }, onSet));
+    bar.appendChild(separator());
 
-    box.appendChild(el("h3", "rs-group-title", "Text"));
-    box.appendChild(segmented("Alignment", "align", [["left", "Left"], ["center", "Centre"], ["right", "Right"]], style, onSet, "left"));
-    box.appendChild(segmented("Size", "font_scale", [["sm", "Small"], ["md", "Normal"], ["lg", "Large"]], style, onSet, "md"));
+    // The first choice is what a part without a style of its own looks like.
+    var align = el("div", "pg-choice"); align.setAttribute("role", "group"); align.setAttribute("aria-label", "Alignment");
+    [["left", "Left"], ["center", "Centre"], ["right", "Right"]].forEach(function (o, i) {
+      var b = el("button"); b.setAttribute("data-assistant-control", "off"); b.type = "button"; b.appendChild(picture("align-" + o[0]));
+      b.title = o[1]; b.setAttribute("aria-label", o[1]); b.setAttribute("data-fk", "align:" + o[0]);
+      b.setAttribute("aria-pressed", String((style.align || "left") === o[0]));
+      b.addEventListener("click", function () { onSet({ align: i ? o[0] : null }); });
+      align.appendChild(b);
+    });
+    bar.appendChild(align);
+    bar.appendChild(barSelect("font_scale", "Text size", [{ value: "sm", label: "Small" }, { value: "md", label: "Normal" }, { value: "lg", label: "Large" }],
+      style.font_scale || "md", function (v) { onSet({ font_scale: v === "md" ? null : v }); }));
 
     if (kind === "block") {
-      box.appendChild(el("h3", "rs-group-title", "Box"));
-      box.appendChild(segmented("Emphasis", "emphasis", [["plain", "Plain"], ["card", "Card"], ["outlined", "Outline"], ["filled", "Filled"]], style, onSet, "plain"));
-      box.appendChild(segmented("Border", "border", [["none", "None"], ["subtle", "Subtle"], ["strong", "Strong"]], style, onSet, ""));
-      box.appendChild(segmented("Padding", "padding", [["compact", "Compact"], ["normal", "Normal"], ["roomy", "Roomy"]], style, onSet, "normal"));
+      bar.appendChild(separator());
+      bar.appendChild(formatMenu("box", "Box: emphasis, border and padding", el("span", null, "Box"), true, function (panel) {
+        panel.appendChild(segmented("Emphasis", "emphasis", [["plain", "Plain"], ["card", "Card"], ["outlined", "Outline"], ["filled", "Filled"]], style, onSet, "plain"));
+        panel.appendChild(segmented("Border", "border", [["none", "None"], ["subtle", "Subtle"], ["strong", "Strong"]], style, onSet, ""));
+        panel.appendChild(segmented("Padding", "padding", [["compact", "Compact"], ["normal", "Normal"], ["roomy", "Roomy"]], style, onSet, "normal"));
+      }));
+      bar.appendChild(barSelect("width", "Width", [{ value: "full", label: "Full width" }, { value: "two_thirds", label: "Two thirds" }, { value: "half", label: "Half" }, { value: "third", label: "Third" }],
+        node.width || "full", function (v) { upd(node.id, { width: v }).catch(renderFormatBar); }));
     }
-    if (Object.keys(style).length && canEdit) {
-      var acts = el("div", "rs-actions");
-      var clr = el("button", "button small", "Reset all formatting"); clr.setAttribute("data-assistant-control", "off"); clr.type = "button";
-      clr.addEventListener("click", function () {
-        var op = kind === "section" ? { op: "update_section", section_id: node.id, set: { style: null } }
-                                    : { op: "update_block", block_id: node.id, set: { style: null } };
-        applyOps([op]).then(function () { renderInspector(); }).catch(function () {});
-      });
-      acts.appendChild(clr); box.appendChild(acts);
+    if (Object.keys(style).length) {
+      var clr = el("button", "button small", "Reset"); clr.setAttribute("data-assistant-control", "off"); clr.type = "button";
+      clr.title = "Reset all formatting to the report theme";
+      clr.addEventListener("click", function () { change(null, false); });
+      bar.appendChild(clr);
     }
+  }
+
+  /* ---------------- settings pane ---------------- */
+
+  function refit() { if (S.view === "pages") renderCanvas(); else { applyZoom(); positionToolbar(); } }
+
+  function setPane(open) {
+    var pane = $("#rs-settings"), was = !pane.hidden;
+    pane.hidden = !open;
+    $("[data-settings]").setAttribute("aria-expanded", String(open));
+    $("[data-studio-grid]").classList.toggle("has-settings", open);
+    if (open !== was) refit();
+    if (open && !was) pane.scrollIntoView({ block: "nearest" });
   }
 
   function inspectNote(box, n) {
     var b = n.block;
-    var badge = el("p", "rs-private-banner", "\uD83D\uDD12 Only you can see this note.");
+    var badge = el("p", "rs-private-banner", "Only you see this note.");
     box.appendChild(badge);
     function set(o) { return saveNote(n.note_id, o).catch(function () {}); }
     box.appendChild(field("Title", textInputAny(b.title, function (v) { set({ title: v || null }); }, { max: 200 })));
-    box.appendChild(field("Colour", selectAny(["note", "info", "success", "warning", "danger"].map(function (x) { return { value: x, label: x.charAt(0).toUpperCase() + x.slice(1) }; }),
-      b.tone || "note", function (v) { set({ tone: v }); })));
-    box.appendChild(field("Text (markdown)", textInputAny(b.text, function (v) { set({ text: v }); }, { multiline: true, rows: 8, max: 20000 })));
+    box.appendChild(field("Text", textInputAny(b.text, function (v) { set({ text: v }); }, { multiline: true, rows: 8, max: 20000 })));
     var ex = el("label", "rs-check"); ex.appendChild(checkAny(!!b.export, function (v) { set({ export: v }); }));
-    ex.appendChild(document.createTextNode(" Include in my exports"));
+    ex.appendChild(document.createTextNode(" In my exports"));
     box.appendChild(ex);
     var acts = el("div", "rs-actions");
     if (canEdit) {
-      var sh = el("button", "button small", "Make shared…"); sh.setAttribute("data-assistant-control", "off"); sh.type = "button";
+      var sh = el("button", "button small", "Share it"); sh.setAttribute("data-assistant-control", "off"); sh.type = "button";
       sh.addEventListener("click", function () { shareNote(n.note_id); });
       acts.appendChild(sh);
     }
@@ -1296,27 +1362,14 @@
 
   /* Inputs that stay enabled for viewers (private notes are theirs). */
   function textInputAny(value, onCommit, opts) { var i = textInput(value, onCommit, opts); i.disabled = false; return i; }
-  function selectAny(options, value, onChange) { var s = selectInput(options, value, onChange); s.disabled = false; return s; }
   function checkAny(value, onChange) { var c = checkInput(value, onChange); c.disabled = false; return c; }
 
   function inspectReport(box) {
     var L = S.layout;
     function set(k, v) { var o = {}; o[k] = v; return applyOps([{ op: "set_report", set: o }]).catch(function () {}); }
+    box.appendChild(field("Title", textInput(L.title, function (v) { if (v.trim()) set("title", v.trim()); else renderInspector(); }, { max: 160 })));
     box.appendChild(field("Subtitle", textInput(L.subtitle, function (v) { set("subtitle", v); }, { max: 300 })));
-    box.appendChild(field("Introduction (markdown)", textInput(L.description, function (v) { set("description", v); }, { multiline: true, max: 4000 })));
-    var themes = (S.catalogue.themes || []).map(function (th) { return { value: th.name, label: th.label }; });
-    box.appendChild(field("Report theme", selectInput(themes, L.theme || S.catalogue.default_theme, function (v) { set("theme", v); }),
-      "Applies to the canvas and every export; the page theme is not used."));
-    var swatches = el("div", "rs-theme-swatches");
-    (S.catalogue.themes || []).forEach(function (th) {
-      var b = el("button", "rs-swatch" + ((L.theme || S.catalogue.default_theme) === th.name ? " active" : "")); b.setAttribute("data-assistant-control", "off");
-      b.type = "button"; b.title = th.label + " — " + th.description; b.disabled = !canEdit;
-      b.style.background = th.colors.background; b.style.borderColor = th.colors.border;
-      (th.palette || []).slice(0, 4).forEach(function (c) { var d = el("span"); d.style.background = c; b.appendChild(d); });
-      b.addEventListener("click", function () { set("theme", th.name); });
-      swatches.appendChild(b);
-    });
-    box.appendChild(swatches);
+    box.appendChild(field("Introduction", textInput(L.description, function (v) { set("description", v); }, { multiline: true, max: 4000 }), "**bold**, *italic* and - lists work (Markdown)."));
     var page = L.page || {};
     box.appendChild(field("Page size", selectInput([{ value: "letter", label: "US Letter" }, { value: "a4", label: "A4" }, { value: "legal", label: "US Legal" }],
       page.size || "letter", function (v) { set("page", { size: v }); })));
@@ -1325,46 +1378,48 @@
     var opt = L.options || {};
     var row = el("div", "rs-checks");
     var toc = el("label", "rs-check"); toc.appendChild(checkInput(opt.show_toc, function (v) { set("options", { show_toc: v }); })); toc.appendChild(document.createTextNode(" Table of contents"));
-    var prov = el("label", "rs-check"); prov.appendChild(checkInput(opt.show_provenance !== false, function (v) { set("options", { show_provenance: v }); })); prov.appendChild(document.createTextNode(" Provenance footer"));
+    var prov = el("label", "rs-check"); prov.appendChild(checkInput(opt.show_provenance !== false, function (v) { set("options", { show_provenance: v }); })); prov.appendChild(document.createTextNode(" Where the numbers come from, at the end"));
     row.appendChild(toc); row.appendChild(prov); box.appendChild(row);
     var sc = textInput(opt.small_cell_threshold || 0, function (v) {
       var n = parseInt(v, 10); set("options", { small_cell_threshold: isNaN(n) ? 0 : Math.max(0, Math.min(100, n)) });
     }, { type: "number" });
     sc.min = 0; sc.max = 100;
-    box.appendChild(field("Small-cell suppression", sc, "Counts between 1 and this value are shown as suppressed everywhere (0 = off). E.g. 11 for CMS-style rules."));
+    box.appendChild(field("Hide small counts up to", sc, "Counts from 1 to this number are not shown anywhere in the report, so that nobody can be recognised. 0 shows them all; 11 is a common rule."));
     var src = el("div", "rs-source-card");
     src.appendChild(el("h3", null, "Source"));
     src.appendChild(el("p", null, S.source ? S.source.title : S.report.source_id));
-    src.appendChild(el("p", "mono small note", S.report.source_id));
     if (S.source) {
       var ul = el("ul", "rs-ds-list");
       Object.keys(S.source.datasets || {}).forEach(function (k) {
         var d = S.source.datasets[k];
-        ul.appendChild(el("li", null, k + " — " + d.title + " (" + d.row_count + " rows)"));
+        ul.appendChild(el("li", null, (d.title || k) + ", " + words.plural(d.row_count, "row", "rows").toLowerCase()));
       });
       src.appendChild(ul);
-      if (S.source.row_values_redacted) src.appendChild(el("p", "note small", "Raw source values are masked for your role."));
+      if (S.source.row_values_redacted) src.appendChild(el("p", "pg-note", "Values from the source are hidden from your role."));
     }
+    src.appendChild(el("p", "pg-note", "Version " + S.version + (S.report.folder ? ", in " + S.report.folder : "")));
     box.appendChild(src);
   }
 
   function inspectSection(box, s) {
     function upd(o) { return applyOps([{ op: "update_section", section_id: s.id, set: o }]).catch(function () {}); }
     box.appendChild(field("Title", textInput(s.title, function (v) { if (v.trim()) upd({ title: v.trim() }); }, { max: 200 })));
-    box.appendChild(field("Description (markdown)", textInput(s.description, function (v) { upd({ description: v }); }, { multiline: true, max: 4000 })));
+    box.appendChild(field("Description", textInput(s.description, function (v) { upd({ description: v }); }, { multiline: true, max: 4000 }), "**bold**, *italic* and - lists work (Markdown)."));
     var row = el("div", "rs-checks");
     var vis = el("label", "rs-check"); vis.appendChild(checkInput(s.visible !== false, function (v) { upd({ visible: v }); })); vis.appendChild(document.createTextNode(" Visible"));
     var pb = el("label", "rs-check"); pb.appendChild(checkInput(s.page_break_before, function (v) { upd({ page_break_before: v }); })); pb.appendChild(document.createTextNode(" Start on a new page"));
+    var he = el("label", "rs-check"); he.appendChild(checkInput(s.hide_when_empty, function (v) { upd({ hide_when_empty: v || null }); })); he.appendChild(document.createTextNode(" Hide when it has no rows"));
+    var rt = el("label", "rs-check"); rt.appendChild(checkInput(s.repeat_title, function (v) { upd({ repeat_title: v || null }); })); rt.appendChild(document.createTextNode(" Repeat the title on every page"));
     var nk = el("label", "rs-check"); nk.appendChild(checkInput(s.kind === "notes", function (v) { upd({ kind: v ? "notes" : null }); }));
-    nk.appendChild(document.createTextNode(" Additional-information section"));
-    row.appendChild(vis); row.appendChild(pb); row.appendChild(nk); box.appendChild(row);
+    nk.appendChild(document.createTextNode(" Only for notes"));
+    row.appendChild(vis); row.appendChild(pb); row.appendChild(he); row.appendChild(rt); row.appendChild(nk); box.appendChild(row);
     if (canEdit) {
       var acts = el("div", "rs-actions");
-      var add = el("button", "button small", "+ Block"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
-      add.addEventListener("click", function () { S.sel = { kind: "new-block", id: s.id }; renderInspector(); });
+      var add = el("button", "button small", "Add a part"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
+      add.addEventListener("click", function () { S.sel = { kind: "new-block", id: s.id }; renderInspector(); renderFormatBar(); });
       var del = el("button", "button small danger", "Remove section"); del.setAttribute("data-assistant-control", "off"); del.type = "button";
       del.addEventListener("click", function () {
-        if (!window.confirm("Remove the section “" + s.title + "” and its " + (s.blocks || []).length + " block(s)? (Undo restores it.)")) return;
+        if (!window.confirm("Remove the section “" + s.title + "” and its " + (s.blocks || []).length + " parts? Undo brings it back.")) return;
         applyOps([{ op: "remove_section", section_id: s.id }]).then(function () { select("report", null); }).catch(function () {});
       });
       acts.appendChild(add); acts.appendChild(del); box.appendChild(acts);
@@ -1461,16 +1516,14 @@
     }
     var layoutAid = b.type === "divider" || b.type === "spacer";
     if (!layoutAid) box.appendChild(field("Title", textInput(b.title, function (v) { upd({ title: v || null }); }, { max: 200 })));
-    box.appendChild(field("Width", selectInput([{ value: "full", label: "Full" }, { value: "two_thirds", label: "Two thirds" }, { value: "half", label: "Half" }, { value: "third", label: "Third" }],
-      b.width || "full", function (v) { upd({ width: v }); })));
     var checks = el("div", "rs-checks");
     var vis = el("label", "rs-check"); vis.appendChild(checkInput(b.visible !== false, function (v) { upd({ visible: v }); })); vis.appendChild(document.createTextNode(" Visible"));
     checks.appendChild(vis);
     if (FREE_TYPES.indexOf(b.type) !== -1) {
       var ex = el("label", "rs-check"); ex.appendChild(checkInput(b.export !== false, function (v) { upd({ export: v ? null : false }); }));
-      ex.appendChild(document.createTextNode(" Include in exports"));
+      ex.appendChild(document.createTextNode(" In exports"));
       ex.appendChild(document.createTextNode(" "));
-      if (window.Ovid2HelpTip) ex.appendChild(window.Ovid2HelpTip.tip("Off = a working note: shown in the Studio to everyone with access, but left out of PDF / Word / PowerPoint / HTML exports."));
+      if (window.Ovid2HelpTip) ex.appendChild(window.Ovid2HelpTip.tip("When this is off, everybody who can open the report sees it here, but no export has it."));
       checks.appendChild(ex);
     }
     box.appendChild(checks);
@@ -1478,13 +1531,13 @@
     var TONES = ["info", "success", "warning", "danger", "note"].map(function (x) { return { value: x, label: x.charAt(0).toUpperCase() + x.slice(1) }; });
     if (b.type === "text" || b.type === "callout" || b.type === "note") {
       if (b.type !== "text") box.appendChild(field(b.type === "note" ? "Colour" : "Tone", selectInput(TONES, b.tone || (b.type === "note" ? "note" : "info"), function (v) { upd({ tone: v }); })));
-      if (b.text_ref) box.appendChild(el("p", "note small", "Generated text “" + b.text_ref + "”."));
-      box.appendChild(field("Text (markdown)", textInput(b.text, function (v) {
+      if (b.text_ref) box.appendChild(el("p", "pg-note", "This text is written by Ovid2 from the results. What you type takes its place."));
+      box.appendChild(field("Text", textInput(b.text, function (v) {
         if (b.type === "note") upd({ text: v });
         else upd(v ? { text: v, text_ref: null } : { text: null });
-      }, { multiline: true, rows: 8, max: 20000 }), "You can also click the text on the canvas and type in place."));
+      }, { multiline: true, rows: 8, max: 20000 }), "You can also click the text on the canvas and type there. **bold**, *italic* and - lists work (Markdown)."));
       if (b.type === "note" && (b.author || b.updated_at)) {
-        box.appendChild(el("p", "note small", "Last edited by " + (b.author || "?") + (b.updated_at ? " · " + new Date(b.updated_at).toLocaleString() : "")));
+        box.appendChild(el("p", "pg-note", "Last changed by " + (b.author || "somebody") + (b.updated_at ? ", " + words.inSentence(words.when(b.updated_at)) : "")));
       }
     } else if (b.type === "info") {
       box.appendChild(rowsEditor(b.rows || [], ["key", "value"], ["Label", "Value"], function (rows) { upd({ rows: rows }); }));
@@ -1498,7 +1551,7 @@
       var kind = el("p", "rs-kind-row");
       kind.appendChild(el("span", "rs-field-label", "Chart"));
       kind.appendChild(el("strong", null, c ? c.label : b.chart));
-      var go = el("button", "button small", "Data & options…"); go.setAttribute("data-assistant-control", "data-options"); go.type = "button";
+      var go = el("button", "button small", "Data and options"); go.setAttribute("data-assistant-control", "data-options"); go.type = "button";
       go.addEventListener("click", function () { S.tab = "data"; renderInspector(); });
       kind.appendChild(go);
       box.appendChild(kind);
@@ -1534,14 +1587,14 @@
     }
     var c = chart(b.chart);
     var names = Object.keys((S.source && S.source.datasets) || {});
-    box.appendChild(field("Dataset", selectInput(names.map(function (n) { var d = dataset(n); return { value: n, label: n + (d ? " — " + d.title : "") }; }), b.dataset, function (v) {
+    box.appendChild(field("Dataset", selectInput(names.map(function (n) { var d = dataset(n); return { value: n, label: (d && d.title) || n }; }), b.dataset, function (v) {
       upd({ dataset: v, params: guessParams(c, dataset(v), b.params), filters: [] });
     })));
     var kindRow = el("div", "rs-kind-row");
     kindRow.appendChild(el("span", "rs-field-label", "Chart"));
     kindRow.appendChild(el("strong", null, c ? c.label : b.chart));
     if (canEdit) {
-      var sw = el("button", "button small", "Change…"); sw.setAttribute("data-assistant-control", "off"); sw.type = "button";
+      var sw = el("button", "button small", "Change it"); sw.setAttribute("data-assistant-control", "off"); sw.type = "button";
       var gbox = el("div");
       sw.addEventListener("click", function () { gbox.innerHTML = ""; gallery(gbox, s, b); sw.hidden = true; });
       kindRow.appendChild(sw);
@@ -1571,7 +1624,7 @@
       wrap.appendChild(line);
     });
     if (canEdit && list.length < 50) {
-      var add = el("button", "button small", "+ Row"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
+      var add = el("button", "button small", "Add a row"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
       add.addEventListener("click", function () { list.push({ key: "Label", value: "" }); onSave(list); });
       wrap.appendChild(add);
     }
@@ -1597,36 +1650,31 @@
       wrap.appendChild(line);
     });
     if (canEdit && list.length < 100) {
-      var add = el("button", "button small", "+ Item"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
+      var add = el("button", "button small", "Add an item"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
       add.addEventListener("click", function () { list.push({ text: "New item", done: false }); onSave(list); });
       wrap.appendChild(add);
     }
     return wrap;
   }
 
-  function paramsForm(c, b, upd) {
-    var wrap = el("fieldset", "rs-params");
-    wrap.appendChild(el("legend", null, "Options"));
-    var props = (c.params && c.params.properties) || {};
-    var req = (c.params && c.params.required) || [];
-    var cols = (dataset(b.dataset) || {}).columns || [];
-    var p = b.params || {};
-    var keys = Object.keys(props).sort(function (a, z) {
+  /* Needed settings first, then the ones that name a column. */
+  function order(props, req) {
+    return Object.keys(props).sort(function (a, z) {
       var ra = req.indexOf(a) !== -1, rz = req.indexOf(z) !== -1;
       var fa = !!(props[a]["x-field"] || props[a]["x-fields"]), fz = !!(props[z]["x-field"] || props[z]["x-fields"]);
       return (rz - ra) || (fz - fa);
     });
-    function setParam(k, v) {
-      var o = {}; o[k] = (v === "" || v === undefined) ? null : v;
-      upd({ params: o }, true);
-    }
-    keys.forEach(function (k) {
+  }
+
+  /* One input per setting of ``props`` (a JSON schema) into ``wrap``. */
+  function paramFields(wrap, props, req, p, cols, setParam) {
+    order(props, req).forEach(function (k) {
       var spec = props[k], label = k.replace(/_/g, " ") + (req.indexOf(k) !== -1 ? " *" : "");
       var allowed = spec["x-field"] || spec["x-fields"];
       var input;
       if (allowed) {
         var opts = cols.filter(function (col) { return !allowed.length || allowed.indexOf(col.type) !== -1; })
-          .map(function (col) { return { value: col.name, label: (col.title || col.name) + " (" + col.type + ")" }; });
+          .map(function (col) { return { value: col.name, label: col.title || words.label(col.name) }; });
         if (spec["x-fields"]) {
           input = el("select"); input.multiple = true; input.size = Math.min(6, Math.max(2, opts.length)); input.disabled = !canEdit;
           var cur = Array.isArray(p[k]) ? p[k] : [];
@@ -1636,10 +1684,10 @@
             setParam(k, vals.length ? vals : null);
           });
         } else {
-          input = selectInput(opts, p[k], function (v) { setParam(k, v || null); }, req.indexOf(k) !== -1 ? "— pick a column —" : "— none —");
+          input = selectInput(opts, p[k], function (v) { setParam(k, v || null); }, req.indexOf(k) !== -1 ? "Choose a column" : "None");
         }
       } else if (spec.enum) {
-        input = selectInput(spec.enum.map(function (v) { return { value: v }; }), p[k] != null ? p[k] : spec["default"], function (v) { setParam(k, v); });
+        input = selectInput(spec.enum.map(function (v) { return { value: v, label: words.label(String(v)) }; }), p[k] != null ? p[k] : spec["default"], function (v) { setParam(k, v); });
       } else if (spec.type === "boolean") {
         input = checkInput(p[k] != null ? p[k] : spec["default"], function (v) { setParam(k, v); });
       } else if (spec.type === "integer" || spec.type === "number") {
@@ -1652,25 +1700,86 @@
         if (spec.maximum != null) input.max = spec.maximum;
       } else if (spec.type === "string") {
         input = textInput(p[k], function (v) { setParam(k, v); }, { max: spec.maxLength || 200 });
+      } else if (spec.type === "array" && spec.items && spec.items.properties) {
+        wrap.appendChild(listForm(label, spec, p[k] || [], cols, function (v) { setParam(k, v.length ? v : null); }));
+        return;
       } else return;
       var f = field(label, input, spec.description || "");
       if (spec.type === "boolean") f.classList.add("rs-field-inline");
       wrap.appendChild(f);
     });
+  }
+
+  /* A setting that is a list of small settings (how single columns look,
+   * titles over several columns): one closed group per item. */
+  function listForm(label, spec, items, cols, save) {
+    var wrap = el("details", "rs-list"), inner = spec.items, req = inner.required || [];
+    wrap.appendChild(el("summary", null, label.charAt(0).toUpperCase() + label.slice(1) + (items.length ? " (" + items.length + ")" : "")));
+    wrap.firstChild.setAttribute("data-assistant-control", "param-list");
+    wrap.firstChild.setAttribute("data-assistant-item", label);
+    wrap.firstChild.setAttribute("data-assistant-label", "Open a list of settings");
+    if (spec.description && window.Ovid2HelpTip) wrap.firstChild.appendChild(window.Ovid2HelpTip.tip(spec.description));
+    function button(text, fn) {
+      var b = el("button", "button small", text); b.type = "button"; b.disabled = !canEdit;
+      b.setAttribute("data-assistant-control", "off");
+      b.addEventListener("click", fn);
+      return b;
+    }
+    items.forEach(function (item, i) {
+      var one = el("fieldset", "rs-params");
+      var col = cols.filter(function (c) { return c.name === item.column; })[0];
+      one.appendChild(el("legend", null, item.title || (col && col.title) || item.column || String(i + 1)));
+      paramFields(one, inner.properties, req, item, cols, function (k, v) {
+        var next = items.map(function (x) { return Object.assign({}, x); });
+        if (v === "" || v == null) delete next[i][k]; else next[i][k] = v;
+        save(next);
+      });
+      one.appendChild(button("Remove", function () { save(items.filter(function (_x, n) { return n !== i; })); }));
+      wrap.appendChild(one);
+    });
+    if (items.length < (spec.maxItems || 20) && cols.length) {
+      wrap.appendChild(button("Add", function () {
+        var used = items.map(function (x) { return x.column; }), fresh = {};
+        var free = cols.filter(function (c) { return used.indexOf(c.name) === -1; })[0] || cols[0];
+        req.forEach(function (k) {
+          var s = inner.properties[k];
+          fresh[k] = s["x-field"] ? free.name : s["x-fields"] ? [free.name] : "Title";
+        });
+        save(items.concat([fresh]));
+      }));
+    }
     return wrap;
   }
 
+  function paramsForm(c, b, upd) {
+    var wrap = el("fieldset", "rs-params");
+    wrap.appendChild(el("legend", null, "Options"));
+    var props = (c.params && c.params.properties) || {};
+    var req = (c.params && c.params.required) || [];
+    var cols = (dataset(b.dataset) || {}).columns || [];
+    var p = b.params || {};
+    function setParam(k, v) {
+      var o = {}; o[k] = (v === "" || v === undefined) ? null : v;
+      upd({ params: o }, true);
+    }
+    paramFields(wrap, props, req, p, cols, setParam);
+    return wrap;
+  }
+
+  var TEST_WORDS = { eq: "is", ne: "is not", "in": "is one of", not_in: "is none of", gt: "is more than", gte: "is at least",
+                     lt: "is less than", lte: "is at most", contains: "contains", is_null: "is empty", not_null: "is not empty" };
+
   function filtersForm(b, upd) {
     var wrap = el("fieldset", "rs-params");
-    wrap.appendChild(el("legend", null, "Filter & top-N"));
+    wrap.appendChild(el("legend", null, "Which rows"));
     var cols = (dataset(b.dataset) || {}).columns || [];
     var filters = (b.filters || []).slice();
     var list = el("ul", "rs-filters");
     filters.forEach(function (f, i) {
       var li = el("li");
-      li.appendChild(el("span", "mono small", f.field + " " + f.op + (f.value !== undefined ? " " + JSON.stringify(f.value) : "")));
+      li.appendChild(el("span", null, words.label(f.field) + " " + (TEST_WORDS[f.op] || f.op) + (f.value !== undefined ? " " + [].concat(f.value).join(", ") : "")));
       if (canEdit) {
-        var x = el("button", "rs-move-btn", "\u00D7"); x.setAttribute("data-assistant-control", "off"); x.type = "button"; x.title = "Remove filter";
+        var x = el("button", "rs-move-btn", "\u00D7"); x.setAttribute("data-assistant-control", "off"); x.type = "button"; x.title = "Remove the filter"; x.setAttribute("aria-label", "Remove the filter");
         x.addEventListener("click", function () { filters.splice(i, 1); upd({ filters: filters }); });
         li.appendChild(x);
       }
@@ -1679,9 +1788,9 @@
     wrap.appendChild(list);
     if (canEdit) {
       var row = el("div", "rs-filter-add");
-      var fsel = el("select"); cols.forEach(function (c) { var o = el("option", null, c.name); o.value = c.name; fsel.appendChild(o); });
-      var osel = el("select"); ["eq", "ne", "in", "not_in", "gt", "gte", "lt", "lte", "contains", "is_null", "not_null"].forEach(function (o) { var op = el("option", null, o); op.value = o; osel.appendChild(op); });
-      var val = el("input"); val.type = "text"; val.placeholder = "value (a,b for in)";
+      var fsel = el("select"); cols.forEach(function (c) { var o = el("option", null, c.title || words.label(c.name)); o.value = c.name; fsel.appendChild(o); }); fsel.setAttribute("aria-label", "Column");
+      var osel = el("select"); Object.keys(TEST_WORDS).forEach(function (o) { var op = el("option", null, TEST_WORDS[o]); op.value = o; osel.appendChild(op); }); osel.setAttribute("aria-label", "Test");
+      var val = el("input"); val.type = "text"; val.placeholder = "Value"; val.setAttribute("aria-label", "Value"); val.title = "Several values: a, b, c";
       var add = el("button", "button small", "Add"); add.setAttribute("data-assistant-control", "off"); add.type = "button";
       add.addEventListener("click", function () {
         var col = cols.filter(function (c) { return c.name === fsel.value; })[0] || {};
@@ -1699,12 +1808,12 @@
       if (qcols.length) {
         var top = b.top_n || null;
         var trow = el("div", "rs-filter-add");
-        var n = el("input"); n.type = "number"; n.min = 1; n.max = 500; n.placeholder = "Top N"; n.value = top ? top.n : "";
-        var by = el("select"); qcols.forEach(function (c) { var o = el("option", null, "by " + c.name); o.value = c.name; by.appendChild(o); });
+        var n = el("input"); n.type = "number"; n.min = 1; n.max = 500; n.placeholder = "How many"; n.setAttribute("aria-label", "How many rows"); n.value = top ? top.n : "";
+        var by = el("select"); qcols.forEach(function (c) { var o = el("option", null, "by " + (c.title || words.label(c.name))); o.value = c.name; by.appendChild(o); });
         if (top) by.value = top.by;
         var ord = el("select"); [["descending", "largest"], ["ascending", "smallest"]].forEach(function (x) { var o = el("option", null, x[1]); o.value = x[0]; ord.appendChild(o); });
         if (top && top.order) ord.value = top.order;
-        var apply = el("button", "button small", top ? "Update" : "Keep top N"); apply.setAttribute("data-assistant-control", "off"); apply.type = "button";
+        var apply = el("button", "button small", top ? "Change" : "Keep only these"); apply.setAttribute("data-assistant-control", "off"); apply.type = "button";
         apply.addEventListener("click", function () {
           var k = parseInt(n.value, 10);
           upd({ top_n: isNaN(k) ? null : { n: Math.max(1, Math.min(500, k)), by: by.value, order: ord.value } });
@@ -1728,9 +1837,9 @@
     if (blockId) body.block_id = blockId;
     if (dirty()) body.layout = S.layout;
     if (withNotes) body.include_private_notes = true;
-    notice("Rendering " + fmt.toUpperCase() + "…", null, true);
+    notice("Making the " + fmt.toUpperCase() + " file…", null, true);
     return api("POST", "/reports/" + encodeURIComponent(RID) + "/exports", body).then(function (r) {
-      notice("Exported " + r.filename + " (" + Math.max(1, Math.round(r.size / 1024)) + " KB)" + (dirty() ? " — includes unsaved edits." : "."), "ok");
+      notice("Exported " + r.filename + " (" + Math.max(1, Math.round(r.size / 1024)) + " KB)" + (dirty() ? ", with your unsaved changes." : "."), "ok");
       var a = document.createElement("a");
       a.href = r.download_url; a.download = r.filename; document.body.appendChild(a); a.click(); a.remove();
     }).catch(function (e) { notice("Export failed: " + e.message, "error"); });
@@ -1740,19 +1849,17 @@
     var m = $("[data-export-menu]");
     m.innerHTML = "";
     (S.catalogue.export_formats || []).forEach(function (f) {
-      var b = el("button", null); b.setAttribute("data-assistant-control", "off"); b.type = "button"; b.setAttribute("role", "menuitem");
-      b.appendChild(el("strong", null, f.format.toUpperCase()));
-      b.appendChild(el("span", "note small", " " + f.label));
+      var b = el("button", "pg-menu-item", f.label); b.setAttribute("data-assistant-control", "off"); b.type = "button";
+      b.setAttribute("data-export-format", f.format);
       b.addEventListener("click", function () {
-        m.hidden = true;
+        closeMenus();
         var exportable = S.notes.filter(function (n) { return n.block.export; }).length;
         if (!exportable || f.format === "json" || f.format === "svg" || f.format === "png") { exportAs(f.format); return; }
         // Ask whether to add the caller's own "in export" private notes.
-        var dlg = $("[data-export-dialog]");
-        $("[data-export-format]").textContent = f.format.toUpperCase();
+        $("#rs-export-title").textContent = "Export as " + f.format.toUpperCase();
         $("[data-export-private]").checked = true;
-        $("[data-export-go]").onclick = function () { dlg.close(); exportAs(f.format, null, $("[data-export-private]").checked); };
-        dlg.showModal();
+        $("[data-export-go]").onclick = function () { closeDialog("rs-export"); exportAs(f.format, null, $("[data-export-private]").checked); };
+        openDialog("rs-export");
       });
       m.appendChild(b);
     });
@@ -1761,52 +1868,54 @@
   /* ---------------- dialogs ---------------- */
 
   function openVersions() {
-    var dlg = $("[data-versions-dialog]"), ol = $("[data-versions-list]");
+    var ol = $("[data-versions-list]");
     ol.innerHTML = "";
     api("GET", "/reports/" + encodeURIComponent(RID) + "/versions").then(function (vs) {
       vs.forEach(function (v) {
-        var li = el("li");
-        li.appendChild(el("strong", null, "v" + v.version));
-        li.appendChild(el("span", "note small", " " + new Date(v.saved_at).toLocaleString() + " · " + v.saved_by));
-        if (v.note) li.appendChild(el("div", "small", v.note));
+        var li = el("li", "pg-line");
+        var name = el("span", "pg-line-name", "Version " + v.version);
+        if (v.note) name.appendChild(el("span", "pg-quiet", ", " + v.note.charAt(0).toLowerCase() + v.note.slice(1)));
+        li.appendChild(name);
+        li.appendChild(el("span", null, words.when(v.saved_at)));
+        li.appendChild(el("span", null, v.saved_by));
         if (canEdit && v.version !== S.version) {
           var b = el("button", "button small", "Restore"); b.setAttribute("data-assistant-control", "off"); b.type = "button";
           b.addEventListener("click", function () {
-            if (dirty() && !window.confirm("Discard your unsaved edits and restore v" + v.version + "?")) return;
+            if (dirty() && !window.confirm("Go back to version " + v.version + "? Your unsaved changes are lost.")) return;
             api("POST", "/reports/" + encodeURIComponent(RID) + "/versions/" + v.version + "/restore", {}).then(function () {
               window.location.reload();
             }).catch(function (e) { notice(e.message, "error"); });
           });
           li.appendChild(b);
-        } else if (v.version === S.version) li.appendChild(el("span", "badge status-ok", "current"));
+        } else if (v.version === S.version) li.appendChild(el("span", "badge", "Current")); else li.appendChild(el("span"));
         ol.appendChild(li);
       });
-      dlg.showModal();
+      openDialog("rs-history");
     }).catch(function (e) { notice(e.message, "error"); });
   }
 
   function renderShares(rows) {
     var tb = $("[data-share-rows]");
     tb.innerHTML = "";
-    if (!rows.length) { var tr = el("tr"); var td = el("td", "note small", "Only you can see this report."); td.colSpan = 3; tr.appendChild(td); tb.appendChild(tr); }
+    if (!rows.length) { var none = el("li", "pg-line"); none.appendChild(el("span", "pg-quiet", "Only you can see this report.")); tb.appendChild(none); }
     rows.forEach(function (s) {
-      var tr = el("tr");
-      tr.appendChild(el("td", null, s.principal_kind === "workspace" ? "Everyone in this workspace"
-        : (s.principal_kind === "role" ? "Role: " : "") + s.principal));
-      tr.appendChild(el("td", null, s.permission === "edit" ? "can edit" : "can view"));
-      var td = el("td"), x = el("button", "button small", "Remove"); x.setAttribute("data-assistant-control", "off"); x.type = "button";
+      var tr = el("li", "pg-line");
+      tr.appendChild(el("span", "pg-line-name", s.principal_kind === "workspace" ? "Everybody in this workspace"
+        : s.principal_kind === "role" ? "Everybody with the role " + words.label(s.principal) : s.principal));
+      tr.appendChild(el("span", null, s.permission === "edit" ? "can edit it" : "can view it"));
+      tr.appendChild(el("span"));
+      var x = el("button", "button small", "Remove"); x.setAttribute("data-assistant-control", "off"); x.type = "button";
       x.addEventListener("click", function () {
         api("DELETE", "/reports/" + encodeURIComponent(RID) + "/shares/" + encodeURIComponent(s.principal_kind) + "/" + encodeURIComponent(s.principal))
           .then(renderShares).catch(function (e) { notice(e.message, "error"); });
       });
-      td.appendChild(x); tr.appendChild(td); tb.appendChild(tr);
+      tr.appendChild(x); tb.appendChild(tr);
     });
   }
 
   function openShare() {
-    $("[data-share-title]").textContent = S.report.title;
     api("GET", "/reports/" + encodeURIComponent(RID) + "/shares").then(function (rows) {
-      renderShares(rows); $("[data-share-errors]").hidden = true; $("[data-share-dialog]").showModal();
+      renderShares(rows); $("[data-share-errors]").hidden = true; openDialog("rs-share");
     }).catch(function (e) { notice(e.message, "error"); });
   }
 
@@ -1818,31 +1927,36 @@
 
   /* ---------------- render all ---------------- */
 
-  function renderAll() { renderOutline(); renderCanvas(); renderInspector(); refreshChrome(); }
+  function renderAll() { renderOutline(); renderCanvas(); renderInspector(); renderFormatBar(); refreshChrome(); }
 
   /* ---------------- wiring ---------------- */
 
-  function closeMenus(except) {
-    ["[data-export-menu]", "[data-more-menu]"].forEach(function (s) { var m = $(s); if (m !== except) m.hidden = true; });
+  function closeMenus(from) {
+    Array.prototype.forEach.call(root.querySelectorAll("details[data-menu][open]"), function (m) {
+      if (from && m.contains(from)) {
+        if (m.hasAttribute("data-menu-stay")) return;
+        m.querySelector("summary").focus();
+      }
+      m.open = false;
+    });
   }
 
   root.addEventListener("click", function (ev) {
     var t = ev.target.closest("button");
     if (!t || !root.contains(t)) {
-      closeMenus(null);
       // A click on empty canvas (the desk) deselects.
       if (ev.target.closest("[data-canvas]") && !ev.target.closest(".ovr-block, .ovr-section-head, .ovr-head, .rs-toolbar-float")) {
         if (S.sel.kind !== "report") select("report", null);
       }
       return;
     }
-    if (t.hasAttribute("data-export-toggle")) { var m = $("[data-export-menu]"); closeMenus(m); m.hidden = !m.hidden; t.setAttribute("aria-expanded", String(!m.hidden)); return; }
-    if (t.hasAttribute("data-more-toggle")) { var mm = $("[data-more-menu]"); closeMenus(mm); mm.hidden = !mm.hidden; t.setAttribute("aria-expanded", String(!mm.hidden)); return; }
-    closeMenus(null);
+    closeMenus(t);
     if (t.hasAttribute("data-save")) save();
     else if (t.hasAttribute("data-undo")) undo();
     else if (t.hasAttribute("data-redo")) redo();
-    else if (t.hasAttribute("data-select-report")) select("report", null);
+    else if (t.hasAttribute("data-select-report")) { select("report", null); setPane(true); }
+    else if (t.hasAttribute("data-settings")) setPane($("#rs-settings").hidden);
+    else if (t.hasAttribute("data-settings-close")) { setPane(false); $("[data-settings]").focus(); }
     else if (t.hasAttribute("data-view")) setView(t.getAttribute("data-view"));
     else if (t.hasAttribute("data-add-section")) {
       applyOps([{ op: "add_section", title: "New section" }]).then(function () {
@@ -1863,23 +1977,17 @@
         window.location.assign("/reports/" + encodeURIComponent(r.report_id));
       }).catch(function (e) { notice(e.message, "error"); });
     }
-    else if (t.hasAttribute("data-save-template")) { $("[data-template-errors]").hidden = true; $("[data-template-dialog]").showModal(); }
-    else if (t.hasAttribute("data-organise")) { $("[data-organise-errors]").hidden = true; $("[data-organise-dialog]").showModal(); }
+    else if (t.hasAttribute("data-dialog-open")) { // static/menus.js opens it
+      Array.prototype.forEach.call(root.querySelectorAll("#" + t.getAttribute("data-dialog-open") + " .pb-errors"), function (n) { n.hidden = true; });
+    }
     else if (t.hasAttribute("data-archive")) {
-      if (!window.confirm("Archive this report? You can restore it from Archived in the library.")) return;
+      if (!window.confirm("Archive this report? You can restore it from the archived reports.")) return;
       api("POST", "/reports/" + encodeURIComponent(RID) + "/archive", {}).then(function () { window.location.assign("/reports"); })
         .catch(function (e) { notice(e.message, "error"); });
     }
-    else if (t.hasAttribute("data-close")) { var d = t.closest("dialog"); if (d) d.close(); }
   });
 
-  $("[data-title]").addEventListener("change", function (e) {
-    var v = e.target.value.trim();
-    if (!v) { e.target.value = S.layout.title; return; }
-    applyOps([{ op: "set_report", set: { title: v } }]).catch(function () { e.target.value = S.layout.title; });
-  });
-
-  $("[data-share-form]").addEventListener("submit", function (ev) {
+  if (isOwner) $("[data-share-form]").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var f = ev.target;
     api("PUT", "/reports/" + encodeURIComponent(RID) + "/shares",
@@ -1892,33 +2000,35 @@
     var kind = $("[data-share-form]").principal_kind.value;
     return $('[data-share-form] [data-principal="' + kind + '"]');
   }
-  $("[data-share-form]").principal_kind.addEventListener("change", function (e) {
-    Array.prototype.forEach.call(root.querySelectorAll('[data-share-form] [data-principal]'), function (n) {
-      var on = n.getAttribute("data-principal") === e.target.value;
-      n.hidden = !on || n.type === "hidden"; n.disabled = !on;
+  if (isOwner) $("[data-share-form]").principal_kind.addEventListener("change", function (e) {
+    Array.prototype.forEach.call(root.querySelectorAll("[data-share-form] [data-principal]"), function (n) {
+      n.disabled = n.getAttribute("data-principal") !== e.target.value;
+    });
+    Array.prototype.forEach.call(root.querySelectorAll("[data-share-form] [data-principal-field]"), function (n) {
+      n.hidden = n.getAttribute("data-principal-field") !== e.target.value;
     });
   });
 
-  $("[data-template-form]").addEventListener("submit", function (ev) {
+  if (canEdit) $("[data-template-form]").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var f = ev.target;
     var go = dirty() ? save() : Promise.resolve();
     go.then(function () {
       return api("POST", "/reports/" + encodeURIComponent(RID) + "/save-as-template",
                  { name: f.name.value.trim(), description: f.description.value, shared: f.shared.checked });
-    }).then(function (t) { $("[data-template-dialog]").close(); notice("Saved template “" + t.name + "”.", "ok"); })
+    }).then(function (t) { closeDialog("rs-template"); notice("Template " + t.name + " saved.", "ok"); })
       .catch(function (e) { formErrors("[data-template-errors]", e); });
   });
 
-  $("[data-organise-form]").addEventListener("submit", function (ev) {
+  if (isOwner) $("[data-organise-form]").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var f = ev.target;
     var tags = f.tags.value.split(",").map(function (x) { return x.trim(); }).filter(Boolean);
     api("PUT", "/reports/" + encodeURIComponent(RID), { folder: f.folder.value.trim(), tags: tags, description: f.description.value })
       .then(function (rep) {
         S.report.folder = rep.folder; S.report.tags = rep.tags;
-        $("[data-meta]").textContent = "v" + S.version + " · " + rep.permission + (rep.folder ? " · " + rep.folder : "");
-        $("[data-organise-dialog]").close(); notice("Saved.", "ok");
+        if (S.sel.kind === "report") renderInspector();
+        closeDialog("rs-organise"); notice("Saved.", "ok");
       }).catch(function (e) { formErrors("[data-organise-errors]", e); });
   });
 
@@ -1934,9 +2044,9 @@
     else if (!mod && !ev.altKey && (k === "h" || k === "H") && (S.sel.kind === "block" || S.sel.kind === "section")) { ev.preventDefault(); toggleHidden(); }
     else if ((k === "Delete" || k === "Backspace") && (S.sel.kind === "block" || S.sel.kind === "note")) {
       ev.preventDefault();
-      if (S.sel.kind === "note" || window.confirm("Remove this block? (Undo restores it.)")) removeSel();
+      if (S.sel.kind === "note" || window.confirm("Remove this part? Undo brings it back.")) removeSel();
     }
-    else if (k === "Escape") { closeAddMenu(); if (S.sel.kind !== "report") select("report", null); }
+    else if (k === "Escape" && !(ev.target.closest && ev.target.closest("details[data-menu]"))) { closeAddMenu(); if (S.sel.kind !== "report") select("report", null); }
   });
   document.addEventListener("click", function (ev) {
     if (addMenu && !addMenu.contains(ev.target)) closeAddMenu();
@@ -1944,7 +2054,7 @@
   $("[data-canvas]").addEventListener("scroll", positionToolbar, { passive: true });
   window.addEventListener("resize", function () {
     clearTimeout(S.resizeTimer);
-    S.resizeTimer = setTimeout(function () { if (S.view === "pages") renderCanvas(); else { applyZoom(); positionToolbar(); } }, 200);
+    S.resizeTimer = setTimeout(refit, 200);
   });
 
   /* ---------------- view / zoom / toggles ---------------- */
@@ -1953,7 +2063,7 @@
     S.view = v === "pages" ? "pages" : "continuous";
     try { window.localStorage.setItem(VIEW_KEY, S.view); } catch (e) { /* private mode */ }
     Array.prototype.forEach.call(root.querySelectorAll("[data-view-switch] [data-view]"), function (b) {
-      b.setAttribute("aria-checked", String(b.getAttribute("data-view") === S.view));
+      b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === S.view));
     });
     renderCanvas();
   }
@@ -1974,8 +2084,8 @@
     autosaveBox().checked = readAutosavePref();
     autosaveBox().addEventListener("change", function (e) {
       setAutosave(e.target.checked);
-      if (e.target.checked) { notice("Autosave on — edits are saved a few seconds after you stop.", "ok"); scheduleAutosave(); }
-      else notice("Autosave off — press Save (Ctrl+S) to keep your edits.", "ok");
+      if (e.target.checked) { notice("Autosave is on.", "ok"); scheduleAutosave(); }
+      else notice("Autosave is off. Press Save to keep your changes.", "ok");
     });
   }
   document.addEventListener("visibilitychange", function () {
@@ -2018,11 +2128,11 @@
 
   try {
     S.view = window.localStorage.getItem(VIEW_KEY) === "pages" ? "pages" : "continuous";
-    S.zoom = window.localStorage.getItem(ZOOM_KEY) || "1";
+    S.zoom = window.localStorage.getItem(ZOOM_KEY) || "fit";
   } catch (e) { /* private mode */ }
   zoomSel.value = S.zoom;
   Array.prototype.forEach.call(root.querySelectorAll("[data-view-switch] [data-view]"), function (b) {
-    b.setAttribute("aria-checked", String(b.getAttribute("data-view") === S.view));
+    b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === S.view));
   });
 
   Promise.all([

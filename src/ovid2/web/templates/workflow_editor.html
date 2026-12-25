@@ -1,264 +1,249 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
+{% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
+{% import "_form.html" as form with context %}
 {% block title %}{{ name or "New workflow" }} &mdash; Workflows &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_help.html" as help %}
 {#
-  Workflow canvas editor (static/workflow_canvas.js).
+  The workflow editor — a tool page (rule U4) below the list of workflows
+  (static/workflow_canvas.js).
 
-  Left   — palette of saved pipelines (search; drag onto the canvas or click +).
-  Centre — pan / zoom SVG canvas: trigger pill → steps; drag a node's right
-           port onto another node to link them; click a link to edit it.
-  Right  — inspector: the workflow (name, trigger, description) when nothing
-           is selected, else the selected step (pipeline, overrides, rollback)
-           or link (data / after).
-  Every select is fed from the embedded catalogue (UI rule U2), every
-  explanation sits under a "?" tip (U3), and fields that do not apply to the
-  current selection are hidden (U1, data-show-when + field_visibility.js).
+  Left   — the saved pipelines (search; drag onto the canvas or press +).
+  Centre — the canvas: what starts it → steps; drag a step's right port onto
+           another step to link them; its tools above, what the lines mean below.
+  Right  — the workflow (name, start) when nothing is selected, else the
+           selected step or link.
+  Every select is filled from the embedded catalogue (U2), explanations are
+  behind a "?" (U3), and fields that do not apply are hidden (U1,
+  data-show-when + field_visibility.js).
 #}
+{% set how %}
+  Drag a pipeline from the left onto the canvas, or press <kbd>+</kbd> on it.
+  Drag from the right port of a step to another step to link them. A
+  <strong>data</strong> link gives the next step what this one wrote; an
+  <strong>after</strong> link only sets the order. A step waits for all its
+  incoming links. Select a step or a link to change it on the right: a link
+  can have a condition, or be the way on after a failure.
+  Drag the background to move, scroll with <kbd>Ctrl</kbd> to zoom. <kbd>Del</kbd> removes what is
+  selected, <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates a step,
+  <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo and redo,
+  <kbd>Ctrl</kbd>+<kbd>S</kbd> saves.
+{% endset %}
 <section class="page wf-editor-page" id="wf-editor"
          data-name="{{ name }}" data-can-write="{{ 'true' if can_write else 'false' }}"
-         data-can-run="{{ 'true' if can_run else 'false' }}"
+         data-can-run="{{ 'true' if can_run else 'false' }}" data-starts="{{ starts_text }}"
          data-draft="{{ 'true' if draft else 'false' }}">
-  <div class="wf-topbar">
-    <a href="/workflows" class="icon-button" title="All workflows" aria-label="Back to workflows">{{ icons.icon("chevron-left", size=18) }}</a>
-    <span class="wf-card-badge">{{ icons.icon("dag", size=18) }}</span>
-    <div class="wf-title-block">
-      <h1 class="wf-title" data-wf-title>{{ name or "New workflow" }}
-        {% call help.tip_block(label="How the canvas works") %}
-          Drag pipelines from the left onto the canvas (or press <kbd>+</kbd> on one).
-          Drag from a step's right-hand port to another step to link them: a
-          <strong>data</strong> link passes the first step's output in as the next
-          step's input; an <strong>after</strong> link only sets the order. A step
-          may have many links out (separate paths) and in (it waits for them);
-          give a link a condition, an <em>otherwise</em> branch or an
-          <em>on failure</em> recovery path in the link inspector.
-          Select a step or a link to edit it on the right. Scroll to zoom, drag the
-          background to pan, <kbd>Del</kbd> removes the selection,
-          <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates a step and
-          <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo and redo.
-        {% endcall %}
-      </h1>
-      <span class="wf-save-state small" data-wf-dirty aria-live="polite"></span>
-    </div>
-    <span class="pl-flex"></span>
-    <div class="wf-tools" role="toolbar" aria-label="Canvas tools">
-      <button type="button" class="icon-button" data-wf-act="undo" data-assistant-control="off" title="Undo (Ctrl+Z)" aria-label="Undo">{{ icons.icon("undo", size=16) }}</button>
-      <button type="button" class="icon-button" data-wf-act="redo" data-assistant-control="off" title="Redo (Ctrl+Y)" aria-label="Redo">{{ icons.icon("redo", size=16) }}</button>
-      <span class="wf-tool-sep" aria-hidden="true"></span>
-      <button type="button" class="icon-button" data-wf-act="tidy" data-assistant-control="off" title="Tidy layout" aria-label="Tidy layout">{{ icons.icon("layers", size=16) }}</button>
-      <button type="button" class="icon-button" data-wf-act="fit" data-assistant-control="fit-to-screen" title="Fit to screen" aria-label="Fit to screen">{{ icons.icon("search", size=16) }}</button>
-      <button type="button" class="icon-button" data-wf-act="zoom-in" data-assistant-control="zoom-in" title="Zoom in" aria-label="Zoom in">{{ icons.icon("plus", size=16) }}</button>
-      <button type="button" class="icon-button" data-wf-act="zoom-out" data-assistant-control="zoom-out" title="Zoom out" aria-label="Zoom out"><span aria-hidden="true" class="wf-minus">&minus;</span></button>
-    </div>
-    <span class="wf-tool-sep" aria-hidden="true"></span>
-    <button type="button" class="button small" data-wf-act="validate" data-assistant-control="off">{{ icons.icon("shield-check", size=15) }} Validate</button>
+  {% call page.header(name or "New workflow", parent="Workflows", parent_url="/workflows", item=name != "",
+                      badge=page.badge("Not saved", "is-warn", attrs={"data-wf-dirty": "", "hidden": ""}),
+                      help_text=how, help_label="How the canvas works") %}
+    <button type="button" class="button" data-wf-act="validate" data-assistant-control="off">{{ icons.icon("shield-check", size=16) }} Check</button>
     {% if name and can_write %}
-    <button type="button" class="button small" data-wf-act="duplicate" data-assistant-control="off">{{ icons.icon("copy", size=15) }} Duplicate</button>
+    <button type="button" class="button" data-dialog-open="wf-duplicate" data-assistant-control="off">{{ icons.icon("copy", size=16) }} Duplicate</button>
     {% endif %}
     {% if name and can_run %}
-    <button type="button" class="button small" data-wf-act="run" data-assistant-control="off">{{ icons.icon("play", size=15) }} Run</button>
+    <button type="button" class="button{{ ' primary' if not can_write }}" data-wf-act="run" data-assistant-control="off">{{ icons.icon("play", size=16) }} Run</button>
     {% endif %}
     {% if can_write %}
-    <button type="button" class="button primary" data-wf-act="save" data-assistant-control="off">{{ icons.icon("check", size=15) }} Save</button>
+    <button type="button" class="button primary" data-wf-act="save" data-assistant-control="off">{{ icons.icon("check", size=16) }} Save</button>
     {% endif %}
-  </div>
-
+  {% endcall %}
   {% if draft %}
-  <div class="flash ok" role="status">Draft from the assistant &mdash; review it, then Save and enable or Run.</div>
+  <p class="flash ok" role="status">Agent Ovid made this draft. Check it, then save it.</p>
   {% endif %}
   <div class="flash ok" data-wf-prefill role="status" hidden></div>
-  <div class="flash error" data-wf-error role="alert" hidden></div>
-  <div class="flash ok" data-wf-flash role="status" hidden></div>
 
   <div class="wf-layout">
-    <aside class="wf-palette" aria-label="Pipelines">
-      <div class="wf-pane-head">
-        <h2>Pipelines {{ help.tip("Saved pipeline configs. Each step of a workflow runs one of them; a step may override its input, output and tables.", label="About the palette") }}</h2>
-      </div>
-      <label class="pl-search wf-palette-search">
-        {{ icons.icon("search", size=14) }}
-        <input type="search" data-wf-palette-filter placeholder="Find a pipeline&hellip;" aria-label="Find a pipeline">
-      </label>
+    <aside class="card card--lite pg-pane" aria-label="Pipelines">
+      <h2>Pipelines {{ help.tip("Each step of a workflow runs one saved pipeline. A step may have its own input, output and tables.", label="What are these?") }}</h2>
+      <input type="search" data-wf-palette-filter placeholder="Search pipelines" aria-label="Search pipelines">
       <ul class="wf-palette-list" data-wf-palette></ul>
       {% if not catalog.pipelines %}
-      <p class="empty">No pipelines yet. <a href="/pipelines/new">Create one</a>.</p>
+      <p class="pg-none">No pipelines yet. <a href="/pipelines/new">Create one</a>.</p>
       {% endif %}
     </aside>
 
     <div class="wf-stage">
+      <div class="wf-toolbar" role="toolbar" aria-label="Canvas tools">
+        <button type="button" class="icon-button" data-wf-act="undo" data-assistant-control="off" title="Undo (Ctrl+Z)" aria-label="Undo">{{ icons.icon("undo", size=16) }}</button>
+        <button type="button" class="icon-button" data-wf-act="redo" data-assistant-control="off" title="Redo (Ctrl+Y)" aria-label="Redo">{{ icons.icon("redo", size=16) }}</button>
+        <button type="button" class="icon-button" data-wf-act="tidy" data-assistant-control="off" title="Tidy up" aria-label="Tidy up">{{ icons.icon("layers", size=16) }}</button>
+        <span class="wf-toolbar-end">
+          <button type="button" class="icon-button" data-wf-act="zoom-out" data-assistant-control="zoom-out" title="Zoom out" aria-label="Zoom out">{{ icons.icon("minus", size=16) }}</button>
+          <span class="wf-zoom-level" data-wf-zoom aria-hidden="true">100%</span>
+          <button type="button" class="icon-button" data-wf-act="zoom-in" data-assistant-control="zoom-in" title="Zoom in" aria-label="Zoom in">{{ icons.icon("plus", size=16) }}</button>
+          <button type="button" class="icon-button" data-wf-act="fit" data-assistant-control="fit-to-screen" title="Show all steps" aria-label="Show all steps">{{ icons.icon("maximize", size=16) }}</button>
+        </span>
+      </div>
       <div class="wf-scroll" data-wf-scroll>
         <svg class="wf-canvas" data-wf-canvas role="application" aria-label="Workflow canvas" tabindex="0"></svg>
       </div>
       <div class="wf-legend" aria-hidden="true">
-        <span><i class="wf-legend-line is-data"></i>data</span>
-        <span><i class="wf-legend-line is-after"></i>after</span>
-        <span><i class="wf-legend-line is-cond"></i>conditional</span>
-        <span><i class="wf-legend-line is-failure"></i>on failure</span>
-        <span><i class="wf-legend-shield"></i>rollback</span>
+        <span><i class="wf-legend-line is-data"></i>Data</span>
+        <span><i class="wf-legend-line is-after"></i>After</span>
+        <span><i class="wf-legend-line is-cond"></i>With a condition</span>
+        <span><i class="wf-legend-line is-failure"></i>After a failure</span>
+        <span><i class="wf-legend-shield"></i>Undone if the workflow fails</span>
       </div>
-      <div class="wf-zoom-level small" data-wf-zoom aria-hidden="true">100%</div>
       <div class="wf-empty-canvas" data-wf-empty hidden>
-        {{ icons.icon("dag", size=34) }}
         <p class="empty">Drag a pipeline here to start.</p>
       </div>
     </div>
 
-    <aside class="wf-inspector" aria-label="Inspector" data-wf-inspector>
+    <aside class="card card--lite pg-pane" aria-label="Settings of the selection" data-wf-inspector>
       {# --- Workflow --- #}
       <form class="wf-insp-pane" data-insp="workflow" data-visibility-root onsubmit="return false">
-        <div class="wf-pane-head"><h2>{{ icons.icon("dag", size=16) }} Workflow</h2></div>
-        <div class="form-row">
-          <label for="wf-name">Name {{ help.tip("Letters, digits, '-', '_' and '.'. It names the JSON file and the URL.") }}</label>
-          <input id="wf-name" name="wf_name" type="text" class="mono" maxlength="64"
-                 pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" value="{{ name }}" {% if name %}readonly{% endif %} required>
-        </div>
-        <div class="form-row">
-          <label for="wf-desc">Description</label>
-          <textarea id="wf-desc" name="description" rows="2" maxlength="500"></textarea>
-        </div>
-        <div class="form-row">
-          <label for="wf-trigger">Trigger {{ help.tip("What starts the workflow. A new workflow inherits the trigger of its first pipeline. 'watch' scans the first step's input for new batch folders and starts one run per folder.") }}</label>
-          <select id="wf-trigger" name="trigger_type">
-            {% for t in triggers %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
-          </select>
-        </div>
-        <div class="form-row" data-show-when="trigger_type=cron">
-          <label for="wf-cron">Cron expression {{ help.tip("Five fields: minute hour day-of-month month day-of-week, e.g. '0 2 * * *' for 02:00 daily.") }}</label>
-          <input id="wf-cron" name="cron" type="text" class="mono" placeholder="0 2 * * *">
-        </div>
-        <div class="form-row" data-show-when="trigger_type=interval">
-          <label for="wf-interval">Every (minutes)</label>
-          <input id="wf-interval" name="interval_minutes" type="number" min="1" step="1">
-        </div>
-        <div class="form-row" data-show-when="trigger_type=watch">
-          <label for="wf-wait">Re-scan after (minutes) {{ help.tip("Debounce between scans of the watched folder. Empty scans on every worker tick.") }}</label>
-          <input id="wf-wait" name="watch_min_wait_minutes" type="number" min="0" step="1">
-        </div>
-        <div class="form-row form-row-inline">
-          <label class="check"><input type="checkbox" name="enabled" data-wf-enabled> Trigger enabled</label>
-        </div>
-        <div class="wf-insp-summary" data-wf-summary></div>
-        {% if runs %}
-        <div class="wf-insp-runs">
-          <h3>{{ icons.icon("history", size=14) }} Recent runs</h3>
-          <ul>
-          {% for r in runs %}
-            <li><a href="/workflows/{{ name }}/runs/{{ r.run_id }}"><span class="wf-run-pill status-{{ r.status }}"><span class="wf-run-dot" aria-hidden="true"></span>{{ r.status | replace('_',' ') }}</span>
-              <span class="small">{{ r.created_at | localtime }}</span></a></li>
+        <h2>Workflow</h2>
+        {% call form.field("Name", for_id="wf-name", required=not name,
+                           help_text="" if name else "Letters, digits, '-', '_' and '.'. It cannot be changed later; a copy may have another name.") %}
+        <input id="wf-name" name="wf_name" type="text" maxlength="64" autocomplete="off" spellcheck="false"
+               pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" value="{{ name }}"{% if name %} readonly{% endif %} required>
+        {% endcall %}
+        {% call form.field("Description", for_id="wf-desc") %}
+        <textarea id="wf-desc" name="description" rows="2" maxlength="500"></textarea>
+        {% endcall %}
+        {% call form.field("Starts", for_id="wf-trigger",
+                           help_text="A new workflow starts the way its first pipeline does. 'When new data arrives' looks at the input of the first step and starts one run for each new folder.") %}
+        <select id="wf-trigger" name="trigger_type">
+          {% for key, text in [("watch", "When new data arrives"), ("manual", "On demand"),
+                               ("cron", "On a schedule"), ("interval", "At a fixed interval")] if key in triggers %}
+          <option value="{{ key }}">{{ text }}</option>
           {% endfor %}
-          </ul>
-        </div>
+        </select>
+        {% endcall %}
+        {% call form.field("Time (cron)", for_id="wf-cron", attrs={"data-show-when": "trigger_type=cron"},
+                           help_text="Five parts: minute, hour, day, month, weekday. 0 3 * * * is every day at 3:00. The time is UTC.") %}
+        <input id="wf-cron" name="cron" type="text" class="mono" placeholder="0 3 * * *" autocomplete="off">
+        {% endcall %}
+        {% call form.field("Minutes between starts", for_id="wf-interval", attrs={"data-show-when": "trigger_type=interval"}) %}
+        <input id="wf-interval" name="interval_minutes" type="number" min="1" step="1">
+        {% endcall %}
+        {% call form.field("Minutes between checks", for_id="wf-wait", attrs={"data-show-when": "trigger_type=watch"},
+                           help_text="The shortest time between two looks at the input. Leave it empty to look as often as possible.") %}
+        <input id="wf-wait" name="watch_min_wait_minutes" type="number" min="0" step="1">
+        {% endcall %}
+        <p class="pg-check"><label><input type="checkbox" name="enabled" data-wf-enabled> Enabled</label> {{ help.tip("A disabled workflow never starts by itself. You can still run it.") }}</p>
+        {% if runs %}
+        <h3>Recent runs</h3>
+        <ul class="wf-runs" aria-label="Recent runs">
+          {% for r in runs %}
+          <li><a href="/workflows/{{ name }}/runs/{{ r.run_id }}">{{ page.when(r.started_at or r.created_at) }}</a> {{ page.run_badge(r.status) }}</li>
+          {% endfor %}
+        </ul>
         {% endif %}
       </form>
 
       {# --- Step --- #}
       <form class="wf-insp-pane" data-insp="step" data-visibility-root hidden onsubmit="return false">
-        <div class="wf-pane-head">
-          <h2>{{ icons.icon("workflow", size=16) }} Step <span class="mono" data-step-id></span></h2>
-          <button type="button" class="icon-button danger" data-wf-act="delete" data-assistant-control="off" title="Remove step (Del)" aria-label="Remove step">{{ icons.icon("trash", size=15) }}</button>
+        <div class="pg-pane-head">
+          <h2>Step <span data-step-id></span></h2>
+          <button type="button" class="icon-button danger" data-wf-act="delete" data-assistant-control="off" title="Remove the step (Del)" aria-label="Remove the step">{{ icons.icon("trash", size=16) }}</button>
         </div>
-        <div class="form-row">
-          <label for="st-pipeline">Pipeline</label>
-          <select id="st-pipeline" name="pipeline" data-step-field="pipeline"></select>
-        </div>
-        <div class="form-row">
-          <label for="st-label">Label</label>
-          <input id="st-label" name="label" type="text" maxlength="80" data-step-field="label">
-        </div>
-        <div class="wf-io">
-          <div class="form-row" data-show-when="has_data_input=0">
-            <label for="st-input">Input {{ help.tip("Where this step reads from. 'Pipeline default' keeps the pipeline's own input. A data link from another step replaces it.") }}</label>
-            <select id="st-input" name="input_address" data-step-field="input_address"></select>
-          </div>
-          <div class="form-row" data-show-when="has_data_input=1">
-            <label>Input</label>
-            <div class="wf-readonly" data-step-data-input></div>
-          </div>
-          <div class="form-row">
-            <label for="st-output">Output {{ help.tip("Where this step writes. It is the exact location; two steps may not write to the same output.") }}</label>
-            <select id="st-output" name="output_address" data-step-field="output_address"></select>
-          </div>
-        </div>
+        <ul class="pb-errors" data-step-errors hidden></ul>
+        {% call form.field("Pipeline", for_id="st-pipeline") %}
+        <select id="st-pipeline" name="pipeline" data-step-field="pipeline"></select>
+        {% endcall %}
+        <div class="wf-step-pipeline" data-step-pipeline-card></div>
+        {% call form.field("Label", for_id="st-label", help_text="The name of the step on the canvas. Empty shows the pipeline's name.") %}
+        <input id="st-label" name="label" type="text" maxlength="80" data-step-field="label">
+        {% endcall %}
+        {% call form.field("Input", for_id="st-input", attrs={"data-show-when": "has_data_input=0"},
+                           help_text="Where the step reads from. A data link from another step takes its place.") %}
+        <select id="st-input" name="input_address" data-step-field="input_address"></select>
+        {% endcall %}
+        {% call form.field("Input", attrs={"data-show-when": "has_data_input=1"},
+                           help_text="A data link gives this step what the step before it wrote.") %}
+        <div class="pg-wrap" data-step-data-input></div>
+        {% endcall %}
+        {% call form.field("Output", for_id="st-output",
+                           help_text="Where the step writes: the exact place. Two steps cannot write to the same place.") %}
+        <select id="st-output" name="output_address" data-step-field="output_address"></select>
+        {% endcall %}
         <input type="hidden" name="has_data_input" value="0" data-step-has-data>
         <input type="hidden" name="tables_mode" value="" data-step-tables-mode>
-        <div class="form-row" data-show-when="tables_mode=explicit">
-          <label for="st-tables">Tables {{ help.tip("Copy / move steps only. Space-separated table names (LOGICAL or LOGICAL=SOURCE). Empty keeps the pipeline's list.") }}</label>
-          <input id="st-tables" name="tables" type="text" class="mono" data-step-field="tables" data-allow-new>
-        </div>
+        {% call form.field("Tables", for_id="st-tables", attrs={"data-show-when": "tables_mode=explicit"},
+                           help_text="Table names with spaces between them. NEW=OLD reads the table OLD and writes it as NEW. Empty keeps the pipeline's list.") %}
+        <input id="st-tables" name="tables" type="text" class="mono" data-step-field="tables" data-allow-new>
+        {% endcall %}
         <input type="hidden" name="incoming_links" value="0" data-step-incoming>
-        <div class="form-row" data-show-when="incoming_links=many">
-          <label for="st-join">Run when {{ help.tip("This step has several incoming links. 'all' runs it only when every incoming link is taken; one branch not taken skips it. 'any' waits until every upstream step has finished and runs it when at least one link was taken — use it where branches meet again.") }}</label>
-          <select id="st-join" name="join" data-step-field="join">
-            <option value="all">all incoming links are taken</option>
-            <option value="any">any incoming link is taken</option>
-          </select>
-        </div>
-        <details class="wf-advanced" data-step-probes-box>
-          <summary data-assistant-control="step-probes-section">Data probes <span class="wf-count small" data-probe-count></span></summary>
-          <div class="wf-probes-head">
-            <span class="small">{{ help.tip("Numbers computed on this step's output after it succeeds (a row count, optionally filtered, a distinct or null count). Links leaving this step can test them as query.<name>. Only the number leaves the executor; no row values are shown.", label="About data probes") }}</span>
-            <button type="button" class="button small" data-probe-add data-assistant-control="off">{{ icons.icon("plus", size=13) }} Add probe</button>
+        {% call form.field("Runs when", for_id="st-join", attrs={"data-show-when": "incoming_links=many"},
+                           help_text="Several links lead to this step. 'Every link is taken' skips the step as soon as one of them is not taken. 'Any link is taken' waits for all steps before it and runs if at least one link was taken: use it where branches meet again.") %}
+        <select id="st-join" name="join" data-step-field="join">
+          <option value="all">Every link is taken</option>
+          <option value="any">Any link is taken</option>
+        </select>
+        {% endcall %}
+        <details class="form-advanced" data-step-probes-box>
+          <summary data-assistant-control="step-probes-section">Data probes <span class="pg-quiet" data-probe-count></span></summary>
+          <div class="form-advanced-body wf-probes-body">
+            <ul class="wf-probes" data-probes></ul>
+            <p class="wf-probes-add">
+              <button type="button" class="button small" data-probe-add data-assistant-control="off">{{ icons.icon("plus", size=14) }} Add a probe</button>
+              {{ help.tip("A number counted in the output after the step succeeds: rows, different values or empty values. The links that leave this step can test it. Only the number is kept, never the rows.", label="About data probes") }}
+            </p>
           </div>
-          <ul class="wf-probes" data-probes></ul>
         </details>
-        <details class="wf-advanced">
+        <details class="form-advanced">
           <summary data-assistant-control="step-safety-section">Safety</summary>
-          <div class="form-row">
-            <label for="st-overwrite">Overwrite existing data {{ help.tip("When the output already holds tables. 'Pipeline default' uses the pipeline's allow-overwrite setting; otherwise the step stops before writing anything.") }}</label>
+          <div class="form-advanced-body">
+            {% call form.field("Replace what is in the output", for_id="st-overwrite",
+                               help_text="What happens when the output already holds tables. With 'No' the step stops before it writes anything.") %}
             <select id="st-overwrite" name="allow_overwrite" data-step-field="allow_overwrite">
-              <option value="">Pipeline default</option>
-              <option value="true">Allow</option>
-              <option value="false">Refuse</option>
+              <option value="">As the pipeline is set</option>
+              <option value="true">Yes</option>
+              <option value="false">No</option>
             </select>
-          </div>
-          <div class="form-row form-row-inline">
-            <label class="check"><input type="checkbox" data-step-field="rollback" data-assistant-control="off"> Roll back if the workflow fails
-              {{ help.tip("Before the step runs its occupied output is backed up; if any step fails the new tables are dropped and the backed-up ones restored. Turn it off only for storage that cannot be rolled back.") }}</label>
+            {% endcall %}
+            <p class="pg-check"><label><input type="checkbox" data-step-field="rollback" data-assistant-control="off"> Undo it if the workflow fails</label>
+              {{ help.tip("What is in the output is kept aside before the step runs. If a step fails, the new tables are removed and the old ones come back. Turn it off only for a place where this is not possible.") }}</p>
           </div>
         </details>
-        <div class="wf-step-pipeline" data-step-pipeline-card></div>
-        <ul class="pb-errors" data-step-errors hidden></ul>
       </form>
 
       {# --- Link --- #}
       <form class="wf-insp-pane" data-insp="edge" data-visibility-root hidden onsubmit="return false">
-        <div class="wf-pane-head">
-          <h2>{{ icons.icon("arrow-right", size=16) }} Link</h2>
-          <button type="button" class="icon-button danger" data-wf-act="delete" data-assistant-control="off" title="Remove link (Del)" aria-label="Remove link">{{ icons.icon("trash", size=15) }}</button>
+        <div class="pg-pane-head">
+          <h2>Link</h2>
+          <button type="button" class="icon-button danger" data-wf-act="delete" data-assistant-control="off" title="Remove the link (Del)" aria-label="Remove the link">{{ icons.icon("trash", size=16) }}</button>
         </div>
-        <p class="wf-edge-ends mono" data-edge-ends></p>
-        <fieldset class="wf-edge-type">
-          <legend>Type</legend>
-          <label class="wf-radio-card"><input type="radio" name="edge_type" value="data">
-            <span><strong>data</strong>{{ help.tip("The next step reads what this step wrote: its input becomes this step's output.") }}</span></label>
-          <label class="wf-radio-card"><input type="radio" name="edge_type" value="after">
-            <span><strong>after</strong>{{ help.tip("Order only: the next step starts after this one finishes and keeps its own input and output.") }}</span></label>
-        </fieldset>
-        <div class="form-row">
-          <label for="ed-on">Follow when {{ help.tip("Which outcome of the upstream step follows this link. 'failed' makes a recovery path: the failure no longer stops the workflow, the failed step's output is rolled back and this branch runs. 'otherwise' is the else branch: taken when none of this step's other conditional links matched.") }}</label>
-          <select id="ed-on" name="edge_on" data-edge-field="on">
-            <option value="success">the step succeeded</option>
-            <option value="failure">the step failed</option>
-            <option value="always">always (succeeded or failed)</option>
-            <option value="otherwise">otherwise (no other branch matched)</option>
-          </select>
-        </div>
-        <div class="form-row">
-          <label for="ed-label">Branch label</label>
-          <input id="ed-label" name="edge_label" type="text" maxlength="80" data-edge-field="label" data-allow-new>
-        </div>
+        <p class="wf-edge-ends pg-wrap" data-edge-ends></p>
+        {% call form.field("Type", help_text="Data: the next step reads what this step wrote. After: the next step only waits for this one and keeps its own input.") %}
+        {{ form.choice("edge_type", [("data", "Data"), ("after", "After")], label="Type of the link") }}
+        {% endcall %}
+        {% call form.field("Taken when", for_id="ed-on",
+                           help_text="'The step failed' makes a way on after a failure: the workflow goes on, and what the failed step wrote is undone. 'No other link is taken' is for everything the conditions of the other links leave over.") %}
+        <select id="ed-on" name="edge_on" data-edge-field="on">
+          <option value="success">The step succeeded</option>
+          <option value="failure">The step failed</option>
+          <option value="always">The step ended, either way</option>
+          <option value="otherwise">No other link is taken</option>
+        </select>
+        {% endcall %}
+        {% call form.field("Label", for_id="ed-label", help_text="The words on the link, for example 'clean' or 'needs a look'.") %}
+        <input id="ed-label" name="edge_label" type="text" maxlength="80" data-edge-field="label" data-allow-new>
+        {% endcall %}
         <div class="wf-cond" data-show-when="edge_on!=otherwise">
-          <div class="wf-cond-head">
-            <h3>Condition {{ help.tip("Optional. The link is followed only when the condition holds over what the upstream step produced: its status, tables, warnings, health-check results, output tables, row counts and data probes. Combine tests with ALL (and) / ANY (or) groups; NOT inverts a group. Unknown values fail positive tests.") }}</h3>
-            <label class="check small"><input type="checkbox" data-cond-enable data-assistant-control="off"> Only if&hellip;</label>
-          </div>
+          <p class="pg-check"><label><input type="checkbox" data-cond-enable data-assistant-control="off"> Only under a condition</label>
+            {{ help.tip("Tests what the step before made: its status, tables, warnings, health checks, row counts and data probes. A value that is not known does not pass a test.") }}</p>
           <div class="wf-cond-tree" data-cond-tree></div>
-          <p class="wf-cond-summary mono small" data-cond-summary></p>
+          <p class="pg-note pg-wrap" data-cond-summary></p>
         </div>
       </form>
     </aside>
   </div>
+
+  {% if name and can_write %}
+  {% call page.dialog("wf-duplicate", "Duplicate " ~ name) %}
+  <form method="post" action="/workflows/{{ name }}/duplicate" data-assistant-form="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% call form.field("Name of the copy", for_id="wf-copy-name", required=True) %}
+    <input type="text" id="wf-copy-name" name="new_name" value="{{ name }}_copy" maxlength="64" required autocomplete="off" spellcheck="false"
+           pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*">
+    {% endcall %}
+    {{ page.dialog_actions("Duplicate") }}
+  </form>
+  {% endcall %}
+  {% endif %}
 </section>
 <script type="application/json" id="kind-flags">{{ catalog.kinds | tojson }}</script>
 <script type="application/json" id="wf-catalog">{{ catalog | tojson }}</script>

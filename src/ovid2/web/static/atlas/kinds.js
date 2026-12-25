@@ -27,7 +27,5 @@ export const STAGES = ["read", "format", "deduplicate", "transform", "map", "fix
 /* Stages that only build the lazy plan; ``write`` is where the engine works. */
 export const LAZY_STAGES = new Set(["read", "format", "deduplicate", "transform", "map", "fix"]);
 
-export const STAGE_SHORT = { read: "R", format: "F", deduplicate: "D", transform: "T", map: "M", fix: "X", write: "W" };
-
 /* Edge kinds that are drawn as beams across planes. */
 export const BEAM_EDGES = new Set(["reads", "writes", "runs_on", "implements"]);

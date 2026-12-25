@@ -83,66 +83,72 @@ _FIELD_SPECS: dict[str, dict[str, list[dict[str, Any]]]] = {
                 "name": "app_name",
                 "required": False,
                 "default": "Ovid2 ETL",
-                "help": "Spark application name shown in the Spark UI.",
+                "help": "The name a run has in the Spark web page.",
             },
             {
                 "name": "master_url",
                 "required": False,
-                "help": "Optional master URL override (e.g. spark://host:7077 or local[*]).",
+                "help": (
+                    "Only to use another Spark: its address, for example "
+                    "spark://host:7077 or local[*]."
+                ),
             },
             {
                 "name": "spark.driver.memory",
                 "required": False,
                 "default": "32g",
-                "help": "Driver JVM heap size.",
+                "help": ("Memory of the driver, the process that plans the work, for example 32g."),
             },
             {
                 "name": "spark.driver.memoryOverhead",
                 "required": False,
                 "default": "4g",
-                "help": "Driver off-heap overhead.",
+                "help": "Extra memory of the driver, outside Java.",
             },
             {
                 "name": "spark.driver.maxResultSize",
                 "required": False,
                 "default": "8g",
-                "help": "Maximum collected result size on the driver.",
+                "help": "The most data the driver collects at once.",
             },
             {
                 "name": "spark.executor.memory",
                 "required": False,
                 "default": "48g",
-                "help": "Executor JVM heap size.",
+                "help": "Memory of each worker process, for example 48g.",
             },
             {
                 "name": "spark.executor.memoryOverhead",
                 "required": False,
                 "default": "8g",
-                "help": "Executor off-heap overhead.",
+                "help": "Extra memory of each worker process, outside Java.",
             },
             {
                 "name": "spark.executor.cores",
                 "required": False,
                 "default": "8",
-                "help": "Cores per executor.",
+                "help": "CPU cores of each worker process.",
             },
             {
                 "name": "spark.sql.shuffle.partitions",
                 "required": False,
                 "default": "200",
-                "help": "Number of partitions for shuffles.",
+                "help": "Into how many parts rows are split when tables are joined or sorted.",
             },
             {
                 "name": "spark.default.parallelism",
                 "required": False,
                 "default": "200",
-                "help": "Default parallelism for RDDs.",
+                "help": "Into how many parts other work is split.",
             },
             {
                 "name": "spark.sql.autoBroadcastJoinThreshold",
                 "required": False,
                 "default": "200m",
-                "help": "Max broadcast table size.",
+                "help": (
+                    "Tables up to this size are copied to every worker for a join, "
+                    "for example 200m."
+                ),
             },
         ],
         "secrets": [],
@@ -152,23 +158,30 @@ _FIELD_SPECS: dict[str, dict[str, list[dict[str, Any]]]] = {
             {
                 "name": "workspace_url",
                 "required": True,
-                "help": "Databricks workspace URL, e.g. https://<workspace>.cloud.databricks.com.",
+                "help": (
+                    "The web address of the workspace, for example "
+                    "https://<workspace>.cloud.databricks.com."
+                ),
             },
             {
                 "name": "cluster_id",
                 "required": False,
-                "help": "Databricks cluster id (leave blank when using serverless / a SQL warehouse).",
+                "help": "The cluster that runs the work. Leave it empty for serverless.",
             },
             {
                 "name": "serverless",
                 "required": False,
                 "widget": "bool",
                 "default": "false",
-                "help": "Route through serverless compute.",
+                "help": "Use serverless compute instead of a cluster.",
             },
         ],
         "secrets": [
-            {"name": "token", "required": True, "help": "Databricks personal access token."},
+            {
+                "name": "token",
+                "required": True,
+                "help": "A personal access token of the workspace.",
+            },
         ],
     },
     "snowpark": {
@@ -180,61 +193,58 @@ _FIELD_SPECS: dict[str, dict[str, list[dict[str, Any]]]] = {
                 # connections — the web route resolves ``choices_from``.
                 "widget": "choices",
                 "choices_from": "connections:snowflake",
-                "help": "Name of an existing Snowflake connection to reuse "
-                "for account + credentials (recommended). When set, "
-                "'account' and 'user' below are only used as an override; "
-                "leave the connection form's password/private key path "
-                "as the source of truth. When blank, fill in 'account' + "
-                "'user' + a snowpark secret_ref instead.",
+                "help": (
+                    "The Snowflake storage account whose account, user and sign-in "
+                    "this engine uses (recommended). Without one, fill in the "
+                    "account, the user and a password or a private key."
+                ),
             },
             {
                 "name": "account",
                 "required": False,
-                "help": "Snowflake account identifier. Required when 'connection' "
-                "is blank; ignored otherwise.",
+                "help": "The account identifier. Needed only without a storage account.",
             },
             {
                 "name": "user",
                 "required": False,
-                "help": "Login user. Required when 'connection' is blank; ignored otherwise.",
+                "help": "The user Ovid2 signs in as. Needed only without a storage account.",
             },
             {
                 "name": "warehouse",
                 "required": False,
-                "help": "Default warehouse (optional). Overrides the connection's "
-                "warehouse when both are set.",
+                "help": (
+                    "The warehouse that runs the queries. Leave it empty to use the "
+                    "one of the storage account."
+                ),
             },
             {
                 "name": "database",
                 "required": False,
-                "help": "Default database (optional). Overrides the connection's "
-                "default database when both are set.",
+                "help": "Leave it empty to use the one of the storage account.",
             },
             {
                 "name": "schema",
                 "required": False,
-                "help": "Default schema (optional). Overrides the connection's "
-                "default schema when both are set.",
+                "help": "Leave it empty to use the one of the storage account.",
             },
             {
                 "name": "role",
                 "required": False,
-                "help": "Default role (optional). Overrides the connection's "
-                "role when both are set.",
+                "help": (
+                    "The role to work with. Leave it empty to use the one of the storage account."
+                ),
             },
         ],
         "secrets": [
             {
                 "name": "password",
                 "required": False,
-                "help": "Password (only for password-auth accounts; leave blank "
-                "when using key-pair or a 'connection').",
+                "help": "Only without a storage account, for users who sign in with a password.",
             },
             {
                 "name": "private_key",
                 "required": False,
-                "help": "RSA private key content (PEM). Leave blank when using "
-                "password auth or a 'connection'.",
+                "help": "Only without a storage account: the text of the RSA private key (PEM).",
                 "multiline": True,
             },
         ],
@@ -244,31 +254,37 @@ _FIELD_SPECS: dict[str, dict[str, list[dict[str, Any]]]] = {
             {
                 "name": "threads",
                 "required": False,
-                "help": "Worker threads (default: every usable CPU; $OVID2_DUCKDB_THREADS).",
+                "help": "CPU threads a run uses. Leave it empty to use them all.",
             },
             {
                 "name": "memory_limit",
                 "required": False,
-                "help": "Memory cap before DuckDB spills to disk, e.g. '200GB' "
-                "(default: 75% of host RAM; $OVID2_DUCKDB_MEMORY_LIMIT).",
+                "help": (
+                    "Memory a run uses before it writes to disk, for example 200GB. "
+                    "Leave it empty for 75% of the server's memory."
+                ),
             },
             {
                 "name": "temp_directory",
                 "required": False,
-                "help": "Spill directory (default: a per-run dir under the Spark "
-                "scratch root on real disk; $OVID2_DUCKDB_TEMP_DIR).",
+                "help": (
+                    "The folder for what does not fit into memory. Leave it empty for "
+                    "a folder of its own for each run."
+                ),
             },
             {
                 "name": "database_path",
                 "required": False,
-                "help": "Optional on-disk database file (default: in-memory).",
+                "help": "A database file to work in. Leave it empty to work in memory.",
             },
             {
                 "name": "preserve_insertion_order",
                 "required": False,
                 "widget": "bool",
                 "default": "false",
-                "help": "Keep input row order in outputs (slower, more memory).",
+                "help": (
+                    "Keep the rows in the order of the input. This is slower and needs more memory."
+                ),
             },
         ],
         "secrets": [],

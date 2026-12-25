@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
+{% import "_form.html" as form with context %}
+{% import "_spec_editor.html" as spec with context %}
+{% block title %}{{ name or "New transform" }} &mdash; Ovid2{% endblock %}
+{% block content %}
+{#
+  One transform — a form page (rule U4; adr-pipeline-builder.md). The steps
+  are drawn from the operations' schemas by static/spec_builder.js, as a form
+  or as YAML, and saved over /api/v1/transform-library. A shipped transform
+  is read-only; "Duplicate" starts a new one from it.
+#}
+<section class="page form-page" id="spec-builder" data-mode="transform"
+         data-can-write="{{ 'true' if can_write else 'false' }}"
+         data-name="{{ name }}" data-scope="{{ scope }}" data-from="{{ from_name }}">
+  {% call form.page_head(name or "New transform", parent="Transforms", back_url="/transforms", item=name != "",
+                         badge=page.badge("Read-only", "is-off") if name and not editable else "",
+                         help_text="The steps run in order, on every row of the tables the transform is used for. A step that computes a column takes a Spark SQL expression, such as coalesce(nullif(trim(SEX), ''), 'UN').") %}
+    {% if scope == "shipped" and can_write %}<a class="button primary" href="/transforms/new?from={{ name | urlencode }}">Duplicate</a>{% endif %}
+  {% endcall %}
+  {{ spec.tabs() }}
+  <form class="edit-form" data-assistant-form="off" data-editor-form>
+    {% if not name %}
+    {% call form.fields() %}
+      {% call form.field("Name", for_id="transform-name", required=True, help_text="Lower-case letters, digits and underscores. It starts with a letter.") %}
+        <input type="text" id="transform-name" required pattern="[a-z][a-z0-9_]*" maxlength="64" autocomplete="off" spellcheck="false"
+               value="{{ from_name ~ '_copy' if from_name else '' }}" data-editor-name>
+      {% endcall %}
+    {% endcall %}
+    {% endif %}
+    {% call spec.body() %}<p class="pg-none">Loading the steps…</p>{% endcall %}
+    {% if editable %}
+    {% call form.actions("Save" if name else "Create", cancel_url="/transforms", attrs={"data-editor-save": "", "data-assistant-control": "off"}) %}
+      <span class="pg-status" data-editor-status role="status"></span>
+    {% endcall %}
+    {% endif %}
+  </form>
+
+  {% if name %}
+  {% call page.section("Used in", help_text="In a package it runs after duplicates are removed and before values are mapped.") %}
+    {% if usage %}
+    {% call page.lines("Packages that use it") %}
+      {% for u in usage %}
+      {{ page.line(u.pipeline ~ ", " ~ ("every table" if u.table == "*" else u.table),
+                   url="/navigator?p=" ~ (u.pipeline | urlencode) ~ ("" if u.table == "*" else "&t=" ~ (u.table | urlencode)),
+                   facts=("writes " ~ (u.fields | join(", ")) if u.fields else "",)) }}
+      {% endfor %}
+    {% endcall %}
+    {% else %}
+    <p class="pg-none">No package uses it yet.</p>
+    {% endif %}
+    {% if can_write %}
+    <form data-use-form data-assistant-form="off">
+      {% call form.fields() %}
+        {% call form.field("Use it in", for_id="use-package", wide=True) %}
+          <select id="use-package" required data-use-package data-assistant-control="off">
+            <option value="">Choose a package</option>
+            {% for p in pipeline_tables %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+          </select>
+        {% endcall %}
+        {% call form.field("Tables", wide=True, attrs={"hidden": True, "data-use-tables-field": ""}) %}
+          <div class="pg-checks" data-use-tables></div>
+        {% endcall %}
+      {% endcall %}
+      <p class="pg-note is-error" data-use-error role="alert" hidden></p>
+      {{ form.section_save("Add") }}
+    </form>
+    {% endif %}
+  {% endcall %}
+  {% endif %}
+</section>
+<script type="application/json" id="pipeline-tables">{{ pipeline_tables | tojson }}</script>
+<script type="module" src="/static/spec_builder.js"></script>
+{% endblock %}

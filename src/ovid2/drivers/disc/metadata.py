@@ -82,19 +82,16 @@ def connection_fields() -> ConnectionFieldSpec:
                 required=True,
                 widget="path_picker",
                 help=(
-                    "Absolute path on the host. Use the Browse button to "
-                    "pick a directory. This is what gets bind-mounted into "
-                    "the ETL container."
+                    "The full path of the folder on this server. Runs can use this "
+                    "folder and everything in it."
                 ),
             ),
             FieldSpec(
                 name="container_path",
                 required=False,
                 help=(
-                    "Path inside the container. Defaults to host_path — "
-                    "the pipeline and the picker share the same string, "
-                    "which matches operator muscle memory. Set this only "
-                    "when the container should see a different path."
+                    "Where a run sees the folder. Leave it empty to use the same path "
+                    "as on the server."
                 ),
             ),
             FieldSpec(
@@ -103,18 +100,13 @@ def connection_fields() -> ConnectionFieldSpec:
                 widget="choices",
                 choices=MOUNT_MODES,
                 default="rw",
-                help=(
-                    "Bind-mount mode applied to the auto-generated mount. "
-                    "Use 'rw' for outputs and 'ro' for read-only feeds."
-                ),
+                help=("Read and write for outputs. Read only for input that must never change."),
             ),
         ),
         secrets=(),
         note=(
-            "Disc connections auto-generate a Docker bind mount so the "
-            "pipeline can read/write outside the standard mount set "
-            "(/data, /app, /ovid_credentials, /usr/include/rsa). Legacy "
-            "root_path files still load and are surfaced as host_path."
+            "Runs work inside a container. The folders of the storage accounts a run "
+            "uses are made available there."
         ),
     )
 
@@ -132,8 +124,8 @@ def location_fields() -> tuple[LocationField, ...]:
             required=False,
             widget="str",
             help=(
-                "Sub-path relative to the connection's root_path. "
-                "Leave blank to use the root itself."
+                "The folder below the storage account's own folder. Leave it empty to "
+                "use that folder itself."
             ),
         ),
         LocationField(
@@ -142,24 +134,20 @@ def location_fields() -> tuple[LocationField, ...]:
             widget="choices",
             choices=FILE_FORMATS,
             default="parquet",
-            help="File format for reads/writes (parquet, csv, json, …).",
+            help="How the files are stored.",
         ),
         LocationField(
             name="lowercase_columns",
             required=False,
             widget="bool",
-            help="Lowercase every column name on read.",
+            help="Read every column name in lower case.",
         ),
         LocationField(
             name="single_file",
             required=False,
             widget="bool",
             default=True,
-            help=(
-                "CSV only: when true (the default for disc), merge the "
-                "Spark part-files into a single ``{table}.csv`` on write. "
-                "Set to false to keep the raw part-directory layout."
-            ),
+            help="Only for CSV: write each table as one file instead of many parts.",
         ),
     )
 

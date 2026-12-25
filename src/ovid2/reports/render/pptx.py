@@ -27,6 +27,8 @@ from typing import Any
 from ovid2.reports.render._common import (
     boxed,
     chart_png,
+    flag_colors,
+    full_titles,
     md_blocks,
     note_byline,
     note_tone_color,
@@ -244,6 +246,7 @@ def write_pptx(model: Mapping[str, Any], path: Path) -> Path:
         h: float,
         rows: Sequence[Sequence[Any]] | None = None,
         note: str = "",
+        first_row: int = 0,
     ) -> None:
         r = b["renderer"]
         sr = b.get("style_resolved") or {}
@@ -364,17 +367,25 @@ def write_pptx(model: Mapping[str, Any], path: Path) -> Path:
 
             surface = c.get("surface", c.get("background", "#ffffff"))
             bg = c.get("background", "#ffffff")
-            for i, col in enumerate(cols):
-                set_cell(
-                    tbl.cell(0, i), str(col["title"]), fill=surface, colour=c["text"], bold=True
-                )
+            header_fill = (theme.get("table") or {}).get("header") or surface
+            for i, title in enumerate(full_titles(t)):
+                set_cell(tbl.cell(0, i), title, fill=header_fill, colour=c["text"], bold=True)
+            colours = flag_colors(theme, t)
+            levels = t.get("levels") or []
             zebra = t.get("zebra", True)
             for ri, row in enumerate(data, start=1):
                 fill = surface if (zebra and ri % 2 == 0) else bg
                 for ci, v in enumerate(row[: len(cols)]):
-                    colour = (status_color(theme, v) if idx == ci else None) or c["text"]
+                    at = first_row + ri - 1
+                    flagged = colours.get((at, ci))
+                    colour = flagged or (status_color(theme, v) if idx == ci else None) or c["text"]
+                    indent = "    " * levels[at] if levels and ci == 0 else ""
                     set_cell(
-                        tbl.cell(ri, ci), "" if v is None else str(v), fill=fill, colour=colour
+                        tbl.cell(ri, ci),
+                        "" if v is None else indent + str(v),
+                        fill=fill,
+                        colour=colour,
+                        bold=bool(flagged),
                     )
         elif r in ("text", "callout"):
             if r == "callout":
@@ -455,7 +466,15 @@ def write_pptx(model: Mapping[str, Any], path: Path) -> Path:
                     if ci == len(chunks) - 1 and t.get("truncated"):
                         note = f"Showing {len(data)} of {t['total_rows']} rows."
                     draw_block(
-                        slide, first, _MARGIN, top, content_w, avail_h, rows=chunk, note=note
+                        slide,
+                        first,
+                        _MARGIN,
+                        top,
+                        content_w,
+                        avail_h,
+                        rows=chunk,
+                        note=note,
+                        first_row=ci * _TABLE_ROWS_PER_SLIDE,
                     )
                 continue
             slide = new_slide()

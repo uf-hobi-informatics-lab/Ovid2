@@ -131,3 +131,62 @@ def test_audit_row_written(isolated_xdg: Path) -> None:
         ).fetchall()
     assert any(r["action"] == "secret.created" for r in rows)
     assert all(r["after_hash"] for r in rows if r["action"] == "secret.created")
+
+
+@pytest.mark.unit
+def test_used_by_names_what_reads_each_secret(
+    isolated_xdg: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Accounts, engines, packages and the panel itself — by name, never by content."""
+    from ovid2.web.models import (
+        AuthProviderConfig,
+        ConnectionWrite,
+        GlobalSettings,
+        SettingsAuth,
+        SettingsNotifications,
+    )
+    from ovid2.web.services import connections_svc, settings_svc
+
+    connections_svc.write_connection(
+        "wh",
+        ConnectionWrite(
+            type="postgres",
+            args={"host": "db.example.org", "user": "loader", "database": "claims"},
+            secrets={"password": "not-shown"},
+        ),
+    )
+    refs = secrets_svc.used_by()
+    (ref,) = [name for name, uses in refs.items() if any(u["name"] == "wh" for u in uses)]
+    assert refs[ref] == [{"kind": "storage", "name": "wh", "href": "/connections/wh"}]
+    # A package's salts are in the secret of the same name.
+    assert refs["example_pcornet"][0]["href"] == "/pipeline-packages/example_pcornet"
+    # What the panel itself reads is in use too.
+    for name in ("auth_session", "auth_breakglass", "auth_service_tokens"):
+        assert refs[name] == [{"kind": "panel", "name": "sign-in", "href": "/settings"}]
+    assert refs["smtp"][0]["name"] == "e-mail"
+    assert "not-shown" not in str(refs)
+
+    provider = AuthProviderConfig(
+        display_name="Demo", issuer="https://id.example.org", client_id="demo"
+    )
+    settings = GlobalSettings(
+        auth=SettingsAuth(providers={"demo": provider}),
+        notifications=SettingsNotifications(smtp_secret_ref="mail_key"),
+    )
+    monkeypatch.setattr(settings_svc, "get_settings", lambda: settings)
+    refs = secrets_svc.used_by()
+    assert refs["auth_demo"][0]["name"] == "sign-in"
+    assert refs["mail_key"][0]["name"] == "e-mail" and "smtp" not in refs
+
+
+@pytest.mark.unit
+def test_used_by_survives_a_listing_that_fails(
+    isolated_xdg: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ovid2.web.services import engines_svc
+
+    def _broken() -> list[object]:
+        raise ValueError("bad file")
+
+    monkeypatch.setattr(engines_svc, "list_engines", _broken)
+    assert "auth_session" in secrets_svc.used_by()

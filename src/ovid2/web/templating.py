@@ -22,8 +22,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi.templating import Jinja2Templates
 
+from ovid2.web import words
+
 if TYPE_CHECKING:
     from ovid2.web.auth.deps import AuthContext
+    from ovid2.web.models import RunSummary
 
 _WEB_ROOT: Path = Path(__file__).resolve().parent
 _TEMPLATES_DIR: Path = _WEB_ROOT / "templates"
@@ -149,12 +152,116 @@ def localtime_pretty(value: object, tz: str | None = None) -> str:
     return f"{local.strftime('%b')} {day}{suffix}, {time_part}"
 
 
+def when(value: object, tz: str | None = None) -> str:
+    """Render a stored UTC timestamp in the operator's words (``Today 2:04 AM``).
+
+    The date format of every page (:func:`ovid2.web.words.when_text`); the
+    exact time belongs in a tooltip (``page.when`` in ``_page.html``).
+    Unparseable input is returned unchanged.
+    """
+    dt = _parse_iso(value)
+    if dt is None:
+        return "" if value is None else str(value)
+    return words.when_text(dt, _resolve_tz(tz))
+
+
+def lasted(started: object, ended: object) -> str:
+    """Render how long something took (``3 min 12 s``); empty while it runs."""
+    start, end = _parse_iso(started), _parse_iso(ended)
+    if start is None or end is None:
+        return ""
+    return words.duration_text((end - start).total_seconds())
+
+
+def starts(trigger: object) -> str:
+    """Render what starts a pipeline or workflow (``Daily 2:00 AM``).
+
+    Args:
+        trigger: Anything carrying ``type`` (or ``trigger_type``), ``cron``
+            and ``interval_minutes`` — a trigger model, or a list row.
+    """
+    kind = getattr(trigger, "trigger_type", None) or getattr(trigger, "type", None) or "manual"
+    return words.starts_text(
+        str(kind),
+        cron=getattr(trigger, "cron", None),
+        interval_minutes=getattr(trigger, "interval_minutes", None),
+        zone=_resolve_tz(None),
+    )
+
+
+def location(name: object) -> str:
+    """Render a location's name (:func:`addresses_svc.shown_name`)."""
+    from ovid2.web.services import addresses_svc
+
+    return addresses_svc.shown_name(str(name or ""))
+
+
+def location_path(name: object) -> str:
+    """Render a location's Data Space path (:func:`addresses_svc.space_path`)."""
+    from ovid2.web.services import addresses_svc
+
+    return addresses_svc.space_path(str(name or ""))
+
+
+def account_place(name: object) -> str:
+    """Render where a storage account is (:func:`connections_svc.place_text`)."""
+    from ovid2.web.services import connections_svc
+
+    return connections_svc.place_text(str(name or ""))
+
+
+def engine_setup(name: object) -> str:
+    """Render what is set on an engine (:func:`engines_svc.setup_text`)."""
+    from ovid2.web.services import engines_svc
+
+    return engines_svc.setup_text(str(name or ""))
+
+
+def plural(count: int, one: str, many: str = "") -> str:
+    """Render a count with its noun: ``1 table``, ``3 tables``, ``No tables``."""
+    return f"{format(count, ',') if count else 'No'} {one if count == 1 else many or one + 's'}"
+
+
+def run_url(run: RunSummary) -> str:
+    """Return the address of a run's page; ``""`` when it has none.
+
+    A batch the scheduler ran outside the panel is known by its path only.
+    A path cannot be part of the address, and such a batch has no console.
+    """
+    identifier = run.instance_id or run.batch_id
+    return "" if "/" in identifier else f"/runs/{identifier}"
+
+
+def panel_tz() -> str:
+    """Return the display time zone's name for the browser (Jinja global)."""
+    return _resolve_tz(None).key
+
+
 # ``localtime`` is the general-purpose alias used across templates.
+templates.env.filters["when"] = when
+templates.env.filters["starts"] = starts
+templates.env.filters["in_sentence"] = words.in_sentence
+templates.env.filters["location"] = location
+templates.env.filters["location_path"] = location_path
+templates.env.filters["account_place"] = account_place
+templates.env.filters["engine_setup"] = engine_setup
+templates.env.filters["type_name"] = words.type_name
+templates.env.filters["label"] = words.label
+templates.env.filters["value_text"] = words.value_text
+templates.env.filters["check_name"] = words.check_name
+templates.env.filters["number"] = words.number_text
+templates.env.filters["plural"] = plural
+templates.env.filters["run_status"] = words.run_status
+templates.env.filters["duration"] = words.duration_text
+templates.env.filters["lasted"] = lasted
+templates.env.filters["run_url"] = run_url
 templates.env.filters["localtime"] = localdatetime
 templates.env.filters["localdatetime"] = localdatetime
 templates.env.filters["localtime_full"] = localtime_full
 templates.env.filters["localtime_only"] = localtime_only
 templates.env.filters["localtime_pretty"] = localtime_pretty
+#: A health measure that answers yes or no (``TABLE_EXISTS_FLAG``).
+templates.env.tests["yes_or_no"] = lambda metric: str(metric).endswith("_FLAG")
 
 
 def _current_ctx(request: object) -> AuthContext | None:
@@ -326,6 +433,7 @@ def _register_globals() -> None:
     templates.env.globals["assistant_draft"] = assistant_draft
     templates.env.globals["assistant_active_plan"] = assistant_active_plan
     templates.env.globals["voice_enabled"] = voice_enabled
+    templates.env.globals["panel_tz"] = panel_tz
 
 
 def voice_enabled() -> bool:

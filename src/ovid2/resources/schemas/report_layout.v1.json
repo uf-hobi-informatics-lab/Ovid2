@@ -50,6 +50,8 @@
                 "description": {"type": "string", "maxLength": 4000},
                 "visible": {"type": "boolean"},
                 "page_break_before": {"type": "boolean"},
+                "hide_when_empty": {"type": "boolean", "description": "Leave the section out when none of its charts and tables has a row."},
+                "repeat_title": {"type": "boolean", "description": "Repeat the title and description on every page the section's table runs over (PDF and page view)."},
                 "kind": {
                     "enum": ["content", "notes"],
                     "description": "notes = a free 'additional information' section (notes, methods, appendix, sign-off)."

@@ -101,7 +101,9 @@ _BOARD_PARTS = (
     ".atl-wf-folded",
     ".atl-name",
     ".atl-sub",
-    ".atl-c-cur",
+    ".atl-past",
+    ".atl-past-step",
+    ".atl-past-btn",
     ".atl-empty-cell",
 )
 

@@ -577,7 +577,7 @@ def login_breakglass(
         "providers": providers,
         "breakglass_configured": breakglass.is_configured(),
         "next": safe_next,
-        "error": "Incorrect break-glass password.",
+        "error": "That is not the emergency password.",
     }
     return templates.TemplateResponse(request, "login.html", context, status_code=401)
 

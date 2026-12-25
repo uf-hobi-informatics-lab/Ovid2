@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -113,6 +114,32 @@ def test_schema_and_page(client: Any) -> None:
     assert schema["properties"]["ovid2_profile"] == {"const": 1}
     current = client.get(f"{_BASE}/current").json()
     assert current["doc"]["ovid2_profile"] == 1
+
+
+def test_the_list_names_the_active_profile_and_opens_one(client: Any) -> None:
     page = client.get("/settings/profiles")
     assert page.status_code == 200
-    assert 'id="sp-choices"' in page.text and "settings_profiles.js" in page.text
+    assert "No profiles yet" in page.text and 'data-dialog-open="save-current"' in page.text
+
+    client.put(f"{_BASE}/lab", json={"doc": _doc(description="The lab server", **_ENGINE)})
+    client.put(f"{_BASE}/spare", json={"doc": _doc()})
+    sha = client.post(f"{_BASE}/lab:preview", json={}).json()["sha"]
+    assert client.post(f"{_BASE}/lab:apply", json={"sha": sha}).status_code == 200
+    page = client.get("/settings/profiles")
+    assert 'href="/settings/profiles?name=lab"' in page.text and "The lab server" in page.text
+    assert ">Active</span>" in page.text and "Applied today" in page.text
+    # The active profile cannot be deleted; the others can.
+    assert 'data-api-delete="/settings/profiles/lab"' not in page.text
+    assert 'data-api-delete="/settings/profiles/spare"' in page.text
+
+
+def test_the_form_of_one_profile(client: Any) -> None:
+    client.put(f"{_BASE}/lab", json={"doc": _doc(**_ENGINE)})
+    page = client.get("/settings/profiles?name=lab")
+    assert page.status_code == 200
+    assert 'data-name="lab"' in page.text and "settings_profiles.js" in page.text
+    data = page.text.split('id="sp-choices">', 1)[1].split("</script>", 1)[0]
+    lists = json.loads(data)
+    assert ["duckdb", "DuckDB"] in lists["choices"]["engine_types"]
+    assert lists["labels"]["idle_ttl_minutes"] == "Idle lifetime (minutes)"
+    assert client.get("/settings/profiles?name=nope").status_code == 404

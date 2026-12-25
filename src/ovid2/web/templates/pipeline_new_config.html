@@ -1,574 +1,199 @@
 {% extends "base.html" %}
-{% import "_icons.html" as icons %}
+{% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
+{% import "_form.html" as form with context %}
+{% import "_run_fields.html" as run_fields with context %}
+{% import "_io.html" as io %}
 {% block title %}New pipeline &mdash; Ovid2{% endblock %}
 {% block content %}
-{# ``form`` carries the operator's submitted values back on an error
-   re-render so a validation failure never wipes the form. It is
-   ``None`` on the initial (blank) GET; ``is_resubmit`` distinguishes
-   the two so unchecked checkboxes stay unchecked on re-render. #}
-{% set f = form or {} %}
-{% set is_resubmit = form is not none and not is_preset %}
-{% import "_help.html" as help %}
-{% import "_io.html" as io %}
 {#
-  New-pipeline wizard — pl-* visual language (Pipelines / Storage / CDMs).
+  New pipeline — a form page (rule U4): title row, flow, groups of fields,
+  save bar.
 
-  Steps (rail across the top; any step can be opened at any time):
-    1 Type         name + pipeline kind
-    2 Template     ETL template (+ what it provides: tables x stages, with
-                   an optional table subset) | analysis package | EDC
-                   cycles | copy/move tables
-    3 Identity     (scaffolded kinds) every name the clone must match elsewhere —
-                   HARVEST network/datamart, databases, Datavant key, CDM —
-                   pre-filled from the template, live-checked
-    4 Input        input location (+ formatter input patterns matched
-                   against the chosen folder)
-    5 Engine       compute engine (incompatible families disabled)
-    6 Output       output location
-    7 Automation   trigger
-    8 Review       full flow graph + name-match summary
+  static/flow_form.js opens a side's picker below the boxes and draws the
+  save bar; static/pipeline_builder.js reads the chosen template and says
+  what is missing; static/field_visibility.js shows only what the chosen
+  type uses (rule U1, the run-kind registry flags). Without JavaScript every
+  part shows and the form posts the same fields.
 
-  Right pane — the live flow graph (flow_graph.js, theme-aware):
-  Input → Format → Transform → Map → Fix → Output for ETL, Input → kind
-  → Output otherwise; the requirement checklist and the Save button.
-
-  Progressive enhancement: without JS every step renders stacked and the
-  native kind select element stays visible, so the form is fully usable. All
-  form field NAMES and the POST target (/pipelines) are unchanged; new
-  fields are ``identity__<KEY>`` and ``etl_tables`` / ``etl_tables_mode``.
+  ``values`` are the submitted fields, so a mistake never empties the form;
+  it is none on a first visit. ``is_preset`` marks a first visit that came
+  with ?kind= or ?template=.
 #}
-{% set kind_icons = {"etl": "workflow", "analysis": "chart", "dq_checks": "shield-check",
-                     "health": "activity", "copy": "copy", "move": "move"} %}
-{% set steps = [
-  ("type", "Type", "layers", ""),
-  ("template", "Template", "book", ""),
-  ("identity", "Identity", "sliders", "create_flow=scaffold_package"),
-  ("source", "Input", "folder", ""),
-  ("engine", "Engine", "cpu", ""),
-  ("destination", "Output", "database", ""),
-  ("automation", "Automation", "clock", ""),
-  ("review", "Review", "check", ""),
-] %}
-{% set cur_kind = f.get('kind') or 'etl' %}
-<section class="page pl-page builder-workspace wz-workspace nw-workspace"
-         id="pipeline-builder" data-kind="{{ cur_kind }}" data-visibility-root
-         data-submit-base="/submit"
-         data-identity-prefill='{{ identity_prefill | tojson }}'
-         data-engine-families='{{ engine_families | tojson }}'>
-  <form data-assistant-form method="post" action="/pipelines" class="builder-form wz-form" id="new-pipeline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="builder-form-head wz-head">
-      <a class="wz-back" href="/pipelines">{{ icons.icon("chevron-left", size=15) }} All pipelines</a>
-      <h1 class="builder-heading pl-title">New pipeline
-        {{ help.tip("Pick what it does, the template it starts from, the names it must match, and where it reads, computes and writes.") }}
-      </h1>
+{% set v = values or {} %}
+{% macro place(role) %}{% if v.get(role ~ "_connection") %}/{{ [v.get(role ~ "_connection"), v.get(role ~ "_location")] | select | join("/") }}{% else %}{{ v.get(role ~ "_address", "") | location }}{% endif %}{% endmacro %}
+{% set yes = ("1", "true", "on") %}
+{% set input_open = v.get("input_open") in yes %}
+{% set output_open = v.get("output_open") in yes %}
+{% set tables_open = v.get("tables_open") in yes %}
+{% set kind = v.get("kind") or "etl" %}
+{% set picked_tables = (v.get("etl_tables") or "").split() %}
+{% set picked_cycles = (v.get("packages") or "").replace(",", " ").split() %}
+{% set from_template = "create_flow=scaffold_package" %}
+<section class="page form-page" id="pipeline-builder" data-kind="{{ kind }}" data-visibility-root
+         data-identity-prefill='{{ identity_prefill | tojson }}'>
+  {{ form.page_head("New pipeline", parent="Pipelines", back_url="/pipelines", error=error,
+                    help_text="Choose where the pipeline reads, what it computes with and where it writes. Then give it a name and say when it starts.") }}
+
+  <form method="post" action="/pipelines" class="edit-form" id="new-pipeline-form" data-assistant-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="pg-flow" role="group" aria-label="Flow">
+      {{ form.flow_side("input", "Input", value=place("input"), at_run_time=input_open) }}
+      {{ page.flow_arrow() }}
+      {% call page.flow_field("Engine", "cpu", for_id="engine") %}
+      <select id="engine" name="engine">
+        {{ run_fields.engine_options(engines, engine_types, engine_families, chosen=v.get("engine") or default_engine) }}
+      </select>
+      {% endcall %}
+      {{ page.flow_arrow() }}
+      {{ form.flow_side("output", "Output", value=place("output"), at_run_time=output_open) }}
     </div>
 
-    {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+    {% call form.flow_panel("input", "Input", help_text=run_fields.side_help("input"), open_field="input_open", at_run_time=input_open) %}
+      {{ io.browse("input", "input", connection=v.get("input_connection", ""), location=v.get("input_location", ""),
+                   address_field="input_address", address_value=v.get("input_address", "")) }}
+      <details class="pg-more" id="source-match" hidden>
+        <summary data-assistant-control="input-files" data-assistant-label="Files the template reads"><span data-match-count></span></summary>
+        <ul class="nw-bindings" data-match-list></ul>
+      </details>
+    {% endcall %}
 
-    <ol class="wz-rail" id="wz-rail" aria-label="Pipeline setup steps">
-      {% for key, label, ico, only in steps %}
-        <li class="wz-rail-item" data-rail="{{ key }}" data-state="todo"{% if only %} data-only-flag="{{ only }}"{% endif %}>
-          <button type="button" class="wz-rail-btn" data-goto="{{ key }}"
-                  data-assistant-control="wizard-step" data-assistant-item="{{ key }}" data-assistant-label="Go to a setup step"
-                  aria-controls="wz-step-{{ key }}">
-            <span class="wz-rail-dot">
-              <span class="wz-rail-num">{{ loop.index }}</span>
-              <span class="wz-rail-check">{{ icons.icon("check", size=14) }}</span>
-            </span>
-            <span class="wz-rail-label">{{ label }}</span>
-          </button>
-        </li>
-      {% endfor %}
-    </ol>
+    {% call form.flow_panel("output", "Output", help_text=run_fields.side_help("output"), open_field="output_open", at_run_time=output_open) %}
+      {{ io.browse("output", "output", connection=v.get("output_connection", ""), location=v.get("output_location", ""),
+                   address_field="output_address", address_value=v.get("output_address", "")) }}
+    {% endcall %}
 
-    <div class="builder-cards wz-steps">
-      {# ================= 1 — Type ================= #}
-      <section class="wz-step builder-card" id="wz-step-type" data-step="type" aria-labelledby="wz-h-type">
-        <header class="wz-step-head">
-          <span class="wz-step-icon">{{ icons.icon("layers", size=20) }}</span>
-          <div>
-            <h2 id="wz-h-type">Name &amp; type {{ help.tip("What is this pipeline called, and what does it do?") }}</h2>
-          </div>
-        </header>
+    {% call form.section("Basics") %}
+    {% call form.fields() %}
+      {% call form.field("Name", for_id="name", required=True,
+                         help_text="Shown on every run. A pipeline made from a template also uses it as the name of its package, so there it starts with a letter and holds only letters, digits and _.") %}
+      <input type="text" id="name" name="name" required pattern="{{ form.name_rule }}" value="{{ v.get('name', '') }}"
+             maxlength="128" autocomplete="off" spellcheck="false" placeholder="clinic_nightly">
+      {% endcall %}
 
-        <div class="form-row">
-          <label for="name">Name
-            {{ help.tip("For an ETL pipeline this is also the package name (ovid2_pipelines.<name>), the secrets file stem (secrets.d/<name>.json) and the label on every run — letters, digits and underscore, starting with a letter.") }}
-          </label>
-          <input type="text" id="name" name="name" required pattern="[A-Za-z0-9._-]+"
-                 value="{{ f.get('name', '') }}"
-                 data-builder="name" autocomplete="off"
-                 placeholder="e.g. myhospital">
-          <p class="nw-name-preview small" data-name-hint data-show-kind-flag="package_required !health_selection" hidden></p>
-        </div>
+      {% call form.field("Type", for_id="kind", help_text=run_fields.type_help(kind_choices)) %}
+      <select id="kind" name="kind">
+        {% for k in kind_choices %}
+        <option value="{{ k.name }}" title="{{ k.description }}"{{ " selected" if k.name == kind }}>{{ k.label }}</option>
+        {% endfor %}
+      </select>
+      {% endcall %}
 
-        <div class="form-row">
-          <label for="kind">Pipeline type
-            {% call help.tip_block(label="Pipeline types") %}
-              <span class="help-tip-list">
-              {% for k in kind_choices %}
-                <span><strong>{{ k.label }}</strong> &mdash; {{ k.description }}</span>
-              {% endfor %}
-              </span>
-            {% endcall %}
-          </label>
-          <div class="wz-kind-tiles" role="radiogroup" aria-label="Pipeline type" data-kind-tiles hidden>
-            {% for k in kind_choices %}
-              <button type="button" class="wz-kind-tile" role="radio" data-assistant-control="off"
-                      data-kind-tile="{{ k.name }}" data-kind="{{ k.name }}"
-                      aria-checked="{{ 'true' if k.name == cur_kind else 'false' }}"
-                      title="{{ k.description }}">
-                <span class="wz-kind-tile-icon">{{ icons.icon(kind_icons.get(k.name, "pipelines"), size=22) }}</span>
-                <span class="wz-kind-tile-label">{{ k.label }}</span>
-              </button>
-            {% endfor %}
-          </div>
-          <select id="kind" name="kind" class="wz-kind-select"
-                  data-builder="kind">
-            {% for k in kind_choices %}
-              <option value="{{ k.name }}" title="{{ k.description }}" {% if k.name == cur_kind %}selected{% endif %}>{{ k.label }}</option>
-            {% endfor %}
-          </select>
-        </div>
-      </section>
+      {% set template_help %}The new pipeline starts as a copy of this template, immediately runnable.
+        <span class="help-tip-list">{% for t in templates %}<span><strong>{{ t.label }}</strong> &mdash; {{ t.description }}</span>{% endfor %}</span>{% endset %}
+      {% call form.field("Template", for_id="template", help_text=template_help,
+                         attrs={"id": "template-block", "data-show-kind-flag": from_template}) %}
+      {% if templates %}
+      <select id="template" name="template">
+        {% for t in templates %}
+        <option value="{{ t.id }}"{{ " selected" if t.id == v.get("template") }}>{{ t.label }}</option>
+        {% endfor %}
+      </select>
+      {% else %}
+      <p class="pg-none">No templates are registered.</p>
+      {% endif %}
+      {% endcall %}
 
-      {# ================= 2 — Template / package / cycles / tables ================= #}
-      <section class="wz-step builder-card" id="wz-step-template" data-step="template" aria-labelledby="wz-h-template">
-        <header class="wz-step-head">
-          <span class="wz-step-icon">{{ icons.icon("book", size=20) }}</span>
-          <div>
-            <h2 id="wz-h-template">What it runs {{ help.tip("The template the pipeline is copied from — and what it provides; or, for other types, the package, report cycles or tables it runs.") }}</h2>
-          </div>
-        </header>
+      {% call form.field("Package", for_id="package", help_text="The installed package whose tables this pipeline analyses.",
+                         attrs={"id": "package-block", "data-show-kind-flag": "create_flow=pick_package"}) %}
+      <select id="package" name="package">
+        <option value="">Choose a package</option>
+        {% for p in installed_packages %}
+        <option value="{{ p }}"{{ " selected" if p == v.get("package") }}>{{ p }}</option>
+        {% endfor %}
+      </select>
+      {% endcall %}
 
-        {# ---- ETL template (kind=etl) ---- #}
-        <div class="nw-block" id="template-block" data-show-kind-flag="create_flow=scaffold_package">
-          {% if templates %}
-            <div class="nw-template-cards" role="radiogroup" aria-label="ETL template">
-              {% for t in templates %}
-                <label class="nw-template-card pl-card" data-kind="etl">
-                  <input type="radio" name="template" value="{{ t.id }}"
-                         data-builder="template" data-template-cdm="{{ t.cdm }}"
-                         {% if t.id == f.get('template') or (not f.get('template') and loop.first) %}checked{% endif %}>
-                  <span class="pl-card-badge">{{ icons.icon("workflow", size=16) }}</span>
-                  <span class="nw-template-body">
-                    <span class="nw-template-title">{{ t.label }}{% if t.description %} {{ help.tip(t.description) }}{% endif %}</span>
-                    <span class="nw-template-sub mono small">{{ t.source_pipeline }} &rarr; {{ t.cdm }}</span>
-                  </span>
-                  <span class="nw-template-check" aria-hidden="true">{{ icons.icon("check", size=16) }}</span>
-                </label>
-              {% endfor %}
-            </div>
-          {% else %}
-            <p class="empty">No pipeline templates are registered.</p>
-          {% endif %}
+      {% call form.field("Data model", for_id="cdm", help_text="The tables and columns the pipeline writes or checks. Auto takes the template's.",
+                         attrs={"id": "cdm-row", "data-show-kind-flag": "uses_cdm", "data-disable-hidden": ""}) %}
+      <select id="cdm" name="cdm">
+        <option value="">Auto</option>
+        {% for c in cdms %}
+        <option value="{{ c }}"{{ " selected" if c == v.get("cdm") }}>{{ c }}</option>
+        {% endfor %}
+      </select>
+      {% endcall %}
 
-          <div class="form-row nw-cdm-row" id="cdm-row" data-show-kind-flag="create_flow=scaffold_package" data-disable-hidden>
-            <label for="cdm">CDM
-              {{ help.tip("The template's CDM is used unless you override it here. The clone's pipeline_settings.cdm and the pipeline config must agree.") }}
-            </label>
-            <select id="cdm" name="cdm" data-builder="cdm">
-              <option value="">(auto &mdash; from the template)</option>
-              {% for c in cdms %}
-                <option value="{{ c }}" {% if c == f.get('cdm') %}selected{% endif %}>{{ c }}</option>
-              {% endfor %}
-            </select>
-          </div>
-
-          {# Filled by pipeline_builder.js from GET /api/v1/pipeline-templates/{id}. #}
-          <div class="nw-provides" id="template-provides" aria-live="polite">
-            <div class="pl-stats nw-stats" data-provides-stats></div>
-            <div class="nw-tables-head">
-              <h3 class="wz-sub-title">Tables {{ help.tip("The scaffolder copies this template's package under the pipeline name (identity fields re-personalised, references to the template rewritten) so the new pipeline is immediately runnable. Every table of the template's CDM, and which stages the template configures for it. Tables without a formatter are skipped by --tables all. Narrow the set with “Pick tables”.") }}</h3>
-              {% set tmode = f.get('etl_tables_mode') or ('pick' if f.get('etl_tables') else 'all') %}
-              <div class="wz-segment" role="radiogroup" aria-label="Tables to run">
-                <label class="wz-segment-opt"><input type="radio" name="etl_tables_mode" value="all" data-builder="etl_tables_mode" {% if tmode != 'pick' %}checked{% endif %}><span>{{ icons.icon("check-square", size=15) }} All configured</span></label>
-                <label class="wz-segment-opt"><input type="radio" name="etl_tables_mode" value="pick" data-builder="etl_tables_mode" {% if tmode == 'pick' %}checked{% endif %}><span>{{ icons.icon("table", size=15) }} Pick tables</span></label>
-              </div>
-            </div>
-            <div class="table-wrap nw-table-wrap">
-              <table class="runs-table nw-tables" data-provides-tables
-                     data-picked='{{ (f.get("etl_tables", "") or "").split() | tojson }}'>
-                <thead>
-                  <tr>
-                    <th class="nw-col-pick"><span class="sr-only">Run</span></th>
-                    <th>Table</th>
-                    <th>Format</th>
-                    <th>Source files</th>
-                    <th>Map</th>
-                    <th>Fix</th>
-                    <th>Transform</th>
-                  </tr>
-                </thead>
-                <tbody><tr><td colspan="7" class="note">Pick a template to see what it provides.</td></tr></tbody>
-              </table>
-            </div>
-            <p class="nw-legend-tip">
-              {% call help.tip_block(label="Legend") %}
-                <span class="nw-dot is-yaml"></span> declarative YAML &middot;
-                <span class="nw-dot is-custom"></span> custom class &middot;
-                <span class="nw-dot is-default"></span> CDM default / legacy &middot;
-                <span class="nw-dot is-none"></span> not configured
-              {% endcall %}
-            </p>
-          </div>
-        </div>
-
-        {# ---- Pipeline package (kind=analysis) ---- #}
-        <div class="nw-block" id="package-block" data-show-kind-flag="create_flow=pick_package" hidden>
-          <h3 class="wz-sub-title">Pipeline package
-            {% call help.tip_block() %}
-              <strong>analysis</strong> runs over an existing package's
-              formatters and dictionaries &mdash; pick the installed package to run
-              against (the <em>Name</em> is this configuration's label).
-            {% endcall %}
-          </h3>
-          <div class="form-row">
-            <label for="package">Package</label>
-            <select id="package" name="package" data-builder="package">
-              <option value="">(choose an installed package)</option>
-              {% for p in installed_packages %}
-                <option value="{{ p }}" {% if p == f.get('package') %}selected{% endif %}>{{ p }}</option>
-              {% endfor %}
-            </select>
-          </div>
-        </div>
-
-        {# ---- EDC report cycle (kind=dq_checks) ---- #}
-        <div class="nw-block" id="cycle-block" data-show-kind-flag="create_flow=cycle_packages" hidden>
-          <h3 class="wz-sub-title">EDC report cycle
-            {% call help.tip_block() %}
-              A <strong>dq_checks</strong> pipeline runs the PCORnet EDC checks
-              for the report <strong>cycle(s)</strong> you pick.
-            {% endcall %}
-          </h3>
-          {% set chosen_pkgs = (f.get('packages', '') or '').replace(',', ' ').split() %}
-          {% if cycle_packages %}
-            <div class="picker-list wz-tiles" aria-label="EDC report cycle">
-              {% for c in cycle_packages %}
-                <label class="picker-option">
-                  <input type="checkbox" name="packages" value="{{ c.id }}"
-                         data-builder="packages"
-                         {% if c.id in chosen_pkgs or (not chosen_pkgs and loop.first) %}checked{% endif %}>
-                  <span class="picker-option-body">
-                    <span class="picker-option-title mono">{{ c.id }}</span>
-                    <span class="picker-option-sub small">released {{ c.released }} &middot; {{ c.checks | length }} checks</span>
-                  </span>
-                  <span class="wz-opt-tip">{{ help.tip(c.label ~ ((' — ' ~ c.description) if c.description else '')) }}</span>
-                </label>
-              {% endfor %}
-            </div>
-          {% else %}
-            <p class="empty">No EDC report cycle packages are registered.</p>
-          {% endif %}
-        </div>
-
-        {# ---- CDM (non-scaffolding kinds that use one: dq_checks / health) ---- #}
-        <div class="form-row nw-cdm-row" id="cdm-row-other" data-show-kind-flag="uses_cdm create_flow!=scaffold_package" data-disable-hidden hidden>
-          <label for="cdm_other">CDM {{ help.tip("Leave on auto to resolve the CDM from the pipeline label.") }}</label>
-          <select id="cdm_other" name="cdm" data-builder="cdm" disabled>
-            <option value="">(auto)</option>
-            {% for c in cdms %}
-              <option value="{{ c }}" {% if c == f.get('cdm') %}selected{% endif %}>{{ c }}</option>
-            {% endfor %}
-          </select>
-        </div>
-
-        {# ---- Tables (kind=copy / move) ---- #}
-        <div class="nw-block" id="tables-block" data-show-kind-flag="tables_mode=explicit" hidden>
-          <h3 class="wz-sub-title">Tables
-            {% call help.tip_block() %}
-              <strong>copy</strong> / <strong>move</strong> transfer named
-              tables verbatim &mdash; there is no <code>all</code> sentinel.
-              List the tables now, or keep it <strong>open</strong> to choose them
-              on the Submit form each run.
-            {% endcall %}
-          </h3>
-          {% set tables_open = (f.get('tables_open') in ('1', 'true', 'on')) %}
-          <div class="wz-segment" role="radiogroup" aria-label="Tables binding">
-            <label class="wz-segment-opt" title="Fixed table set for every run.">
-              <input type="radio" name="tables_open" value="0"
-                     data-builder="tables_open"
-                     data-tables-toggle
-                     {% if not tables_open %}checked{% endif %}>
-              <span>{{ icons.icon("table", size=15) }} List now</span>
-            </label>
-            <label class="wz-segment-opt" title="Tables are required on the Submit form each run.">
-              <input type="radio" name="tables_open" value="1"
-                     data-builder="tables_open"
-                     data-tables-toggle
-                     {% if tables_open %}checked{% endif %}>
-              <span>{{ icons.icon("clock", size=15) }} Choose at run time</span>
-            </label>
-          </div>
-          <div class="form-row" id="tables-field-row" data-show-when="tables_open!=1"
-               {% if tables_open %}hidden{% endif %}>
-            <label for="tables">Tables (space-separated)</label>
-            <input type="text" id="tables" name="tables"
-                   data-builder="tables"
-                   value="{{ f.get('tables', '') }}"
-                   placeholder="e.g. demographic encounter diagnosis">
-          </div>
-        </div>
-
-        <div class="nw-block" id="plain-block" data-show-kind-flag="create_flow=plain tables_mode!=explicit" hidden>
-          <p class="empty">No template needed.</p>
-        </div>
-      </section>
-
-      {# ================= 3 — Identity (ETL) ================= #}
-      <section class="wz-step builder-card" id="wz-step-identity" data-step="identity" data-only-flag="create_flow=scaffold_package" aria-labelledby="wz-h-identity">
-        <header class="wz-step-head">
-          <span class="wz-step-icon">{{ icons.icon("sliders", size=20) }}</span>
-          <div>
-            <h2 id="wz-h-identity">Identity &amp; names to match
-              {% call help.tip_block() %}
-                The clone's <code>pipeline_settings.py</code> carries identifiers that
-                must agree with configuration elsewhere &mdash; the HARVEST network /
-                datamart ids, the warehouse databases, the Datavant site key. They are
-                pre-filled from the template with name-derived defaults; change any of
-                them here. Everything else (salt keys, dictionaries, fixer reference
-                tables and lists, class paths) is checked below.
-              {% endcall %}
-            </h2>
-          </div>
-        </header>
-        <div class="nw-identity" id="identity-fields" aria-live="polite">
-          <p class="empty">Pick a template first.</p>
-        </div>
-        <div class="nw-bindings-wrap">
-          <h3 class="wz-sub-title">Cross-configuration checks
-            {{ help.tip("Every name the template depends on, checked against the rest of Ovid2: registered CDM, engine family, secrets.d salt keys, dictionaries.py names, fixer names / reference tables / list files, formatter class paths and vocabularies, transform assignments.") }}
-          </h3>
-          <ul class="nw-bindings" id="identity-bindings"></ul>
-        </div>
-      </section>
-
-      {# ================= 4 — Input ================= #}
-      <section class="wz-step builder-card" id="wz-step-source" data-step="source" aria-labelledby="wz-h-source">
-        <header class="wz-step-head">
-          <span class="wz-step-icon">{{ icons.icon("folder", size=20) }}</span>
-          <div>
-            <h2 id="wz-h-source">Input
-              {% call help.tip_block() %}
-                Where the pipeline reads from: the exact folder that <em>holds</em> the
-                tables, or <code>DATABASE/SCHEMA</code> in a warehouse &mdash; or choose
-                it at run time (asked on every run).
-              {% endcall %}
-            </h2>
-          </div>
-        </header>
-        {% set input_open = (f.get('input_open') in ('1', 'true', 'on')) %}
-        <div class="wz-segment" role="radiogroup" aria-label="Input binding">
-          <label class="wz-segment-opt" title="Fixed input for every run.">
-            <input type="radio" name="input_open" value="0"
-                   data-builder="input_open"
-                   data-storage-toggle="input"
-                   {% if not input_open %}checked{% endif %}>
-            <span>{{ icons.icon("folder", size=15) }} Bind now</span>
-          </label>
-          <label class="wz-segment-opt" title="The input is asked on every run.">
-            <input type="radio" name="input_open" value="1"
-                   data-builder="input_open"
-                   data-storage-toggle="input"
-                   {% if input_open %}checked{% endif %}>
-            <span>{{ icons.icon("clock", size=15) }} Choose at run time</span>
-          </label>
-        </div>
-        <div class="wz-picker" data-storage-picker="input">
-          {{ io.browse("input", "input", connection=f.get("input_connection", ""), location=f.get("input_location", "")) }}
-        </div>
-        <div class="nw-match" id="source-match" hidden>
-          <h3 class="wz-sub-title">Source files the formatters expect
-            {{ help.tip("Each configured table's formatter reads files matching these patterns. Matches are checked against the chosen folder (one level); batch subfolders are read at run time.") }}
-          </h3>
-          <ul class="nw-match-list" data-match-list></ul>
-        </div>
-      </section>
-
-      {# ================= 5 — Engine ================= #}
-      <section class="wz-step builder-card" id="wz-step-engine" data-step="engine" aria-labelledby="wz-h-engine">
-        <header class="wz-step-head">
-          <span class="wz-step-icon">{{ icons.icon("cpu", size=20) }}</span>
-          <div>
-            <h2 id="wz-h-engine">Engine
-              {{ help.tip("Where the pipeline computes. Engines whose family the template cannot run on are hidden (e.g. legacy_ovid ports and Spark-only custom formatters need a Spark engine).") }}
-            </h2>
-          </div>
-        </header>
-        {% set chosen_engine = f.get('engine') or 'pyspark' %}
-        {% set engine_names = engines | map(attribute='name') | list %}
-        <div class="nw-engine-tiles" role="radiogroup" aria-label="Engine">
-          {% for e in engines %}
-            <label class="nw-engine-tile" data-etype="{{ e.type }}">
-              <input type="radio" name="engine" value="{{ e.name }}"
-                     data-builder="engine" data-type="{{ e.type }}"
-                     data-family="{{ engine_families.get(e.type, '') }}"
-                     {% if e.name == chosen_engine %}checked{% endif %}>
-              <span class="pl-card-badge">{{ icons.icon("cpu", size=15) }}</span>
-              <span class="nw-engine-body">
-                <span class="nw-engine-name mono">{{ e.name }}</span>
-                <span class="nw-engine-sub small">{{ e.type }} &middot; {{ engine_families.get(e.type, '?') }} &middot; configured</span>
-              </span>
-            </label>
-          {% endfor %}
-          {% for t in engine_types %}
-            {% if t not in engine_names %}
-              <label class="nw-engine-tile" data-etype="{{ t }}">
-                <input type="radio" name="engine" value="{{ t }}"
-                       data-builder="engine" data-type="{{ t }}"
-                       data-family="{{ engine_families.get(t, '') }}"
-                       {% if t == chosen_engine %}checked{% endif %}>
-                <span class="pl-card-badge">{{ icons.icon("cpu", size=15) }}</span>
-                <span class="nw-engine-body">
-                  <span class="nw-engine-name mono">{{ t }}</span>
-                  <span class="nw-engine-sub small">engine type &middot; {{ engine_families.get(t, '?') }}</span>
-                </span>
-              </label>
-            {% endif %}
-          {% endfor %}
-          {% if 'pyspark' not in engine_names and 'pyspark' not in engine_types %}
-            <label class="nw-engine-tile" data-etype="pyspark">
-              <input type="radio" name="engine" value="pyspark" data-builder="engine" data-type="pyspark" data-family="spark"
-                     {% if chosen_engine == 'pyspark' %}checked{% endif %}>
-              <span class="pl-card-badge">{{ icons.icon("cpu", size=15) }}</span>
-              <span class="nw-engine-body"><span class="nw-engine-name mono">pyspark</span><span class="nw-engine-sub small">engine type &middot; spark</span></span>
-            </label>
-          {% endif %}
-          {% if chosen_engine and chosen_engine not in engine_names and chosen_engine not in engine_types and chosen_engine != 'pyspark' %}
-            <label class="nw-engine-tile">
-              <input type="radio" name="engine" value="{{ chosen_engine }}" data-builder="engine" data-type="{{ chosen_engine }}" checked>
-              <span class="pl-card-badge">{{ icons.icon("cpu", size=15) }}</span>
-              <span class="nw-engine-body"><span class="nw-engine-name mono">{{ chosen_engine }}</span><span class="nw-engine-sub small">(not configured)</span></span>
-            </label>
-          {% endif %}
-        </div>
-      </section>
-
-      {# ================= 6 — Output ================= #}
-      <section class="wz-step builder-card" id="wz-step-destination" data-step="destination" aria-labelledby="wz-h-destination">
-        <header class="wz-step-head">
-          <span class="wz-step-icon">{{ icons.icon("database", size=20) }}</span>
-          <div>
-            <h2 id="wz-h-destination">Output
-              {% call help.tip_block() %}
-                Where the results land: an exact folder or <code>DATABASE/SCHEMA</code>;
-                a re-run replaces it &mdash; or choose it at run time (asked on every run).
-              {% endcall %}
-            </h2>
-          </div>
-        </header>
-        {% set output_open = (f.get('output_open') in ('1', 'true', 'on')) %}
-        <div class="wz-segment" role="radiogroup" aria-label="Output binding">
-          <label class="wz-segment-opt" title="Fixed output for every run.">
-            <input type="radio" name="output_open" value="0"
-                   data-builder="output_open"
-                   data-storage-toggle="output"
-                   {% if not output_open %}checked{% endif %}>
-            <span>{{ icons.icon("database", size=15) }} Bind now</span>
-          </label>
-          <label class="wz-segment-opt" title="The output is asked on every run.">
-            <input type="radio" name="output_open" value="1"
-                   data-builder="output_open"
-                   data-storage-toggle="output"
-                   {% if output_open %}checked{% endif %}>
-            <span>{{ icons.icon("clock", size=15) }} Choose at run time</span>
-          </label>
-        </div>
-        <div class="wz-picker" data-storage-picker="output">
-          {{ io.browse("output", "output", connection=f.get("output_connection", ""), location=f.get("output_location", "")) }}
-        </div>
-      </section>
-
-      {# ================= 7 — Automation ================= #}
-      <section class="wz-step builder-card" id="wz-step-automation" data-step="automation" aria-labelledby="wz-h-automation">
-        <header class="wz-step-head">
-          <span class="wz-step-icon">{{ icons.icon("clock", size=20) }}</span>
-          <div>
-            <h2 id="wz-h-automation">Automation (trigger)
-              {% call help.tip_block() %}
-                When the pipeline fires. <strong>watch</strong> runs the pipeline automatically when a new
-                batch folder appears in the input storage account &mdash; so it needs a
-                <em>bound</em> input. <strong>cron</strong> and <strong>interval</strong>
-                fire on a schedule; <strong>manual</strong> only runs when you press Run.
-              {% endcall %}
-            </h2>
-          </div>
-        </header>
-        <div class="form-row">
-          <label for="trigger_type">Trigger</label>
-          <select id="trigger_type" name="trigger_type">
-            {% set tt = f.get('trigger_type') or 'watch' %}
-            <option value="watch" {% if tt == 'watch' %}selected{% endif %}>watch (on new batch)</option>
-            <option value="manual" {% if tt == 'manual' %}selected{% endif %}>manual</option>
-            <option value="cron" {% if tt == 'cron' %}selected{% endif %}>cron</option>
-            <option value="interval" {% if tt == 'interval' %}selected{% endif %}>interval</option>
-          </select>
-        </div>
-        <div class="form-row" id="trigger-watch-row" data-show-when="trigger_type=watch input_open!=1">
-          <label for="watch_min_wait_minutes">Re-scan debounce (min, optional)</label>
-          <input type="number" id="watch_min_wait_minutes" name="watch_min_wait_minutes"
-                 min="0" value="{{ f.get('watch_min_wait_minutes', '') }}" placeholder="0">
-        </div>
-        <div class="form-row" id="trigger-cron-row" data-show-when="trigger_type=cron" hidden>
-          <label for="cron">Cron expression</label>
-          <input type="text" id="cron" name="cron" value="{{ f.get('cron', '') }}" placeholder="0 3 * * *">
-        </div>
-        <div class="form-row" id="trigger-interval-row" data-show-when="trigger_type=interval" hidden>
-          <label for="interval_minutes">Interval (minutes)</label>
-          <input type="number" id="interval_minutes" name="interval_minutes" min="1"
-                 value="{{ f.get('interval_minutes', '') }}">
-        </div>
-        <div class="form-row">
-          <label class="wz-switch"><input type="checkbox" name="enabled" {% if not is_resubmit or f.get('enabled') %}checked{% endif %}> <span>Enabled</span></label>
-        </div>
-      </section>
-
-      {# ================= 8 — Review ================= #}
-      <section class="wz-step builder-card" id="wz-step-review" data-step="review" aria-labelledby="wz-h-review">
-        <header class="wz-step-head">
-          <span class="wz-step-icon">{{ icons.icon("check", size=20) }}</span>
-          <div>
-            <h2 id="wz-h-review">Review {{ help.tip("Everything this pipeline will be created with. After creating it, open Customize on the pipeline to edit its formatters, mappers, transforms, fixers and settings.") }}</h2>
-          </div>
-        </header>
-        <dl class="nw-review" id="review-list"></dl>
-        <div class="nw-review-bindings" id="review-bindings"></div>
-      </section>
-    </div>
-
-    <nav class="wz-nav" aria-label="Wizard navigation" data-wz-nav hidden>
-      <button type="button" class="button" data-wz-prev data-assistant-control="wizard-back">{{ icons.icon("chevron-left", size=15) }} Back</button>
-      <span class="wz-nav-pos small" data-wz-pos></span>
-      <button type="button" class="button primary" data-wz-next data-assistant-control="wizard-next">Next {{ icons.icon("chevron-right", size=15) }}</button>
-      <button type="submit" class="button primary" data-wz-create id="wz-create">{{ icons.icon("check", size=15) }} Create pipeline</button>
-    </nav>
-  </form>
-
-  {# ---- Right pane: the live flow graph (pl-* panel, theme-aware) ---- #}
-  <aside class="builder-graph nw-canvas" id="builder-canvas" data-complete="false" aria-label="Pipeline preview">
-    <div class="pl-panel-head nw-canvas-head">
-      <span class="pl-card-badge">{{ icons.icon("workflow", size=16) }}</span>
-      <div class="nw-canvas-title">
-        <strong data-canvas-name>new pipeline</strong>
-        <span class="pl-kind-label small" data-canvas-kind>{{ cur_kind }}</span>
+      {% call form.field("Report cycles", wide=True, help_text="Each cycle is one release of the report's checks.",
+                         attrs={"id": "cycle-block", "data-show-kind-flag": "create_flow=cycle_packages"}) %}
+      <div class="pg-checks">
+        {% for c in cycle_packages %}
+        <label><input type="checkbox" name="packages" value="{{ c.id }}"
+                      {{- " checked" if c.id in picked_cycles or (not picked_cycles and loop.first) }}>
+          <span>{{ c.id }} <span class="pg-quiet">released {{ c.released }}, {{ c.checks | length | plural("check") }}</span></span></label>
+        {% else %}
+        <p class="pg-none">No report cycles are registered.</p>
+        {% endfor %}
       </div>
-      <span class="pl-status is-off" data-canvas-status><span class="pl-status-dot"></span><span data-canvas-status-text>draft</span></span>
-    </div>
-    <div class="flow-graph" id="flow-graph"><svg class="flow-graph-svg"></svg></div>
-    <div class="graph-chips" data-canvas-chips></div>
-    <div class="builder-checklist" id="builder-checklist" aria-live="polite">
-      <p class="note small builder-checklist-title">To create this pipeline:</p>
-      <ul class="builder-req-list" id="builder-req-list"></ul>
-    </div>
-    <div class="submit-actions">
-      <button type="submit" form="new-pipeline-form"
-              class="button primary" id="builder-save" disabled>{{ icons.icon("check", size=15) }} Create pipeline</button>
-    </div>
-  </aside>
+      {% endcall %}
+
+      {% call form.field("Tables", wide=True, help_text="The tables to transfer, with a space between them. “Choose at run time” asks for them on every run.",
+                         attrs={"id": "tables-block", "data-show-kind-flag": "tables_mode=explicit"}) %}
+      <div class="pg-inline">
+        {{ form.choice("tables_open", [("0", "Name them now"), ("1", "Choose at run time")], value="1" if tables_open else "0",
+                       label="When the tables are chosen") }}
+        <span data-show-when="tables_open!=1"><input type="text" id="tables" name="tables" value="{{ v.get('tables', '') }}"
+              autocomplete="off" spellcheck="false" aria-label="Tables" placeholder="demographic encounter diagnosis"></span>
+      </div>
+      {% endcall %}
+    {% endcall %}
+    {% endcall %}
+
+    {{ run_fields.schedule(v.get("trigger_type") or "watch", cron=v.get("cron", ""), interval_minutes=v.get("interval_minutes", ""),
+                           watch_min_wait_minutes=v.get("watch_min_wait_minutes", ""),
+                           enabled=values is none or is_preset or v.get("enabled"), allow_overwrite=v.get("allow_overwrite")) }}
+
+    {# Both filled from the chosen template (GET /api/v1/pipeline-templates/{id}). #}
+    {% call form.section("Tables", attrs='id="template-provides" data-js-only data-show-kind-flag="' ~ from_template ~ '"',
+                         help_text="The tables of the data model this template is set up for. A table without a formatter never runs.") %}
+      {{ form.choice("etl_tables_mode", [("all", "All of them"), ("pick", "Pick tables")],
+                     value="pick" if v.get("etl_tables_mode") == "pick" or picked_tables else "all",
+                     label="Tables to run") }}
+      <p class="pg-note" data-provides-stats role="status">Reading the template&hellip;</p>
+      <details class="pg-more" data-provides-more hidden>
+        <summary data-assistant-control="table-details" data-assistant-label="What runs for each table">What runs for each table
+          {% call help.tip_block(label="What the dots mean") %}
+            <span class="nw-dot is-yaml"></span> written as settings,
+            <span class="nw-dot is-custom"></span> own code,
+            <span class="nw-dot is-default"></span> the data model's default,
+            <span class="nw-dot is-none"></span> not set up
+          {% endcall %}</summary>
+        <div class="table-wrap nw-table-wrap">
+          <table class="data-table nw-tables" data-provides-tables data-picked='{{ picked_tables | tojson }}'>
+            <thead>
+              <tr>
+                <th class="nw-col-pick"><span class="sr-only">Run</span></th>
+                <th>Table</th>
+                <th>Format</th>
+                <th>Files it reads</th>
+                <th>Map</th>
+                <th>Fix</th>
+                <th>Transform</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
+    {% endcall %}
+
+    {% call form.section("Names to match", attrs='id="template-names" data-js-only data-show-kind-flag="' ~ from_template ~ '"',
+                         help_text="Names the new package shares with something outside it: the network, the warehouse, a key file. They are filled in from the template. Check that they are yours.") %}
+      <p class="pg-note" data-names-note>Reading the template&hellip;</p>
+      <div class="pg-fields" id="identity-fields"></div>
+      <ul class="nw-bindings" id="identity-problems"></ul>
+      <details class="pg-more" hidden>
+        <summary data-assistant-control="name-checks" data-assistant-label="Names checked against the rest of Ovid2"><span data-bindings-count></span></summary>
+        <ul class="nw-bindings" id="identity-bindings"></ul>
+      </details>
+    {% endcall %}
+
+    {% call form.actions("Create", cancel_url="/pipelines", attrs={"id": "builder-save"}) %}{{ form.todo() }}{% endcall %}
+  </form>
 </section>
 
 <script src="/static/location_picker.js" type="module"></script>
-<script type="module" src="/static/pipeline_builder.js"></script>
+<script src="/static/pipeline_builder.js" type="module"></script>
 <script type="application/json" id="kind-flags">{{ kind_choices | tojson }}</script>
 {% endblock %}

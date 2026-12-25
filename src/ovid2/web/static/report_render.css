@@ -44,6 +44,8 @@
 .ovr-report .ovr-section-title { font-size: var(--ovr-size-heading); font-weight: 650; line-height: 1.25; padding-bottom: 8px; border-bottom: 1px solid var(--ovr-grid); }
 .ovr-report .ovr-section-kicker { display: block; margin-bottom: 4px; font-size: calc(var(--ovr-size) * 0.72); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ovr-accent); }
 .ovr-report .ovr-section-desc { color: var(--ovr-muted); margin: -4px 0 14px; max-width: 78ch; }
+/* An introduction repeated above a table takes no more height than needed. */
+.ovr-report .ovr-repeat .ovr-section-desc { max-width: none; }
 .ovr-report .ovr-section-notes { padding: 18px 22px 8px; border-radius: var(--ovr-radius); background: var(--ovr-tint); border: 1px solid color-mix(in srgb, var(--ovr-accent) 18%, var(--ovr-border)); }
 .ovr-report .ovr-section-notes .ovr-section-title { border-bottom-color: color-mix(in srgb, var(--ovr-accent) 22%, var(--ovr-border)); }
 
@@ -56,7 +58,7 @@
 .ovr-report .ovr-block-title { font-size: calc(var(--ovr-size) * 1.05); font-weight: 650; margin-bottom: 8px; color: var(--ovr-b-text, var(--ovr-text)); }
 .ovr-report .ovr-chart { width: 100%; min-height: 40px; }
 .ovr-report .ovr-chart .vega-embed { width: 100%; }
-.ovr-report .ovr-caption { color: var(--ovr-muted); font-size: calc(var(--ovr-size) * 0.86); margin-top: 6px; font-style: italic; }
+.ovr-report .ovr-caption { color: var(--ovr-muted); font-size: calc(var(--ovr-size) * 0.86); margin-top: 6px; font-style: italic; white-space: pre-line; }
 .ovr-report .ovr-muted { color: var(--ovr-muted); }
 .ovr-report .ovr-small { font-size: calc(var(--ovr-size) * 0.82); margin: 2px 0 0; }
 .ovr-report .ovr-error { color: var(--ovr-status-exception, #d1242f); }
@@ -134,6 +136,14 @@
 .ovr-report .ovr-table th { text-align: left; font-size: 0.86em; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ovr-muted); border-bottom: 1.5px solid var(--ovr-text); padding: 6px 10px; white-space: nowrap; }
 .ovr-report .ovr-table td { border-bottom: 1px solid var(--ovr-grid); padding: 6px 10px; vertical-align: top; }
 .ovr-report .ovr-zebra tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--ovr-surface) 70%, var(--ovr-bg)); }
+.ovr-report .ovr-table.ovr-sized th { white-space: normal; }
+.ovr-report .ovr-table thead tr.ovr-over th { text-align: center; border-bottom: 0; }
+.ovr-report .ovr-table thead tr.ovr-over th.ovr-span { border-bottom: 1px solid var(--ovr-muted); }
+.ovr-report .ovr-table td.ovr-flag { color: var(--ovr-chip); font-weight: 700; }
+.ovr-report.ovr-rules-heavy .ovr-table { border-top: 3px solid var(--ovr-text); border-bottom: 3px solid var(--ovr-text); }
+.ovr-report.ovr-rules-heavy .ovr-table th { background: var(--ovr-table-head); color: var(--ovr-text); text-transform: none; letter-spacing: 0; font-size: 1em; font-weight: 700; padding: 2px 6px; vertical-align: bottom; }
+.ovr-report.ovr-rules-heavy .ovr-table thead tr:last-child th { border-bottom: 3px solid var(--ovr-text); }
+.ovr-report.ovr-rules-heavy .ovr-table td { border-bottom: 0; padding: 2px 6px; }
 .ovr-report .ovr-table tbody tr:hover td { background: var(--ovr-tint); }
 .ovr-report .ovr-status { color: var(--ovr-chip); font-weight: 600; box-shadow: inset 3px 0 0 var(--ovr-chip); }
 

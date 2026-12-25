@@ -1,400 +1,269 @@
 /*
- * Ovid2 job builder — page controller for /submit.
+ * The Run a pipeline form (/submit, templates/submit.html): one run, now.
  *
- * Wires the left navigator (collapsible sections, kind chips, pipeline
- * cards, Input / Output location pickers, Options) to the right-hand job
- * graph, and gates the Submit button on completeness.
+ * static/pipeline_form.js has what every pipeline form shares. This script
+ * knows the middle box (type, package and engine) and what a run may leave
+ * out:
  *
- * State flows one way: user gestures → hidden form fields (the POST
- * contract is unchanged) → ``state`` → ``graph.render(state)``.
+ *   packages  the ones that have a pipeline of the chosen type (data-kinds)
+ *   tables    of the package (GET /pipeline-packages/{name}/plan), or of the
+ *             input of a copy (GET /sources/tables) when it can list them
+ *   checks    GET /health/checks; ticked at first are those of the cycle
  *
- * Events consumed:
- *   ovid2:slot-change     {role, mode, label, type, …}  (location_picker.js)
- *   ovid2:options-change                                (submit_plan.js)
- *   ovid2:graph-focus     {slot}                        (job_graph.js)
- * Events emitted:
- *   ovid2:kind-change     {kind, isCopyOrMove, isHealth}
- *   ovid2:pipeline-change {pipeline}
- *
- * Dependency-free ES module.
+ * The hidden fields ``tables`` and ``checks`` are what POST /submit reads.
+ * The lists write into them, and follow when somebody else fills them (a
+ * draft of Agent Ovid, a refused run).
  */
 
-import { hydrateLogos, logoForType } from "/static/logos.js";
-import { JobGraph } from "/static/job_graph.js";
+import { PipelineForm, onPage } from "/static/pipeline_form.js";
+import { TickList } from "/static/tick_list.js";
 
-/* Run-kind flags (``ovid2.web.kinds.kind_choices()``). UI rule U1:
- * relevance comes from these, never from kind-name literals. */
-function readKindFlags() {
-  const node = document.getElementById("kind-flags");
-  const out = {};
-  try {
-    for (const k of JSON.parse(node ? node.textContent : "[]")) out[k.name] = k;
-  } catch (_e) { /* keep empty */ }
-  return out;
+const words = (text) => String(text || "").split(/\s+/).filter(Boolean);
+
+async function getJson(path) {
+  const r = await fetch("/api/v1" + path, { credentials: "same-origin", headers: { Accept: "application/json" } });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
 }
 
-class JobBuilder {
-  constructor(form) {
-    this.form = form;
-    this.nav = document.getElementById("builder-nav");
-    this.submitBtn = document.getElementById("builder-submit");
-    this.pipelineField = document.getElementById("pipeline-field");
-    this.freeName = form.querySelector("[data-role=free-name]");
-    this.freeInput = document.getElementById("pipeline-free");
-    this.batchField = document.getElementById("batch-field");
-    this.slots = { input: null, output: null };
-    this.kindDescriptions = readKindFlags();
+class RunPipeline extends PipelineForm {
+  constructor(root) {
+    super(root, document.getElementById("submit-form"));
+    const find = (selector) => this.form.querySelector(selector);
+    this.package = find("#package");
+    this.batch = find("#batch-field");
+    // Taken out of the page and put back by type: browsers still offer a hidden option.
+    this.packages = [...this.package.options].slice(1);
 
-    hydrateLogos(document);
-    this.graph = new JobGraph(document.getElementById("job-graph"));
-    // Input / Output: the shared location picker (location_picker.js)
-    // mounts itself on [data-location-picker] and reports ovid2:slot-change.
+    this.tables = { field: find("#tables-field"), list: new TickList(find("#tables-list")), note: find("[data-tables-note]"),
+                    named: find("#tables-named"), byName: find("[data-tables-by-name]"), fixes: find("[data-fixes]") };
+    this.checks = { field: find("#checks-field"), list: new TickList(find("#checks-list")), note: find("[data-checks-note]") };
+    this.found = { names: [], total: 0 };  // what the package or the input said, with {url, error, reading}
+    this.wanted = this.value("tables_mode") === "pick" ? words(this.tables.field.value) : null;
+    this.wantedChecks = words(this.checks.field.value);
+
     this.bind();
-    this.applyKind(false);
-    this.restorePipeline();
-    // Open the first section that still needs input.
-    this.openNextIncomplete(null);
-    this.render();
+    this.syncType();
+    if (!this.value("pipeline")) this.flow.open("pipeline", false);
   }
 
-  /* ``{isCopy, isHealth}`` for a kind, from its registry flags. */
-  traits(kind) {
-    const spec = this.kindDescriptions[kind] || {};
-    return { isCopy: !!spec.is_transfer, isHealth: !!spec.health_selection, spec };
-  }
-
-  // ------------------------------------------------------------ getters
-
-  kind() {
-    const r = this.form.querySelector('input[name="kind"]:checked');
-    return (r && r.value) || "etl";
-  }
-
-  section(name) {
-    return this.form.querySelector('[data-builder-section="' + name + '"]');
-  }
-
-  // ------------------------------------------------------------- events
+  /* ---------------- events ---------------- */
 
   bind() {
-    // Kind chips.
-    for (const radio of this.form.querySelectorAll('input[name="kind"]')) {
-      radio.addEventListener("change", () => this.applyKind(true));
-    }
-    // Pipeline cards: clicking the icon (or anywhere on the card) selects.
-    const cards = this.form.querySelector(".pipeline-cards");
-    if (cards) {
-      cards.addEventListener("click", (evt) => {
-        const card = evt.target.closest(".pipeline-card");
-        if (card && !card.hidden) this.choosePipeline(card.dataset.pipeline, true);
-      });
-    }
-    if (this.freeInput) {
-      this.freeInput.addEventListener("input", () => {
-        this.pipelineField.value = this.freeInput.value.trim();
-        this.markPipelineCards();
-        this.render();
-      });
-      // Enter / leaving the field commits the name and moves on to the
-      // next unassigned section (Enter must not submit the form here).
-      this.freeInput.addEventListener("keydown", (evt) => {
-        if (evt.key !== "Enter") return;
-        evt.preventDefault();
-        if (this.freeInput.value.trim()) this.openNextIncomplete("pipeline");
-      });
-      this.freeInput.addEventListener("change", () => {
-        if (this.freeInput.value.trim()) this.openNextIncomplete("pipeline");
-      });
-    }
-    // Accordion: opening one section closes the others.
-    for (const sec of this.form.querySelectorAll("[data-builder-section]")) {
-      sec.addEventListener("toggle", () => {
-        if (!sec.open) return;
-        for (const other of this.form.querySelectorAll("[data-builder-section]")) {
-          if (other !== sec && other.open) other.open = false;
-        }
-      });
-    }
-    document.addEventListener("ovid2:slot-change", (evt) => {
-      const d = evt.detail || {};
-      if (d.role !== "input" && d.role !== "output") return;
-      this.slots[d.role] = d.mode ? d : null;
-      // The batch id is the complete Data Space path of the chosen input
-      // (account + folder / DATABASE/SCHEMA). The server re-derives it;
-      // this only shows it. A legacy saved address has none — the field
-      // then keeps a server-preselected value, or the address name.
-      if (d.role === "input" && this.batchField) {
-        this.batchField.value = d.mode ? (d.batch || d.address || "") : "";
-      }
+    this.form.addEventListener("change", (ev) => {
+      const t = ev.target;
+      if (t.name === "kind") this.syncType();
+      else if (t.name === "pipeline" || t.name === "tables_mode") this.readTables();
+      else if (t.name === "packages" || t.name === "checks_mode") { if (t.name === "packages") this.wantedChecks = []; this.readChecks(); }
       this.render();
-      if (d.mode) this.openNextIncomplete(d.role);
     });
-    document.addEventListener("ovid2:options-change", () => this.render());
-    document.addEventListener("ovid2:graph-focus", (evt) => {
-      const slot = (evt.detail || {}).slot;
-      this.openSlot(slot);
+    // On the field itself: the form's own listeners write into it again.
+    this.tables.field.addEventListener("input", () => this.takeTables());
+    this.checks.field.addEventListener("input", () => this.takeChecks());
+    document.addEventListener("ovid2:slot-change", (ev) => {
+      const d = ev.detail;
+      if (d.role !== "input") return;
+      if (d.mode) this.batch.value = d.batch || d.address || "";
+      if (this.spec().is_transfer) this.readTables();
     });
-    for (const r of this.form.querySelectorAll('input[name="engine"]')) {
-      r.addEventListener("change", () => this.render());
-    }
-
-    this.form.addEventListener("submit", (evt) => {
-      const st = this.computeState();
-      if (!st.complete) {
-        evt.preventDefault();
-        evt.stopImmediatePropagation();
-        this.openSlot(st.firstMissingSlot);
-      }
-    }, true);
   }
 
-  // --------------------------------------------------------------- kind
-
-  applyKind(userInitiated) {
-    const kind = this.kind();
-    const { isCopy, isHealth } = this.traits(kind);
-    // Field rows carry data-show-* attributes; the shared module
-    // (static/field_visibility.js) applies them from the kind's flags.
-    if (window.Ovid2Visibility) window.Ovid2Visibility.refresh(this.form);
-
-    // Pipeline cards relevant to the kind: a package card is listed only
-    // when a saved pipeline of this kind references it (``data-kinds``,
-    // server-rendered from the pipeline configs); health kinds also get
-    // the generic EDC labels; copy/move additionally take a free job name.
-    let visible = 0;
-    for (const card of this.form.querySelectorAll(".pipeline-card")) {
-      const generic = card.dataset.group === "generic";
-      const kinds = (card.dataset.kinds || "").split(/\s+/).filter(Boolean);
-      card.hidden = generic ? !isHealth : !kinds.includes(kind);
-      if (!card.hidden) visible++;
-    }
-    this.form.dataset.kind = kind;
-    const empty = this.form.querySelector("[data-role=no-pipelines]");
-    if (empty) {
-      empty.hidden = visible > 0 || isCopy;
-      const lbl = empty.querySelector("[data-role=no-pipelines-kind]");
-      if (lbl) lbl.textContent = (this.kindDescriptions[kind] || {}).label || kind;
-    }
-    // A pipeline chosen for one job type never carries over to another:
-    // a user-initiated switch always clears it (the initial render keeps
-    // a ?pipeline= preselect); otherwise drop it only if it got hidden.
-    const curName = this.pipelineField.value;
-    const cur = curName
-      ? this.form.querySelector('.pipeline-card[data-pipeline="' + CSS.escape(curName) + '"]')
-      : null;
-    if (userInitiated && curName) {
-      if (this.freeInput) this.freeInput.value = "";
-      this.choosePipeline("", false);
-    } else if (cur && cur.hidden) {
-      this.choosePipeline("", false);
-    }
-
-    document.dispatchEvent(new CustomEvent("ovid2:kind-change", {
-      detail: { kind, isCopyOrMove: isCopy, isHealth },
-    }));
-    if (userInitiated) this.render();
+  /* Only one answer of the choices below is ticked: set it without a change event. */
+  choose(name, value) {
+    for (const el of this.form.elements) if (el.name === name && el.type === "radio") el.checked = el.value === value;
   }
 
-  // ----------------------------------------------------------- pipeline
+  picking(what) { return this.value(what + "_mode") === "pick"; }
 
-  choosePipeline(name, advance) {
-    this.pipelineField.value = name || "";
-    if (this.freeInput && name) this.freeInput.value = "";
-    this.markPipelineCards();
-    document.dispatchEvent(new CustomEvent("ovid2:pipeline-change", { detail: { pipeline: name } }));
+  /* ---------------- type and package ---------------- */
+
+  syncType() {
+    if (window.Ovid2Visibility) window.Ovid2Visibility.refresh(this.root);
+    const kind = this.value("kind");
+    const chosen = this.package.value;
+    const fitting = this.packages.filter((option) => words(option.dataset.kinds).includes(kind));
+    this.package.replaceChildren(this.package.options[0], ...fitting);
+    // One package or none of them: the chosen one stays only where it fits.
+    this.package.value = fitting.some((option) => option.value === chosen) ? chosen : fitting.length === 1 ? fitting[0].value : "";
+    this.noPackage = !this.spec().is_transfer && !fitting.length;
+    this.form.querySelector("[data-no-package]").hidden = !this.noPackage;
+    this.readTables();
+    this.readChecks();
     this.render();
-    if (advance && name) this.openNextIncomplete("pipeline");
   }
 
-  markPipelineCards() {
-    const v = this.pipelineField.value;
-    for (const card of this.form.querySelectorAll(".pipeline-card")) {
-      const on = !!v && card.dataset.pipeline === v;
-      card.classList.toggle("is-selected", on);
-      card.setAttribute("aria-selected", on ? "true" : "false");
-    }
+  pipelineText() {
+    const name = this.value("pipeline");
+    const engine = this.form.querySelector("#engine").selectedOptions[0];
+    if (!name || !engine) return name;
+    return name + " on " + (engine.value === engine.dataset.type ? window.Ovid2Words.typeName(engine.value) : engine.value);
   }
 
-  restorePipeline() {
-    const v = this.pipelineField.value;
-    if (!v) return;
-    const card = this.form.querySelector('.pipeline-card[data-pipeline="' + CSS.escape(v) + '"]');
-    if (card && !card.hidden) {
-      this.choosePipeline(v, false);
-    } else if (this.freeInput && this.traits(this.kind()).isCopy) {
-      this.freeInput.value = v;
-      this.markPipelineCards();
+  /* ---------------- tables ---------------- */
+
+  /* Where the names of the tables come from, or "". */
+  tablesUrl() {
+    const spec = this.spec();
+    if (spec.tables_mode === "all") {
+      const name = this.value("pipeline");
+      return name ? "/pipeline-packages/" + encodeURIComponent(name) + "/plan" : "";
     }
+    if (!this.spec().is_transfer || !this.picking("tables")) return "";
+    const account = this.value("input_connection");
+    const saved = this.value("input_address");
+    if (account) return "/sources/tables?" + new URLSearchParams({ connection: account, location: this.value("input_location") });
+    return saved ? "/sources/tables?" + new URLSearchParams({ address: saved }) : "";
   }
 
-  // --------------------------------------------------------- navigation
-
-  openSlot(slot) {
-    // The batch id follows from the input — "batch" opens the Input.
-    const map = { input: "input", output: "output", pipeline: "pipeline", batch: "input" };
-    let secName = map[slot];
-    let sub = null;
-    if (!secName) {
-      secName = "options";
-      sub = slot; // tables | stages | checks | cycle | engine
+  async readTables() {
+    const url = this.tablesUrl();
+    if (url !== this.found.url) {
+      const found = this.found = { url, names: [], total: 0, reading: !!url };
+      this.drawTables();
+      if (url) {
+        try {
+          const said = await getJson(url);
+          const all = said.supported === undefined ? said.tables : said.tables.map((name) => ({ name, has_formatter: true }));
+          found.names = all.filter((t) => t.has_formatter).map((t) => t.name);
+          found.total = all.length;
+          found.fixers = said.fixers || {};
+          found.together = said.multi_table_fixers || [];
+        } catch (err) { found.error = String((err && err.message) || err); }
+        found.reading = false;
+        if (found !== this.found) return;  // something else was chosen meanwhile
+      }
+      this.drawTables();
+      this.drawFixes();
     }
-    const sec = this.section(secName);
-    if (!sec) return;
-    sec.open = true;
-    if (sub) {
-      const subEl = this.form.querySelector('[data-builder-sub="' + sub + '"]');
-      if (subEl && !subEl.hidden) subEl.open = true;
-    }
-    sec.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    this.render();
   }
 
-  openNextIncomplete(justDone) {
-    const st = this.computeState();
-    const order = ["pipeline", "input", "output"];
-    const next = order.find((s) => !st.done[s]);
-    if (justDone) {
-      const cur = this.section(justDone);
-      if (cur && next) cur.open = false;
-    }
-    if (next) {
-      const sec = this.section(next);
-      if (sec) sec.open = true;
-    }
+  drawTables() {
+    const all = !this.wanted;
+    this.tables.list.draw(this.found.names.map((name) => ({ value: name, text: name, on: all || this.wanted.includes(name) })), "tables_pick");
   }
 
-  // -------------------------------------------------------------- state
-
-  computeState() {
-    const kind = this.kind();
-    const { isCopy, isHealth } = this.traits(kind);
-    const pipeline = (this.pipelineField.value || "").trim();
-    const batch = (this.batchField ? this.batchField.value : "").trim();
-    const src = this.slots.input;
-    const dst = this.slots.output;
-
-    const tBoxes = document.querySelectorAll(".table-check");
-    const tChecked = document.querySelectorAll(".table-check:checked");
-    const sBoxes = document.querySelectorAll(".stage-check");
-    const sChecked = document.querySelectorAll(".stage-check:checked");
-    const cBoxes = document.querySelectorAll(".check-check");
-    const cChecked = document.querySelectorAll(".check-check:checked");
-
-    const tablesOk = isHealth || !tBoxes.length || tChecked.length > 0;
-    const stagesOk = isCopy || isHealth || !sBoxes.length || sChecked.length > 0;
-
-    const done = {
-      pipeline: !!pipeline,
-      input: !!src,
-      output: !!dst,
-      batch: !!batch,
-      tables: tablesOk,
-      stages: stagesOk,
-    };
-    const labels = {
-      pipeline: "pipeline", input: "input", output: "output", batch: "batch id (choose an input)",
-      tables: "at least one table", stages: "at least one stage",
-    };
-    const missing = Object.keys(done).filter((k) => !done[k]);
-    const complete = missing.length === 0;
-
-    const engine = this.form.querySelector('input[name="engine"]:checked');
-    const kindLabel = (this.kindDescriptions[kind] || {}).label || kind;
-
-    const nodes = [
-      {
-        slot: "input", title: "Input", done: done.input,
-        value: src ? src.label : "", sub: src ? (src.type || src.mode) : "",
-        logo: src ? (src.mode === "address" && !src.type ? "saved" : logoForType(src.type)) : "folder",
-      },
-      {
-        slot: "pipeline", title: kindLabel, done: done.pipeline,
-        value: pipeline, sub: pipeline ? this.pipelineSub(pipeline) : "",
-        logo: kind,
-      },
-      {
-        slot: "output", title: "Output", done: done.output,
-        value: dst ? dst.label : "", sub: dst ? (dst.type || dst.mode) : "",
-        logo: dst ? (dst.mode === "address" && !dst.type ? "saved" : logoForType(dst.type)) : "folder",
-      },
-    ];
-
-    const countLabel = (all, checked, none) => {
-      if (!all.length) return none;
-      if (checked.length === all.length) return "all (" + all.length + ")";
-      return checked.length + " / " + all.length;
-    };
-    const chips = [
-      {
-        slot: "tables", label: "Tables", logo: "table", hidden: isHealth,
-        value: countLabel(tBoxes, tChecked, isCopy ? "from input" : "all"),
-        custom: tBoxes.length > 0 && tChecked.length !== tBoxes.length,
-        done: tablesOk,
-      },
-      {
-        slot: "stages", label: "Stages", logo: "etl", hidden: isCopy || isHealth,
-        value: countLabel(sBoxes, sChecked, "all"),
-        custom: sBoxes.length > 0 && sChecked.length !== sBoxes.length,
-        done: stagesOk,
-      },
-      {
-        slot: "checks", label: "Checks", logo: "dq_checks", hidden: !isHealth,
-        value: countLabel(cBoxes, cChecked, "whole cycle"),
-        custom: cBoxes.length > 0 && cChecked.length !== cBoxes.length && cChecked.length > 0,
-      },
-      {
-        slot: "engine", label: "Engine", logo: "engine",
-        value: engine ? engine.value : "pyspark",
-        custom: !!engine && engine.value !== "pyspark",
-      },
-    ];
-
-    const order = ["pipeline", "input", "output", "tables", "stages", "batch"];
-    const firstMissingSlot = order.find((k) => !done[k]) || null;
-    return {
-      kind, done, nodes, chips, complete, firstMissingSlot,
-      missing: missing.map((k) => labels[k]),
-    };
+  /* Somebody else filled the field: the choice and the ticks follow. */
+  takeTables() {
+    const names = words(this.tables.field.value).filter((name) => name !== "all");
+    // All tables the package is set up for: that is what "All of them" writes.
+    const every = names.length === this.found.names.length && names.every((name) => this.found.names.includes(name));
+    this.wanted = names.length && !every ? names : null;
+    this.choose("tables_mode", this.wanted ? "pick" : "all");
+    this.tables.named.value = names.join(" ");
+    this.drawTables();
+    this.readTables();
   }
 
-  pipelineSub(name) {
-    const card = this.form.querySelector('.pipeline-card[data-pipeline="' + CSS.escape(name) + '"]');
-    return card ? (card.dataset.sub || "") : "job name";
+  /* An input that cannot list its tables: they are named instead. */
+  naming() { return !!this.spec().is_transfer && this.picking("tables") && !this.found.reading && !this.found.names.length; }
+
+  syncTables() {
+    const { field, list, note, named, byName } = this.tables;
+    const { names, total, error, reading, url } = this.found;
+    const pick = this.picking("tables");
+    const naming = this.naming();
+    list.show(pick && names.length > 0);
+    byName.hidden = !naming;
+    const ticked = list.values();
+    if (naming) field.value = words(named.value).join(" ");
+    else if (pick) field.value = ticked.join(" ");
+    else field.value = names.length && names.length < total ? names.join(" ") : "all";
+
+    const lost = pick && this.wanted && names.length ? this.wanted.filter((name) => !names.includes(name)) : [];
+    note.classList.toggle("is-error", !!error);
+    note.textContent = error ? "The tables cannot be read now (" + error + ")."
+      : reading ? "Reading the tables…"
+      : naming ? (url ? "Name the tables, with a space between them." : "")
+      : pick && names.length ? ticked.length + " of " + names.length + " tables picked." + (lost.length ? " Not found: " + lost.join(", ") + "." : "")
+      : this.spec().tables_mode === "all" && !url ? "Choose a package to see its tables."
+      : names.length && !this.spec().is_transfer ? "The package is set up for " + names.length + " of " + total + " tables."
+      : "";
+    note.hidden = !note.textContent;
+  }
+
+  drawFixes() {
+    const { fixes } = this.tables;
+    const { fixers = {}, together = [] } = this.found;
+    const text = (chain) => chain.map((f) => window.Ovid2Words.label(f.fix) + (f.detail ? " (" + f.detail + ")" : "")).join(", ");
+    const rows = Object.keys(fixers).sort().filter((table) => fixers[table].length).map((table) => [table, text(fixers[table])]);
+    if (together.length) rows.push(["All tables together", text(together)]);
+    fixes.querySelector("tbody").replaceChildren(...rows.map((cells) => {
+      const row = document.createElement("tr");
+      for (const cell of cells) row.append(Object.assign(document.createElement("td"), { textContent: cell }));
+      return row;
+    }));
+    fixes.hidden = !rows.length;
+  }
+
+  /* ---------------- checks ---------------- */
+
+  cycle() {
+    const option = this.form.querySelector("#health-package-select").selectedOptions[0];
+    return words(option && option.dataset.checks);
+  }
+
+  async readChecks() {
+    if (!this.spec().health_selection || !this.picking("checks")) return;
+    if (!this.known) {
+      this.known = getJson("/health/checks").catch(() => { this.known = null; return null; });
+      this.checks.note.textContent = "Reading the checks…";
+    }
+    const rows = await this.known;
+    const on = new Set(this.wantedChecks.length ? this.wantedChecks : this.cycle());
+    this.checksError = !rows;
+    this.checks.list.draw((rows || []).map((c) => ({ value: c.id, text: c.id, note: c.description, on: on.has(c.id) })), "checks_pick");
+    this.render();
+  }
+
+  takeChecks() {
+    this.wantedChecks = words(this.checks.field.value);
+    this.choose("checks_mode", this.wantedChecks.length ? "pick" : "cycle");
+    this.readChecks();
+  }
+
+  /* All checks of the cycle and no others is the whole cycle: an empty field. */
+  syncChecks() {
+    const { field, list, note } = this.checks;
+    const pick = this.picking("checks");
+    const ticked = list.values();
+    const cycle = this.cycle();
+    list.show(pick && list.boxes().length > 0);
+    const same = ticked.length === cycle.length && cycle.every((id) => ticked.includes(id));
+    if (!pick || same) field.value = "";
+    else if (list.boxes().length) field.value = ticked.join(" ");
+    if (pick && !list.boxes().length && !this.checksError) return;  // still reading
+    note.textContent = !pick ? "" : this.checksError ? "The checks cannot be read now." : ticked.length + " of " + list.boxes().length + " checks picked.";
+    note.classList.toggle("is-error", pick && !!this.checksError);
+    note.hidden = !note.textContent;
+  }
+
+  /* ---------------- what is still missing ---------------- */
+
+  missing() {
+    const spec = this.spec();
+    return this.collect((add) => {
+      this.needSide(add, "input");
+      if (spec.is_transfer && !this.value("pipeline")) add("Name", "Give the run a name.", "#pipeline-free");
+      else if (!this.value("pipeline")) add("Pipeline", this.noPackage ? "No package has a pipeline of this type yet." : "Choose a package.", "#package");
+      this.needSide(add, "output");
+      if (spec.tables_mode !== "none" && this.picking("tables") && !this.tables.field.value && !this.found.reading) {
+        add("Tables", this.naming() ? "Name at least one table." : "Pick at least one table.", "#tables-block");
+      }
+      if (spec.uses_transformations && !this.value("transformations")) add("Stages", "Keep at least one stage.", "#stages-block");
+      if (spec.health_selection && this.picking("checks") && this.checks.list.boxes().length && !this.checks.list.values().length) {
+        add("Checks", "Pick at least one check.", "#checks-block");
+      }
+    });
   }
 
   render() {
-    const st = this.computeState();
-    this.graph.render(st);
-    if (this.submitBtn) {
-      this.submitBtn.disabled = !st.complete;
-      this.submitBtn.title = st.complete ? "" : "Still needed: " + st.missing.join(", ");
-    }
-    const set = (name, text, done) => {
-      const el = this.form.querySelector('[data-summary="' + name + '"]');
-      if (!el) return;
-      el.textContent = text;
-      el.classList.toggle("is-done", !!done);
-      const sec = el.closest("[data-builder-section]");
-      if (sec) sec.classList.toggle("is-done", !!done);
-    };
-    const kindLabel = (this.kindDescriptions[st.kind] || {}).label || st.kind;
-    set("pipeline", st.done.pipeline ? kindLabel + " \u00b7 " + this.pipelineField.value : kindLabel + " \u00b7 choose a pipeline", st.done.pipeline);
-    set("input", this.slots.input ? this.slots.input.label : "not chosen", st.done.input);
-    set("output", this.slots.output ? this.slots.output.label : "not chosen", st.done.output);
-    const custom = st.chips.filter((c) => !c.hidden && c.custom).map((c) => c.label.toLowerCase());
-    const optEl = this.form.querySelector('[data-summary="options"]');
-    if (optEl) optEl.textContent = custom.length ? "customised: " + custom.join(", ") : "defaults \u2014 optional";
+    if (!this.found) return;  // still being set up
+    this.syncTables();
+    this.syncChecks();
+    this.places.pipeline = this.pipelineText();
+    super.render();
   }
 }
 
-function boot() {
-  const form = document.getElementById("submit-form");
-  if (form && form.classList.contains("job-builder")) {
-    window.ovid2JobBuilder = new JobBuilder(form);
-  }
-}
-
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", boot);
-} else {
-  boot();
-}
+onPage("run-pipeline", (root) => new RunPipeline(root));

@@ -102,17 +102,20 @@ def connection_fields() -> ConnectionFieldSpec:
             FieldSpec(
                 name="region",
                 required=True,
-                help="AWS region (e.g. us-east-1).",
+                help="The AWS region of the buckets, for example us-east-1.",
             ),
             FieldSpec(
                 name="endpoint_url",
                 required=False,
-                help="Override for S3-compatible services.",
+                help=(
+                    "Only for a service that is not Amazon's own but works like S3: "
+                    "its web address."
+                ),
             ),
             FieldSpec(
                 name="bucket_default",
                 required=False,
-                help="Default bucket (address may override).",
+                help="Used when a location does not name a bucket.",
             ),
             FieldSpec(
                 name="signature_version",
@@ -120,7 +123,7 @@ def connection_fields() -> ConnectionFieldSpec:
                 widget="choices",
                 choices=S3_SIGNATURE_VERSIONS,
                 help=(
-                    "Request-signing algorithm (s3v4 for AWS; s3 for legacy S3-compatible stores)."
+                    "How requests are signed: s3v4 for AWS, s3 for old services that work like S3."
                 ),
             ),
         ),
@@ -128,17 +131,17 @@ def connection_fields() -> ConnectionFieldSpec:
             FieldSpec(
                 name="aws_access_key_id",
                 required=True,
-                help="AWS access key id.",
+                help="The ID of the access key.",
             ),
             FieldSpec(
                 name="aws_secret_access_key",
                 required=True,
-                help="AWS secret access key.",
+                help="The secret part of the access key.",
             ),
             FieldSpec(
                 name="aws_session_token",
                 required=False,
-                help="Optional STS session token.",
+                help="Only for temporary keys.",
             ),
         ),
     )
@@ -156,13 +159,13 @@ def location_fields() -> tuple[LocationField, ...]:
             name="bucket",
             required=False,
             widget="str",
-            help=("Bucket name. Falls back to the connection's bucket_default when blank."),
+            help="Leave it empty to use the default bucket of the storage account.",
         ),
         LocationField(
             name="path",
             required=False,
             widget="str",
-            help="Object-key prefix within the bucket.",
+            help="The folder in the bucket. Leave it empty to use all of it.",
         ),
         LocationField(
             name="format",
@@ -170,21 +173,14 @@ def location_fields() -> tuple[LocationField, ...]:
             widget="choices",
             choices=FILE_FORMATS,
             default="parquet",
-            help="File format (parquet, csv, json, …).",
+            help="How the files are stored.",
         ),
         LocationField(
             name="single_file",
             required=False,
             widget="bool",
             default=False,
-            help=(
-                "CSV only: when true, stitch the Spark part-files into "
-                "one ``{table}.csv`` object via a server-side S3 "
-                "multipart copy (no bytes through the driver). Default "
-                "is false — downstream consumers (Snowflake COPY INTO, "
-                "Athena, Databricks Autoloader) accept the raw part "
-                "prefix natively."
-            ),
+            help="Only for CSV: write each table as one file instead of many parts.",
         ),
     )
 

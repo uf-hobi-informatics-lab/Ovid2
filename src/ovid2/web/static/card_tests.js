@@ -1,47 +1,59 @@
 /*
- * card_tests.js — the one "Test" / "Test all" handler for index cards.
+ * card_tests.js — the one "Test" / "Test all" handler of the lists.
  *
- * Replaces the near-identical inline scripts that lived in storage.html,
- * warehouses.html and llms.html. Each resource kind keeps its historical
- * hooks (tests and templates rely on them):
+ * Storage accounts, locations, engines and LLMs each mark their rows:
  *
- *   connections: button[data-test-connection], row[data-connection-row], cell[data-test-cell]
- *   engines:     button[data-test-engine],     row[data-engine-row],     cell[data-test-cell]
- *   llms:        button[data-test-llm],        row[data-llm-row],        cell[data-llm-cell]
- *   addresses:   button[data-test-address],    row[data-address-row],    cell[data-test-cell]
- *                (probes the location's storage account, from data-connection)
+ *   connections: button[data-test-connection], row[data-connection-row]
+ *   engines:     button[data-test-engine],     row[data-engine-row]
+ *   llms:        button[data-test-llm],        row[data-llm-row]
+ *   addresses:   button[data-test-address],    row[data-address-row]
+ *                (tested through the location's storage account, data-connection)
  *
- * "Test all" buttons carry data-test-all="<kind>"; a #test-all-summary flash
- * shows the tally. At most MAX_PARALLEL probes run at once.
+ * The answer goes into the row's [data-test-cell] as one word (Works, Failed
+ * or Not tested). What went wrong is written out below the row: a reason that
+ * only shows on hover is one nobody reads.
+ *
+ * "Test all" buttons carry data-test-all="<kind>"; the line below the title
+ * (Ovid2Say) shows the tally. At most MAX_PARALLEL tests run at once.
  */
 (function () {
   "use strict";
 
   var MAX_PARALLEL = 4;
   var KINDS = {
-    connections: { btn: "data-test-connection", row: "data-connection-row", cell: "data-test-cell", api: "connections/", noun: "storage accounts" },
-    engines:     { btn: "data-test-engine",     row: "data-engine-row",     cell: "data-test-cell", api: "engines/",     noun: "engines" },
-    llms:        { btn: "data-test-llm",        row: "data-llm-row",        cell: "data-llm-cell",  api: "llms/",        noun: "LLM connections" },
+    connections: { btn: "data-test-connection", row: "data-connection-row", api: "connections/", one: "storage account", many: "storage accounts" },
+    engines:     { btn: "data-test-engine",     row: "data-engine-row",     api: "engines/",     one: "engine", many: "engines" },
+    llms:        { btn: "data-test-llm",        row: "data-llm-row",        api: "llms/",        one: "LLM", many: "LLMs" },
     // A location is tested through its storage account (data-connection).
-    addresses:   { btn: "data-test-address",    row: "data-address-row",    cell: "data-test-cell", api: "connections/", noun: "locations", via: "data-connection" },
+    addresses:   { btn: "data-test-address",    row: "data-address-row",    api: "connections/", one: "location", many: "locations", via: "data-connection" },
   };
 
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[<>&"']/g, function (c) {
-      return { "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
-  function badge(cls, code, msg) {
-    return '<span class="badge ' + cls + '" title="' + esc(msg) + '">' + esc(code) + "</span>";
-  }
-  function cellFor(spec, name) {
-    return document.querySelector("[" + spec.cell + '="' + CSS.escape(name) + '"]');
+  function rowFor(spec, name) {
+    return document.querySelector("[" + spec.row + '="' + CSS.escape(name) + '"]');
   }
 
   function buttonFor(spec, name) {
     return document.querySelector("[" + spec.btn + '="' + CSS.escape(name) + '"]');
   }
-  // Mark the card's Test button busy (spinner via .is-busy) until the probe settles.
+
+  // One word in the row, and below it what the test said when it did not work.
+  function answer(row, cls, word, reason) {
+    var cell = row && row.querySelector("[data-test-cell]");
+    if (!cell) return;
+    var badge = document.createElement("span");
+    badge.className = "badge " + cls;
+    badge.textContent = word;
+    cell.replaceChildren(badge);
+    var note = row.querySelector(".pg-row-note");
+    if (note) note.remove();
+    if (!reason) return;
+    note = document.createElement("p");
+    note.className = "pg-row-note" + (cls === "severity-error" ? " is-error" : "");
+    note.textContent = reason;
+    row.appendChild(note);
+  }
+
+  // Mark the row's Test button busy (spinner via .is-busy) until the test is over.
   function setBusy(btn, busy) {
     if (!btn) return;
     btn.classList.toggle("is-busy", busy);
@@ -49,36 +61,46 @@
     if (busy) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy");
   }
 
+  // Tests that are not over yet, by row: pressing Test twice asks once.
+  var running = {};
+
+  // Resolves to "works", "failed" or "skipped".
   function runOne(spec, name, target) {
-    var cell = cellFor(spec, name);
+    var key = spec.row + " " + name;
+    if (running[key]) return running[key];
+    var row = rowFor(spec, name);
     var btn = buttonFor(spec, name);
-    target = target || name;
-    if (btn && btn.disabled) return Promise.resolve(false);
     setBusy(btn, true);
-    if (cell) cell.innerHTML = '<span class="badge status-processing is-testing" title="Testing…">'
-      + '<span class="busy-spinner" aria-hidden="true"></span>testing…</span>';
-    return fetch("/api/v1/" + spec.api + encodeURIComponent(target) + "/test", {
+    answer(row, "status-running", "Testing…");
+    running[key] = fetch("/api/v1/" + spec.api + encodeURIComponent(target || name) + "/test", {
       method: "POST",
       headers: { Accept: "application/json" },
     })
       .then(function (r) { return r.json().then(function (b) { return { status: r.status, body: b || {} }; }); })
       .then(function (res) {
         var b = res.body;
-        if (res.status >= 400) {
-          if (cell) cell.innerHTML = badge("severity-error", "error", b.detail || b.message || "HTTP " + res.status);
-          return false;
+        var said = b.message || (typeof b.detail === "string" ? b.detail : "") || "The server answered " + res.status + ".";
+        if (res.status < 400 && b.ok) {
+          answer(row, "severity-ok", "Works");
+          return "works";
         }
-        var ok = !!b.ok;
-        var cls = ok ? "severity-ok"
-          : (b.code === "not_implemented" || b.code === "skipped") ? "severity-warning" : "severity-error";
-        if (cell) cell.innerHTML = badge(cls, b.code || (ok ? "ok" : "error"), b.message || "");
-        return ok;
+        if (b.code === "not_implemented" || b.code === "skipped") {
+          answer(row, "severity-warning", "Not tested", said);
+          return "skipped";
+        }
+        answer(row, "severity-error", "Failed", said);
+        return "failed";
       })
-      .catch(function (err) {
-        if (cell) cell.innerHTML = badge("severity-error", "error", (err && err.message) || "Network error");
-        return false;
+      .catch(function () {
+        answer(row, "severity-error", "Failed", "The panel did not answer. Check that it is running, then try again.");
+        return "failed";
       })
-      .then(function (ok) { setBusy(btn, false); return ok; });
+      .then(function (outcome) {
+        delete running[key];
+        setBusy(btn, false);
+        return outcome;
+      });
+    return running[key];
   }
 
   function runAll(spec) {
@@ -88,25 +110,23 @@
     var names = rows.map(function (r) { return r.getAttribute(spec.row); });
     var targets = rows.map(function (r) { return spec.via ? r.getAttribute(spec.via) : r.getAttribute(spec.row); });
     if (!names.length) return;
-    var summary = document.getElementById("test-all-summary");
-    if (summary) {
-      summary.className = "flash";
-      summary.hidden = false;
-      summary.textContent = "Testing " + names.length + " " + spec.noun + "…";
-    }
-    var idx = 0, oks = 0, fails = 0;
+    window.Ovid2Say("Testing " + names.length + " " + (names.length === 1 ? spec.one : spec.many) + "…");
+    var idx = 0, over = 0;
+    var tally = { works: 0, failed: 0, skipped: 0 };
     function done() {
-      if (summary) {
-        summary.className = fails === 0 ? "flash ok" : "flash error";
-        summary.textContent = oks + " ok, " + fails + " failed";
-      }
+      var said = [];
+      if (tally.failed) said.push(tally.failed + " of " + names.length + " failed");
+      if (tally.skipped) said.push(tally.skipped + " not tested");
+      window.Ovid2Say(said.length ? said.join(", ") + ". Each row says why."
+        : names.length === 1 ? "The " + spec.one + " works."
+          : "All " + names.length + " " + spec.many + " work.", tally.failed ? "error" : "ok");
     }
     function next() {
       if (idx >= names.length) return;
       var i = idx++;
-      runOne(spec, names[i], targets[i]).then(function (ok) {
-        if (ok) oks++; else fails++;
-        if (oks + fails === names.length) done(); else next();
+      runOne(spec, names[i], targets[i]).then(function (outcome) {
+        tally[outcome]++;
+        if (++over === names.length) done(); else next();
       });
     }
     for (var i = 0; i < Math.min(MAX_PARALLEL, names.length); i++) next();

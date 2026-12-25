@@ -98,8 +98,10 @@ def test_themes_are_complete() -> None:
         assert needed_colors <= set(t.colors), f"{t.name}: missing {needed_colors - set(t.colors)}"
         assert len(t.palette) >= 6, t.name
         assert {"passed", "exception", "error"} <= set(t.status), t.name
+        assert set(t.highlight) == {"required", "investigative", "obfuscated"}, t.name
+        assert set(t.table) <= {"header", "rules"}, t.name
         assert t.mode in ("light", "dark"), t.name
-        for v in [*t.colors.values(), *t.palette, *t.status.values()]:
+        for v in [*t.colors.values(), *t.palette, *t.status.values(), *t.highlight.values()]:
             assert re.fullmatch(r"#[0-9a-fA-F]{6}", v), f"{t.name}: {v}"
 
 

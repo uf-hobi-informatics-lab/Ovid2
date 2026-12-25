@@ -1,0 +1,42 @@
+id: "1.16"
+name: DC 1.16
+part: part1
+edc_table: Table IIF
+description: >-
+  Laboratory results or clinical observations are recorded in the wrong table
+  based on the LOINC classtype
+operator: edc_ratio
+source_tables:
+  - LAB_RESULT_CM
+  - OBS_GEN
+  - OBS_CLIN
+  - LAB_HISTORY
+na_when_empty:
+  - LAB_RESULT_CM
+  - OBS_GEN
+  - OBS_CLIN
+params:
+  reference: LOINC
+  each:
+    rows: {d: CODE_SUMMARY, s: MISPLACED_RECORDS}
+    over: {s: RECORDS}
+metrics:
+  - MISPLACED_CODE_PCT
+exception_metrics:
+  - MISPLACED_CODE_PCT
+thresholds:
+  misplaced_code_pct_gt: 0.0
+enabled: true
+severity: warning
+applies_to_cdms: [pcornet_7_0]
+remediation:
+  hint: >-
+    LOINC class type 1 (laboratory) belongs in LAB_RESULT_CM and class type 2
+    (clinical) in OBS_CLIN. Move the records with loinc_mover.
+doc_summary: >-
+  DC 1.16 (Table IIF): LOINC-coded records are in the table their LOINC class
+  belongs to: laboratory codes in LAB_RESULT_CM and LAB_HISTORY, clinical
+  codes in OBS_CLIN, and no laboratory code in OBS_GEN.
+doc_interpretation: >-
+  MISPLACED_CODE_PCT above zero (EXCEPTION) means records sit in the wrong
+  table.

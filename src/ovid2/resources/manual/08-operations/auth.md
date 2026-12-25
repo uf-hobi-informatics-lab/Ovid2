@@ -21,7 +21,7 @@ unattended install put it in a 0600 file named by
   `guest` ⊂ `viewer` ⊂ `pipeline_operator` ⊂ `system_admin`.
 - **New users start `pending`.** They can sign in but see nothing until
   an admin activates them.
-- **One sealed break-glass admin**, plus host CLI recovery, means you
+- **One sealed break-glass admin** (*Emergency sign-in* on the sign-in page), plus host CLI recovery, means you
   can't lock yourself out.
 - **Short sessions:** 8 h absolute, 45 min idle, with a silent recheck.
 
@@ -114,7 +114,7 @@ These commands work on the host without the web server:
 ovid2 web grant-admin <email>
 ovid2 web list-admins
 ovid2 web set-role <email> <role>
-ovid2 web reset-break-glass      # then use the Break-glass form on /login
+ovid2 web reset-break-glass      # then use "Emergency sign-in" on /login
 ```
 
 ## Turning auth off

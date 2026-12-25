@@ -1,0 +1,34 @@
+{#
+  The runs beside an open run (run.html) — name, folder and state, newest
+  first. The compact twin of _runs_list_rows.html: the same hooks
+  (``data-run-row``, the badge), so runs_list.js serves both.
+
+  Context: runs (RunListResponse), status, pipeline, text (the filters), and
+  instance_id, the open run, when the whole page is drawn.
+#}
+{% import "_page.html" as page %}
+{% for run in runs.runs %}
+  {% set rid = run.instance_id or run.batch_id %}
+  {% set began = run.started_at or run.processing_start or run.received_time %}
+  <li class="run-list-item" data-run-row="{{ rid }}">
+    {#- A batch the scheduler ran outside the panel has no page. #}
+    {% set href = run | run_url %}
+    <{{ "a" if href else "div" }} class="run-list-link"{% if href %} href="{{ href }}" data-run-nav{% endif %}
+       {%- if began %} title="{{ began | localtime_full }}"{% endif %}{% if instance_id is defined and rid == instance_id %} aria-current="true"{% endif %}>
+      <span class="run-list-name">{{ run.config or run.pipeline or run.batch_id }}</span>
+      <span class="run-list-sub">
+        <span class="run-list-folder">{{ run.batch_id }}</span>
+        {{ page.run_badge(run.status) }}
+      </span>
+    </{{ "a" if href else "div" }}>
+  </li>
+{% else %}
+  {% if not runs.offset %}<li class="run-list-none">No runs match.</li>{% endif %}
+{% endfor %}
+{% set next_offset = runs.offset + runs.runs | length %}
+{% if runs.runs and next_offset < runs.total %}
+  {% set query = {"offset": next_offset, "limit": runs.limit, "status": status or "", "pipeline": pipeline or "", "q": text or ""} | urlencode %}
+  <li class="run-list-more" hx-get="/partials/runs/list?view=side&amp;{{ query }}" hx-trigger="intersect once" hx-swap="outerHTML">
+    <a href="/runs?{{ query }}">Older runs</a>
+  </li>
+{% endif %}

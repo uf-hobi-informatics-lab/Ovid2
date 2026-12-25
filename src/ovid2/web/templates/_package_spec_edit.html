@@ -1,0 +1,44 @@
+{#
+  One formatter or one mapper of a package as text — a form page (rule U4),
+  shared by formatter_edit.html and mapper_edit.html (``noun``). The package
+  builder and the Navigator edit the same file as a form.
+#}
+{% import "_form.html" as form with context %}
+{% set new = mode == "new" %}
+{% set package = "/pipeline-packages/" ~ pipeline %}
+{% set url = package ~ "/" ~ noun ~ "s" %}
+<section class="page form-page">
+  {{ form.page_head("New " ~ noun if new else "Edit " ~ table ~ " " ~ noun, item=not new, parent=pipeline, back_url=package, error=error,
+                    help_text="A formatter reads the input files of one table and gives them its columns." if noun == "formatter"
+                              else "A mapper turns the values of one table into the ones the data model uses.") }}
+  {% if new and not tables and not any_table %}
+  <div class="empty pg-empty">
+    <p>Every table has a {{ noun }} already.</p>
+    <a class="button" href="{{ package }}">Back to {{ pipeline }}</a>
+  </div>
+  {% else %}
+  {% if tables %}<form method="get" action="{{ url }}/new" id="table-form" hidden></form>{% endif %}
+  <form method="post" action="{{ url }}/{{ "new" if new else table ~ "/edit" }}" class="edit-form" data-assistant-form data-keep-typed>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if new and table %}<input type="hidden" name="table" value="{{ table }}">{% endif %}
+    {% call form.fields() %}
+      {% if tables %}
+      {% call form.reload_field("Table", "table", "table-form", required=True, help_text="A table of the data model that has no " ~ noun ~ " in this package yet. The text starts with its columns." if noun == "formatter" else "A table of the data model that has no mapper in this package yet.") %}
+        <option value="">Choose…</option>
+        {% for t in tables %}<option value="{{ t }}"{{ " selected" if t == table }}>{{ t }}</option>{% endfor %}
+      {% endcall %}
+      {% elif new %}
+      {% call form.field("Table", for_id="table", required=True) %}
+        <input type="text" id="table" name="table" required data-allow-new pattern="{{ form.name_rule }}" autocomplete="off" spellcheck="false">
+      {% endcall %}
+      {% endif %}
+      {% if table or any_table %}
+      {% call form.field("YAML", for_id="raw_text", required=True, wide=True, help_text="It is checked before it is saved. A mistake is refused and nothing changes.") %}
+        <textarea id="raw_text" name="raw_text" rows="20" class="mono" required spellcheck="false">{{ raw_text }}</textarea>
+      {% endcall %}
+      {% endif %}
+    {% endcall %}
+    {{ form.actions("Create" if new else "Save", cancel_url=package if new else url ~ "/" ~ table) }}
+  </form>
+  {% endif %}
+</section>

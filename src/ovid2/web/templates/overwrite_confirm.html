@@ -1,55 +1,34 @@
 {% extends "base.html" %}
-{% block title %}Confirm overwrite &mdash; Ovid2{% endblock %}
+{% import "_form.html" as form with context %}
+{% block title %}Overwrite the output? &mdash; Ovid2{% endblock %}
 {% block content %}
 {#
-  Overwrite confirmation (address = exact location).
+  The question before a run replaces tables that are already in its output
+  (an address is the exact location) — a form page (rule U4). Every way to
+  start a run without scripts comes here. "Overwrite and run" posts the same
+  form again with ``confirm_overwrite=true``; "Cancel" changes nothing.
 
-  Rendered by every HTML run surface (/submit, the pipeline Run modal,
-  rerun, launch) when the output address already holds tables. The
-  original form fields are re-posted verbatim to ``action`` with
-  ``confirm_overwrite=true`` added, so confirming is one click and
-  cancelling changes nothing.
-
-  Context:
-    action          URL the confirmed form is POSTed to
-    fields          list of (name, value) pairs to re-post
-    output_address  the occupied output address
-    tables          the tables already present there
-    back_url        where "Cancel" goes
+  Context: ``action`` and ``fields`` (the form to send again),
+  ``output_address``, ``tables`` (what is there now) and ``back_url``.
 #}
-<section class="page overwrite-confirm-page">
-  <header>
-    <h1>Overwrite existing data?</h1>
-  </header>
-  <div class="card warn-card" role="alert">
-    <p>
-      The output <strong class="mono">{{ output_address }}</strong> already
-      contains <strong>{{ tables|length }}</strong>
-      table{{ "" if tables|length == 1 else "s" }}. Every address is the exact
-      location its data is written to, so this run will
-      <strong>replace</strong> them.
-    </p>
-    <ul class="overwrite-table-list mono small">
-      {% for t in tables[:50] %}<li>{{ t }}</li>{% endfor %}
-      {% if tables|length > 50 %}<li>&hellip; and {{ tables|length - 50 }} more</li>{% endif %}
-    </ul>
-    <p class="note small">
-      To keep the existing data, cancel and choose a different output
-      folder / schema.
-    </p>
-    <form data-assistant-form="off" method="post" action="{{ action }}" class="overwrite-confirm-form">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      {% for name, value in fields %}
-        <input type="hidden" name="{{ name }}" value="{{ value }}">
-      {% endfor %}
-      <input type="hidden" name="confirm_overwrite" value="true">
-      <div class="form-actions">
-        <a class="button" href="{{ back_url }}">Cancel</a>
-        <button type="submit" class="button danger" id="confirm-overwrite">
-          Overwrite and run
-        </button>
-      </div>
-    </form>
-  </div>
+<section class="page form-page">
+  {{ form.page_head("Overwrite the output?", parent="Runs", back_url="/runs") }}
+  <form method="post" action="{{ action }}" class="overwrite-confirm-form" data-assistant-form="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for name, value in fields %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+    {% endfor %}
+    <input type="hidden" name="confirm_overwrite" value="true">
+    <p class="flash warning" role="alert">The output <strong>{{ output_address | location }}</strong> already holds {{ tables | length | plural("table") }}. This run replaces {{ "it" if tables | length == 1 else "them" }}. To keep {{ "it" if tables | length == 1 else "them" }}, cancel and choose another output.</p>
+    {% call form.fields() %}
+      {% call form.field("Tables that are replaced", wide=True) %}
+        <ul class="pg-names">
+          {% for t in tables[:50] %}<li>{{ t }}</li>{% endfor %}
+          {% if tables | length > 50 %}<li class="pg-quiet">and {{ tables | length - 50 }} more</li>{% endif %}
+        </ul>
+      {% endcall %}
+    {% endcall %}
+    {% call form.actions("Overwrite and run", cancel_url=back_url, danger=True, attrs={"id": "confirm-overwrite"}) %}{% endcall %}
+  </form>
 </section>
 {% endblock %}

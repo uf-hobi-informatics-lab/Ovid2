@@ -1,0 +1,579 @@
+# Characterization of a PCORnet CDM v7.0 DataMart: the numbers behind the EDC
+# checks and the EDC report. One block per CDM table; every result row lands in
+# the long table `dcq_characterization` under the dataset name the PCORnet Data
+# Curation query package (v7.03) uses for the same numbers (`ENC_L3_N`, ...).
+# Grammar: resources/schemas/health_characterization.v1.json. SQL conditions
+# read trimmed text (blank = NULL), dates and numbers.
+v: 1
+id: dcq_v7_03
+cdm: pcornet_7_0
+lookback_months: 120
+flavours: [NI, UN, OT]
+
+patient: {table: DEMOGRAPHIC, id: PATID, birth: BIRTH_DATE, death_table: DEATH, death: DEATH_DATE}
+encounter: {table: ENCOUNTER, id: ENCOUNTERID, type: ENC_TYPE, start: ADMIT_DATE, stop: DISCHARGE_DATE}
+provider: {table: PROVIDER, id: PROVIDERID}
+
+harvest:
+  table: HARVEST
+  key: [NETWORKID, DATAMARTID]
+  datamart: DATAMARTID
+  prefix: REFRESH_
+  suffix: _DATE
+  # Tables whose refresh column does not repeat the table name.
+  aliases: {LDS_ADDRESS_HISTORY: REFRESH_LDS_ADDRESS_HX_DATE}
+  # REFRESH_MAX is the latest of these tables' refresh dates.
+  max_of: [DEMOGRAPHIC, ENROLLMENT, ENCOUNTER, DIAGNOSIS, PROCEDURES, VITAL, DISPENSING, LAB_RESULT_CM,
+           CONDITION, PRO_CM, PRESCRIBING, PCORNET_TRIAL, DEATH, DEATH_CAUSE]
+
+codes:
+  rxnorm: {path: health/reference/rxnorm_cui_tier.csv, delimiter: "\t", brand_types: [SBD, BPCK]}
+  loinc: {path: health/reference/loinc_class.csv, delimiter: "\t"}
+
+# Patients seen in the last N years, per table. `windows` are cumulative years.
+cohorts:
+  windows: [1, 2, 3, 4, 5]
+  flags:
+    ENC: {table: ENCOUNTER, date: ADMIT_DATE, where: "ENC_TYPE IN ('AV','ED','EI','IP','OS')"}
+    DIA: {table: DIAGNOSIS, date: ADMIT_DATE, where: "ENC_TYPE IN ('AV','ED','EI','IP','OS') AND DX IS NOT NULL"}
+    VIT: {table: VITAL, date: MEASURE_DATE}
+    ADM: {table: MED_ADMIN, date: MEDADMIN_START_DATE, where: "MEDADMIN_CODE IS NOT NULL"}
+    PRE: {table: PRESCRIBING, date: RX_ORDER_DATE, where: "RXNORM_CUI IS NOT NULL"}
+    LAB: {table: LAB_RESULT_CM, date: RESULT_DATE, where: "LAB_LOINC IS NOT NULL"}
+    ZIP: {table: LDS_ADDRESS_HISTORY, where: "CURRENT_ADDRESS_FLAG = 'Y' AND ADDRESS_ZIP5 RLIKE '^[0-9]{5}$'"}
+    CTY: {table: LDS_ADDRESS_HISTORY, where: "CURRENT_ADDRESS_FLAG = 'Y' AND COUNTY_FIPS RLIKE '^[0-9]{5}$' AND SUBSTR(COUNTY_FIPS, 1, 2) = STATE_FIPS"}
+    ZCT: {table: LDS_ADDRESS_HISTORY, where: "CURRENT_ADDRESS_FLAG = 'Y' AND ADDRESS_ZIP5 RLIKE '^[0-9]{5}$' AND COUNTY_FIPS RLIKE '^[0-9]{5}$' AND SUBSTR(COUNTY_FIPS, 1, 2) = STATE_FIPS"}
+  # all: every group must hold; a group holds when any of its flags does.
+  datasets:
+    - {dataset: ENC_L3_DASH2, table: ENCOUNTER, all: [[ENC]]}
+    - {dataset: XTBL_L3_DASH1, all: [[DIA], [VIT]]}
+    - {dataset: XTBL_L3_DASH2, all: [[DIA], [VIT], [ADM, PRE]]}
+    - {dataset: XTBL_L3_DASH3, all: [[DIA], [VIT], [ADM, PRE], [LAB]]}
+    - {dataset: XTBL_L3_CFIPSZIP_5Y, variable: PATIENTS, window: 5, all: [[ENC], [ZIP, CTY]]}
+    - {dataset: XTBL_L3_CFIPSZIP_5Y, variable: ADDRESS_ZIP5, window: 5, all: [[ENC], [ZIP]]}
+    - {dataset: XTBL_L3_CFIPSZIP_5Y, variable: COUNTY_FIPS, window: 5, all: [[ENC], [CTY]]}
+    - {dataset: XTBL_L3_CFIPSZIP_5Y, variable: ADDRESS_ZIP5 and COUNTY_FIPS, window: 5, all: [[ENC], [ZCT]]}
+
+tables:
+  DEMOGRAPHIC:
+    prefix: DEM
+    key: {name: PATID, columns: [PATID]}
+    ids: [PATID]
+    date: BIRTH_DATE
+    dates: [BIRTH_DATE]
+    times: [BIRTH_TIME]
+    values:
+      SEX: DEM_L3_SEXDIST
+      HISPANIC: DEM_L3_HISPDIST
+      RACE: DEM_L3_RACEDIST
+      GENDER_IDENTITY: DEM_L3_GENDERDIST
+      SEXUAL_ORIENTATION: DEM_L3_ORIENTDIST
+      BIOBANK_FLAG: DEM_L3_BIOBANK
+      RACE_ETH_MISSING: DEM_L3_RACEETHMISS
+      RACE_ETH_AI_AN: DEM_L3_RACEETHAIAN
+      RACE_ETH_ASIAN: DEM_L3_RACEETHASIAN
+      RACE_ETH_BLACK: DEM_L3_RACEETHBLACK
+      RACE_ETH_HISPANIC: DEM_L3_RACEETHHISPANIC
+      RACE_ETH_ME_NA: DEM_L3_RACEETHMENA
+      RACE_ETH_NH_PI: DEM_L3_RACEETHNHPI
+      RACE_ETH_WHITE: DEM_L3_RACEETHWHITE
+    fields: {PAT_PREF_LANGUAGE_SPOKEN: DEM_L3_PATPREFLANG}
+    age: {stats: DEM_L3_AGEYRSDIST1, groups: DEM_L3_AGEYRSDIST2, variable: AGE, group_variable: AGE_GROUP,
+          bands: ["<0 yrs", "0-1 yrs", "2-4 yrs", "5-9 yrs", "10-14 yrs", "15-18 yrs", "19-21 yrs", "22-44 yrs",
+                  "45-64 yrs", "65-74 yrs", "75-89 yrs", ">89 yrs"]}
+    absent_from: [{table: HASH_TOKEN, id: PATID}]
+
+  ENROLLMENT:
+    prefix: ENR
+    key: {name: ENROLLID, columns: [PATID, ENR_START_DATE, ENR_BASIS]}
+    lookback: [ENR_START_DATE, ENR_END_DATE]
+    ids: [PATID]
+    date: ENR_START_DATE
+    dates: [ENR_START_DATE, ENR_END_DATE]
+    fields: {CHART: ENR_L3_CHART, ENR_BASIS: ENR_L3_BASEDIST}
+
+  ENCOUNTER:
+    prefix: ENC
+    key: {name: ENCOUNTERID, columns: [ENCOUNTERID]}
+    lookback: [ADMIT_DATE]
+    ids: [PATID, ENCOUNTERID, PROVIDERID, FACILITYID]
+    providers: [PROVIDERID]
+    date: ADMIT_DATE
+    dates: [ADMIT_DATE, DISCHARGE_DATE]
+    times: [ADMIT_TIME, DISCHARGE_TIME]
+    by: ENC_TYPE
+    by_dataset: ENC_L3_ENCTYPE
+    by_date_dataset: ENC_L3_ENCTYPE_ADATE_YM
+    date_dataset: ENC_L3_ADATE_YM
+    other_dates: {DISCHARGE_DATE: ENC_L3_ENCTYPE_DDATE_YM}
+    by_fields:
+      DISCHARGE_DATE: ENC_L3_ENCTYPE_DDATE
+      DISCHARGE_DISPOSITION: ENC_L3_ENCTYPE_DISDISP
+      DISCHARGE_STATUS: ENC_L3_ENCTYPE_DISSTAT
+      DRG: ENC_L3_ENCTYPE_DRG
+      ADMITTING_SOURCE: ENC_L3_ENCTYPE_ADMSRC
+    fields:
+      DISCHARGE_DISPOSITION: ENC_L3_DISDISP
+      DISCHARGE_STATUS: ENC_L3_DISSTAT
+      ADMITTING_SOURCE: ENC_L3_ADMSRC
+      DRG_TYPE: ENC_L3_DRG_TYPE
+      PAYER_TYPE_PRIMARY: ENC_L3_PAYERTYPE1
+      PAYER_TYPE_SECONDARY: ENC_L3_PAYERTYPE2
+      FACILITY_TYPE: ENC_L3_FACILITYTYPE
+      FACILITY_LOCATION: ENC_L3_FACILITYLOC
+    valid: {FACILITY_LOCATION: "FACILITY_LOCATION RLIKE '^[0-9]{5}$'"}
+    visit: [PATID, ENC_TYPE, ADMIT_DATE, PROVIDERID]
+    date_logic:
+      - {date: ADMIT_DATE, against: [birth, death]}
+      - {date: DISCHARGE_DATE, against: [birth, death]}
+      - {label: "ADMIT_DATE > DISCHARGE_DATE", where: "DISCHARGE_DATE < ADMIT_DATE"}
+
+  DIAGNOSIS:
+    prefix: DIA
+    key: {name: DIAGNOSISID, columns: [DIAGNOSISID]}
+    lookback: [ADMIT_DATE]
+    ids: [PATID, ENCOUNTERID, PROVIDERID]
+    providers: [PROVIDERID]
+    date: ADMIT_DATE
+    dates: [ADMIT_DATE, DX_DATE]
+    by: ENC_TYPE
+    by_dataset: DIA_L3_ENCTYPE
+    by_date_dataset: DIA_L3_ENCTYPE_ADATE_YM
+    date_dataset: DIA_L3_ADATE_YM
+    by_fields: {DX_TYPE: DIA_L3_DXTYPE_ENCTYPE}
+    replicated: [ENC_TYPE, ADMIT_DATE]
+    fields:
+      DX: DIA_L3_DX
+      DX_TYPE: DIA_L3_DXTYPE
+      DX_SOURCE: DIA_L3_DXSOURCE
+      DX_ORIGIN: DIA_L3_ORIGIN
+      DX_POA: DIA_L3_DXPOA
+      PDX: DIA_L3_PDX
+    principal: {dataset: DIA_L3_PDX_ENCTYPE, group_dataset: DIA_L3_PDXGRP_ENCTYPE, column: PDX, value: P,
+                group_variable: PDXGRP, origin: DX_ORIGIN,
+                where: "ENC_TYPE IN ('IP','EI','IS','OS') AND DX_SOURCE = 'DI'"}
+    codes:
+      - {dataset: DIA_L3_DX_DXTYPE, code: DX, type: DX_TYPE, rules: {"09": icd9dx, "10": icd10dx, SM: snomed}}
+    date_logic:
+      - {date: DX_DATE, against: [birth, death]}
+      - {label: "DX_DATE < ADMIT_DATE", where: "DX_DATE < ADMIT_DATE - 5"}
+      - {label: "DX_DATE > DISCHARGE_DATE", after_stop: DX_DATE, days: 5}
+
+  PROCEDURES:
+    prefix: PRO
+    key: {name: PROCEDURESID, columns: [PROCEDURESID]}
+    lookback: [ADMIT_DATE]
+    ids: [PATID, ENCOUNTERID, PROVIDERID]
+    providers: [PROVIDERID]
+    date: ADMIT_DATE
+    dates: [ADMIT_DATE, PX_DATE]
+    by: ENC_TYPE
+    by_dataset: PRO_L3_ENCTYPE
+    by_date_dataset: PRO_L3_ENCTYPE_ADATE_YM
+    date_dataset: PRO_L3_ADATE_YM
+    by_fields: {PX_TYPE: PRO_L3_PXTYPE_ENCTYPE}
+    replicated: [ENC_TYPE, ADMIT_DATE]
+    fields: {PX: PRO_L3_PX, PX_TYPE: PRO_L3_PXTYPE, PX_SOURCE: PRO_L3_PXSOURCE, PPX: PRO_L3_PPX}
+    codes:
+      - {dataset: PRO_L3_PX_PXTYPE, code: PX, type: PX_TYPE,
+         rules: {CH: cpt, "09": icd9px, "10": icd10px, ND: ndc}}
+    date_logic:
+      - {date: PX_DATE, against: [birth, death]}
+      - {label: "PX_DATE < ADMIT_DATE", where: "PX_DATE < ADMIT_DATE - 5"}
+      - {label: "PX_DATE > DISCHARGE_DATE", after_stop: PX_DATE, days: 5}
+
+  DEATH:
+    prefix: DEATH
+    key: {name: DEATHID, columns: [PATID, DEATH_SOURCE]}
+    ids: [PATID]
+    date: DEATH_DATE
+    dates: [DEATH_DATE]
+    by: DEATH_SOURCE
+    by_dataset: DEATH_L3_SOURCE
+    by_date_dataset: DEATH_L3_SOURCE_YM
+    date_dataset: DEATH_L3_DATE_YM
+    fields: {DEATH_DATE_IMPUTE: DEATH_L3_IMPUTE, DEATH_MATCH_CONFIDENCE: DEATH_L3_MATCH}
+    date_logic:
+      - {date: DEATH_DATE, against: [birth]}
+
+  VITAL:
+    prefix: VIT
+    key: {name: VITALID, columns: [VITALID]}
+    lookback: [MEASURE_DATE]
+    ids: [PATID, ENCOUNTERID]
+    date: MEASURE_DATE
+    dates: [MEASURE_DATE]
+    times: [MEASURE_TIME]
+    date_dataset: VIT_L3_MDATE_YM
+    encounter_types: XTBL_L3_VIT_ENCTYPE
+    fields:
+      VITAL_SOURCE: VIT_L3_VITAL_SOURCE
+      BP_POSITION: VIT_L3_BP_POSITION_TYPE
+      SMOKING: VIT_L3_SMOKING
+      TOBACCO: VIT_L3_TOBACCO
+      TOBACCO_TYPE: VIT_L3_TOBACCO_TYPE
+    measures:
+      - {column: HT, variable: HEIGHT, stats: VIT_L3_HT_DIST, groups: VIT_L3_HT, group_variable: HT_GROUP,
+         bands: ["<0", 0-10, 11-20, 21-45, 46-52, 53-58, 59-64, 65-70, 71-76, 77-82, 83-88, 89-94, ">=95"]}
+      - {column: WT, variable: WEIGHT, stats: VIT_L3_WT_DIST, groups: VIT_L3_WT, group_variable: WT_GROUP,
+         bands: ["<0", 0-1, 2-6, 7-12, 13-20, 21-35, 36-50, 51-75, 76-100, 101-125, 126-150, 151-175, 176-200,
+                 201-225, 226-250, 251-275, 276-300, 301-350, ">350"]}
+      - {column: ORIGINAL_BMI, variable: BMI, groups: VIT_L3_BMI, group_variable: BMI_GROUP,
+         bands: ["<0", 0-1, 2-5, 6-10, 11-15, 16-20, 21-25, 26-30, 31-35, 36-40, 41-45, 46-50, ">50"]}
+      - {column: DIASTOLIC, groups: VIT_L3_DIASTOLIC, group_variable: DIASTOLIC_GROUP,
+         bands: ["<40", 40-60, 61-75, 76-80, 81-90, 91-100, 101-110, 111-120, ">120"]}
+      - {column: SYSTOLIC, groups: VIT_L3_SYSTOLIC, group_variable: SYSTOLIC_GROUP,
+         bands: ["<40", 40-50, 51-60, 61-70, 71-80, 81-90, 91-100, 101-110, 111-120, 121-130, 131-140, 141-150,
+                 151-160, 161-170, 171-180, 181-190, 191-200, 201-210, ">210"]}
+    date_logic:
+      - {date: MEASURE_DATE, against: [birth, death]}
+
+  LAB_RESULT_CM:
+    prefix: LAB
+    key: {name: LAB_RESULT_CM_ID, columns: [LAB_RESULT_CM_ID]}
+    lookback: [RESULT_DATE]
+    ids: [PATID, ENCOUNTERID]
+    date: RESULT_DATE
+    dates: [LAB_ORDER_DATE, SPECIMEN_DATE, RESULT_DATE]
+    times: [SPECIMEN_TIME, RESULT_TIME]
+    date_dataset: LAB_L3_RDATE_YM
+    encounter_types: XTBL_L3_LAB_ENCTYPE
+    numbers: [RESULT_NUM]
+    fields:
+      LAB_LOINC: LAB_L3_LOINC
+      SPECIMEN_SOURCE: LAB_L3_SOURCE
+      PRIORITY: LAB_L3_PRIORITY
+      RESULT_LOC: LAB_L3_LOC
+      LAB_PX: LAB_L3_PX_PXTYPE
+      LAB_PX_TYPE: LAB_L3_PX_TYPE
+      RESULT_NUM: LAB_L3_LOINC_RESULT_NUM
+      RESULT_QUAL: LAB_L3_QUAL
+      RESULT_SNOMED: LAB_L3_SNOMED
+      RESULT_MODIFIER: LAB_L3_MOD
+      RESULT_UNIT: LAB_L3_UNIT
+      NORM_MODIFIER_LOW: LAB_L3_LOW
+      NORM_MODIFIER_HIGH: LAB_L3_HIGH
+      ABN_IND: LAB_L3_ABN
+      LAB_LOINC_SOURCE: LAB_L3_LSOURCE
+      LAB_RESULT_SOURCE: LAB_L3_RSOURCE
+    codes:
+      - {dataset: LAB_L3_LOINC, code: LAB_LOINC, type_label: LC, rules: {LC: loinc}, expected_class: ["1"],
+         panels: true}
+      - {code: RESULT_SNOMED, type_label: SM, rules: {SM: snomed}}
+    completeness:
+      dataset: LAB_L3_RECORDC
+      rows:
+        KNOWN_TEST: "LAB_LOINC IS NOT NULL"
+        KNOWN_TEST_RESULT: "LAB_LOINC IS NOT NULL AND ((RESULT_NUM IS NOT NULL AND RESULT_MODIFIER NOT IN ('NI','UN','OT')) OR RESULT_QUAL NOT IN ('NI','UN','OT'))"
+        KNOWN_TEST_RESULT_NUM: "LAB_LOINC IS NOT NULL AND RESULT_NUM IS NOT NULL AND RESULT_MODIFIER NOT IN ('NI','UN','OT')"
+        KNOWN_TEST_RESULT_NUM_UNIT: "LAB_LOINC IS NOT NULL AND RESULT_NUM IS NOT NULL AND RESULT_MODIFIER NOT IN ('NI','UN','OT') AND RESULT_UNIT NOT IN ('NI','UN','OT')"
+        KNOWN_TEST_RESULT_NUM_RANGE: "LAB_LOINC IS NOT NULL AND RESULT_NUM IS NOT NULL AND RESULT_MODIFIER NOT IN ('NI','UN','OT') AND ((NORM_MODIFIER_LOW = 'EQ' AND NORM_MODIFIER_HIGH = 'EQ' AND NORM_RANGE_LOW IS NOT NULL AND NORM_RANGE_HIGH IS NOT NULL) OR (NORM_MODIFIER_LOW IN ('GT','GE') AND NORM_MODIFIER_HIGH = 'NO' AND NORM_RANGE_LOW IS NOT NULL AND NORM_RANGE_HIGH IS NULL) OR (NORM_MODIFIER_HIGH IN ('LE','LT') AND NORM_MODIFIER_LOW = 'NO' AND NORM_RANGE_HIGH IS NOT NULL AND NORM_RANGE_LOW IS NULL))"
+    date_logic:
+      - {date: RESULT_DATE, against: [birth, death]}
+
+  PRESCRIBING:
+    prefix: PRES
+    key: {name: PRESCRIBINGID, columns: [PRESCRIBINGID]}
+    lookback: [RX_ORDER_DATE]
+    ids: [PATID, ENCOUNTERID, RX_PROVIDERID]
+    providers: [RX_PROVIDERID]
+    date: RX_ORDER_DATE
+    dates: [RX_ORDER_DATE, RX_START_DATE, RX_END_DATE]
+    times: [RX_ORDER_TIME]
+    date_dataset: PRES_L3_ODATE_YM
+    encounter_types: XTBL_L3_PRES_ENCTYPE
+    numbers: [RX_DAYS_SUPPLY, RX_QUANTITY, RX_REFILLS, RX_DOSE_ORDERED]
+    fields:
+      RXNORM_CUI: PRES_L3_RXCUI
+      RX_DAYS_SUPPLY: PRES_L3_SUPDIST2
+      RX_FREQUENCY: PRES_L3_FREQ
+      RX_BASIS: PRES_L3_BASIS
+      RX_QUANTITY: PRES_L3_RXQTY_DIST
+      RX_REFILLS: PRES_L3_RXREFILL_DIST
+      RX_DOSE_ORDERED: PRES_L3_RXDOSEODR_DIST
+      RX_DOSE_ORDERED_UNIT: PRES_L3_RXDOSEODRUNIT
+      RX_DOSE_FORM: PRES_L3_RXDOSEFORM
+      RX_PRN_FLAG: PRES_L3_PRNFLAG
+      RX_ROUTE: PRES_L3_ROUTE
+      RX_SOURCE: PRES_L3_SOURCE
+      RX_DISPENSE_AS_WRITTEN: PRES_L3_DISPASWRTN
+    codes:
+      - {dataset: PRES_L3_RXCUI, code: RXNORM_CUI, type_label: RX, rules: {RX: rxcui},
+         tiers: {dataset: PRES_L3_RXCUI_TIER, variable: RXNORM_CUI_TIER, type: RX}}
+    date_logic:
+      - {date: RX_START_DATE, against: [birth, death]}
+
+  DISPENSING:
+    prefix: DISP
+    key: {name: DISPENSINGID, columns: [DISPENSINGID]}
+    lookback: [DISPENSE_DATE]
+    ids: [PATID, PRESCRIBINGID]
+    date: DISPENSE_DATE
+    dates: [DISPENSE_DATE]
+    date_dataset: DISP_L3_DDATE_YM
+    numbers: [DISPENSE_DOSE_DISP, DISPENSE_AMT]
+    fields:
+      NDC: DISP_L3_NDC
+      DISPENSE_DOSE_DISP: DISP_L3_DOSE_DIST
+      DISPENSE_DOSE_DISP_UNIT: DISP_L3_DOSEUNIT
+      DISPENSE_ROUTE: DISP_L3_ROUTE
+      DISPENSE_SOURCE: DISP_L3_SOURCE
+      DISPENSE_AMT: DISP_L3_DISPAMT_DIST
+    measures:
+      - {column: DISPENSE_SUP, stats: DISP_L3_SUPDIST1, groups: DISP_L3_SUPDIST2, group_variable: DISPENSE_SUP_GROUP,
+         bands: ["<1 day", 1-15 days, 16-30 days, 31-60 days, 61-90 days, ">90 days"]}
+    codes:
+      - {dataset: DISP_L3_NDC, code: NDC, type_label: ND, rules: {ND: ndc}}
+    date_logic:
+      - {date: DISPENSE_DATE, against: [birth, death]}
+
+  CONDITION:
+    prefix: COND
+    key: {name: CONDITIONID, columns: [CONDITIONID]}
+    lookback: [REPORT_DATE]
+    ids: [PATID, ENCOUNTERID, CONDITION]
+    date: REPORT_DATE
+    dates: [REPORT_DATE, RESOLVE_DATE, ONSET_DATE]
+    date_dataset: COND_L3_RDATE_YM
+    fields: {CONDITION_STATUS: COND_L3_STATUS, CONDITION_SOURCE: COND_L3_SOURCE, CONDITION_TYPE: COND_L3_TYPE}
+    codes:
+      - {dataset: COND_L3_CONDITION, code: CONDITION, type: CONDITION_TYPE,
+         rules: {"09": icd9dx, "10": icd10dx, SM: snomed}}
+
+  PRO_CM:
+    prefix: PROCM
+    key: {name: PRO_CM_ID, columns: [PRO_CM_ID]}
+    lookback: [PRO_DATE]
+    ids: [PATID, ENCOUNTERID]
+    date: PRO_DATE
+    dates: [PRO_DATE]
+    times: [PRO_TIME]
+    date_dataset: PROCM_L3_PDATE_YM
+    fields:
+      PRO_CAT: PROCM_L3_CAT
+      PRO_CODE: PROCM_L3_CODE_TYPE
+      PRO_FULLNAME: PROCM_L3_FULLNAME
+      PRO_METHOD: PROCM_L3_METHOD
+      PRO_MODE: PROCM_L3_MODE
+      PRO_NAME: PROCM_L3_NAME
+      PRO_SOURCE: PROCM_L3_SOURCE
+      PRO_TYPE: PROCM_L3_TYPE
+    codes:
+      - {dataset: PROCM_L3_CODE_TYPE, code: PRO_CODE, type: PRO_TYPE, rules: {LC: loinc}, panels: PROCM_L3_LOINC}
+
+  PCORNET_TRIAL:
+    prefix: TRIAL
+    key: {name: TRIAL_KEY, columns: [PATID, TRIALID, PARTICIPANTID]}
+    ids: [PATID, TRIALID, PARTICIPANTID]
+
+  DEATH_CAUSE:
+    prefix: DEATHC
+    key: {name: DEATHCID, columns: [PATID, DEATH_CAUSE, DEATH_CAUSE_CODE, DEATH_CAUSE_TYPE, DEATH_CAUSE_SOURCE]}
+    ids: [PATID, DEATH_CAUSE]
+    fields:
+      DEATH_CAUSE_CODE: DEATHC_L3_CODE
+      DEATH_CAUSE_TYPE: DEATHC_L3_TYPE
+      DEATH_CAUSE_SOURCE: DEATHC_L3_SOURCE
+      DEATH_CAUSE_CONFIDENCE: DEATHC_L3_CONF
+
+  PROVIDER:
+    prefix: PROV
+    key: {name: PROVIDERID, columns: [PROVIDERID]}
+    ids: [PROVIDERID, PROVIDER_NPI]
+    fields: {PROVIDER_NPI_FLAG: PROV_L3_NPIFLAG, PROVIDER_SEX: PROV_L3_SEX, PROVIDER_SPECIALTY_PRIMARY: PROV_L3_SPECIALTY}
+
+  MED_ADMIN:
+    prefix: MEDADM
+    key: {name: MEDADMINID, columns: [MEDADMINID]}
+    lookback: [MEDADMIN_START_DATE]
+    ids: [PATID, ENCOUNTERID, PRESCRIBINGID, MEDADMIN_PROVIDERID]
+    providers: [MEDADMIN_PROVIDERID]
+    date: MEDADMIN_START_DATE
+    dates: [MEDADMIN_START_DATE, MEDADMIN_STOP_DATE]
+    times: [MEDADMIN_START_TIME, MEDADMIN_STOP_TIME]
+    date_dataset: MEDADM_L3_SDATE_YM
+    numbers: [MEDADMIN_DOSE_ADMIN]
+    fields:
+      MEDADMIN_CODE: MEDADM_L3_CODE_TYPE
+      MEDADMIN_DOSE_ADMIN: MEDADM_L3_DOSEADM
+      MEDADMIN_DOSE_ADMIN_UNIT: MEDADM_L3_DOSEADMUNIT
+      MEDADMIN_ROUTE: MEDADM_L3_ROUTE
+      MEDADMIN_SOURCE: MEDADM_L3_SOURCE
+      MEDADMIN_TYPE: MEDADM_L3_TYPE
+    codes:
+      - {dataset: MEDADM_L3_CODE_TYPE, code: MEDADMIN_CODE, type: MEDADMIN_TYPE, rules: {RX: rxcui, ND: ndc},
+         tiers: {dataset: MEDADM_L3_RXCUI_TIER, variable: MEDADMIN_CODE_TIER, type: RX}}
+    date_logic:
+      - {date: MEDADMIN_START_DATE, against: [birth, death]}
+      - {label: "MEDADMIN_START_DATE > MEDADMIN_STOP_DATE", where: "MEDADMIN_STOP_DATE < MEDADMIN_START_DATE"}
+
+  OBS_CLIN:
+    prefix: OBSCLIN
+    key: {name: OBSCLINID, columns: [OBSCLINID]}
+    lookback: [OBSCLIN_START_DATE]
+    ids: [PATID, ENCOUNTERID, OBSCLIN_PROVIDERID]
+    providers: [OBSCLIN_PROVIDERID]
+    date: OBSCLIN_START_DATE
+    dates: [OBSCLIN_START_DATE, OBSCLIN_STOP_DATE]
+    times: [OBSCLIN_START_TIME, OBSCLIN_STOP_TIME]
+    date_dataset: OBSCLIN_L3_SDATE_YM
+    numbers: [OBSCLIN_RESULT_NUM]
+    fields:
+      OBSCLIN_CODE: OBSCLIN_L3_CODE_TYPE
+      OBSCLIN_SOURCE: OBSCLIN_L3_SOURCE
+      OBSCLIN_TYPE: OBSCLIN_L3_TYPE
+      OBSCLIN_RESULT_QUAL: OBSCLIN_L3_QUAL
+      OBSCLIN_RESULT_MODIFIER: OBSCLIN_L3_MOD
+      OBSCLIN_RESULT_UNIT: OBSCLIN_L3_RUNIT
+      OBSCLIN_ABN_IND: OBSCLIN_L3_ABN
+    codes:
+      - {dataset: OBSCLIN_L3_CODE_TYPE, code: OBSCLIN_CODE, type: OBSCLIN_TYPE, rules: {LC: loinc, SM: snomed},
+         expected_class: ["2"], panels: OBSCLIN_L3_LOINC}
+      - {code: OBSCLIN_RESULT_SNOMED, type_label: SM, rules: {SM: snomed}}
+    completeness:
+      dataset: OBSCLIN_L3_RECORDC
+      rows:
+        KNOWN_TEST: "OBSCLIN_CODE IS NOT NULL"
+        KNOWN_TEST_RESULT: "OBSCLIN_CODE IS NOT NULL AND ((OBSCLIN_RESULT_NUM IS NOT NULL AND OBSCLIN_RESULT_MODIFIER NOT IN ('NI','UN','OT')) OR OBSCLIN_RESULT_QUAL NOT IN ('NI','UN','OT') OR OBSCLIN_RESULT_TEXT IS NOT NULL)"
+        KNOWN_TEST_RESULT_NUM: "OBSCLIN_CODE IS NOT NULL AND OBSCLIN_RESULT_NUM IS NOT NULL AND OBSCLIN_RESULT_MODIFIER NOT IN ('NI','UN','OT')"
+        KNOWN_TEST_RESULT_NUM_UNIT: "OBSCLIN_CODE IS NOT NULL AND OBSCLIN_RESULT_NUM IS NOT NULL AND OBSCLIN_RESULT_MODIFIER NOT IN ('NI','UN','OT') AND OBSCLIN_RESULT_UNIT NOT IN ('NI','UN','OT')"
+    date_logic:
+      - {date: OBSCLIN_START_DATE, against: [birth, death]}
+      - {label: "OBSCLIN_START_DATE > OBSCLIN_STOP_DATE", where: "OBSCLIN_STOP_DATE < OBSCLIN_START_DATE"}
+
+  OBS_GEN:
+    prefix: OBSGEN
+    key: {name: OBSGENID, columns: [OBSGENID]}
+    lookback: [OBSGEN_START_DATE]
+    ids: [PATID, ENCOUNTERID, OBSGEN_PROVIDERID]
+    providers: [OBSGEN_PROVIDERID]
+    date: OBSGEN_START_DATE
+    dates: [OBSGEN_START_DATE, OBSGEN_STOP_DATE]
+    times: [OBSGEN_START_TIME, OBSGEN_STOP_TIME]
+    date_dataset: OBSGEN_L3_SDATE_YM
+    fields:
+      OBSGEN_CODE: OBSGEN_L3_CODE_TYPE
+      OBSGEN_SOURCE: OBSGEN_L3_SOURCE
+      OBSGEN_TYPE: OBSGEN_L3_TYPE
+      OBSGEN_RESULT_QUAL: OBSGEN_L3_QUAL
+      OBSGEN_RESULT_MODIFIER: OBSGEN_L3_MOD
+      OBSGEN_RESULT_UNIT: OBSGEN_L3_RUNIT
+      OBSGEN_ABN_IND: OBSGEN_L3_ABN
+    codes:
+      - {dataset: OBSGEN_L3_CODE_TYPE, code: OBSGEN_CODE, type: OBSGEN_TYPE, unexpected_class: ["1"],
+         rules: {LC: loinc, ND: ndc, RX: rxcui, 09DX: icd9dx, 09PX: icd9px, 10DX: icd10dx, 10PX: icd10px,
+                 CH: cpt, SM: snomed}}
+    date_logic:
+      - {date: OBSGEN_START_DATE, against: [birth, death]}
+      - {label: "OBSGEN_START_DATE > OBSGEN_STOP_DATE", where: "OBSGEN_STOP_DATE < OBSGEN_START_DATE"}
+
+  HASH_TOKEN:
+    prefix: HASH
+    key: {name: HASHID, columns: [PATID, TOKEN_ENCRYPTION_KEY]}
+    ids: [PATID, TOKEN_ENCRYPTION_KEY]
+    # A token is an error code when it starts with XXX or is under 3 characters.
+    tokens: {prefix: TOKEN_, exclude: [TOKEN_ENCRYPTION_KEY], error_prefix: XXX, min_length: 3}
+
+  LDS_ADDRESS_HISTORY:
+    prefix: LDSADRS
+    key: {name: ADDRESSID, columns: [ADDRESSID]}
+    ids: [PATID, ADDRESSID, ADDRESS_COUNTY]
+    dates: [ADDRESS_PERIOD_START, ADDRESS_PERIOD_END]
+    fields:
+      ADDRESS_USE: LDSADRS_L3_ADRSUSE
+      ADDRESS_TYPE: LDSADRS_L3_ADRSTYPE
+      ADDRESS_PREFERRED: LDSADRS_L3_ADRSPREF
+      ADDRESS_CITY: LDSADRS_L3_ADRSCITY
+      ADDRESS_STATE: LDSADRS_L3_ADRSSTATE
+      ADDRESS_ZIP5: LDSADRS_L3_ADRSZIP5
+      ADDRESS_ZIP9: LDSADRS_L3_ADRSZIP9
+      COUNTY_FIPS: LDSADRS_L3_COUNTYFIPS
+      RUCA_ZIP: LDSADRS_L3_RUCAZIP
+      STATE_FIPS: LDSADRS_L3_STATEFIPS
+      CURRENT_ADDRESS_FLAG: LDSADRS_L3_CURRENT
+    valid:
+      ADDRESS_ZIP5: "ADDRESS_ZIP5 RLIKE '^[0-9]{5}$'"
+      ADDRESS_ZIP9: "ADDRESS_ZIP9 RLIKE '^[0-9]{9}$'"
+      STATE_FIPS: "STATE_FIPS RLIKE '^[0-9]{2}$'"
+      COUNTY_FIPS: "COUNTY_FIPS RLIKE '^[0-9]{5}$' AND SUBSTR(COUNTY_FIPS, 1, 2) = STATE_FIPS"
+      RUCA_ZIP: "RUCA_ZIP RLIKE '^[0-9]{1,2}$'"
+    # Records and patients for one value of a column.
+    subsets: [{dataset: LDSADRS_L3_CURRENT, column: CURRENT_ADDRESS_FLAG, value: "Y"}]
+
+  IMMUNIZATION:
+    prefix: IMMUNE
+    key: {name: IMMUNIZATIONID, columns: [IMMUNIZATIONID]}
+    lookback: [VX_RECORD_DATE]
+    ids: [PATID, ENCOUNTERID, PROCEDURESID, VX_PROVIDERID]
+    providers: [VX_PROVIDERID]
+    date: VX_RECORD_DATE
+    dates: [VX_RECORD_DATE, VX_ADMIN_DATE, VX_EXP_DATE]
+    date_dataset: IMMUNE_L3_RDATE_YM
+    numbers: [VX_DOSE]
+    fields:
+      VX_CODE: IMMUNE_L3_CODE_CODETYPE
+      VX_CODE_TYPE: IMMUNE_L3_CODETYPE
+      VX_STATUS: IMMUNE_L3_STATUS
+      VX_STATUS_REASON: IMMUNE_L3_STATUSREASON
+      VX_SOURCE: IMMUNE_L3_SOURCE
+      VX_DOSE: IMMUNE_L3_DOSE_DIST
+      VX_DOSE_UNIT: IMMUNE_L3_DOSEUNIT
+      VX_ROUTE: IMMUNE_L3_ROUTE
+      VX_BODY_SITE: IMMUNE_L3_BODYSITE
+      VX_MANUFACTURER: IMMUNE_L3_MANUFACTURER
+      VX_LOT_NUM: IMMUNE_L3_LOTNUM
+    codes:
+      - {dataset: IMMUNE_L3_CODE_CODETYPE, code: VX_CODE, type: VX_CODE_TYPE,
+         rules: {CX: cvx, ND: ndc, RX: rxcui, CH: cpt}}
+    date_logic:
+      - {date: VX_RECORD_DATE, against: [birth, death]}
+
+  LAB_HISTORY:
+    prefix: LABHIST
+    key: {name: LABHISTORYID, columns: [LABHISTORYID]}
+    ids: [LABHISTORYID, LAB_FACILITYID]
+    dates: [PERIOD_START, PERIOD_END]
+    numbers: [AGE_MIN_WKS, AGE_MAX_WKS]
+    fields:
+      LAB_LOINC: LABHIST_L3_LOINC
+      SEX: LABHIST_L3_SEXDIST
+      RACE: LABHIST_L3_RACEDIST
+      AGE_MIN_WKS: LABHIST_L3_MIN_WKS
+      AGE_MAX_WKS: LABHIST_L3_MAX_WKS
+      RESULT_UNIT: LABHIST_L3_UNIT
+      NORM_MODIFIER_LOW: LABHIST_L3_LOW
+      NORM_MODIFIER_HIGH: LABHIST_L3_HIGH
+    codes:
+      - {dataset: LABHIST_L3_LOINC, code: LAB_LOINC, type_label: LC, rules: {LC: loinc}, expected_class: ["1"]}
+
+  EXTERNAL_MEDS:
+    prefix: EXTMED
+    key: {name: EXTMEDID, columns: [EXTMEDID]}
+    lookback: [EXT_RECORD_DATE]
+    ids: [PATID]
+    date: EXT_RECORD_DATE
+    dates: [EXT_RECORD_DATE, EXT_PAT_START_DATE, EXT_PAT_END_DATE, EXT_END_DATE]
+    date_dataset: EXTMED_L3_RDATE_YM
+    fields:
+      RXNORM_CUI: EXTMED_L3_RXCUI
+      EXT_DOSE_FORM: EXTMED_L3_RXDOSEFORM
+      EXT_DOSE_ORDERED_UNIT: EXTMED_L3_RXDOSE_UNIT
+      EXT_ROUTE: EXTMED_L3_ROUTE
+      EXTMED_SOURCE: EXTMED_L3_SOURCE
+      EXT_BASIS: EXTMED_L3_BASIS
+    codes:
+      - {dataset: EXTMED_L3_RXCUI, code: RXNORM_CUI, type_label: RX, rules: {RX: rxcui}}
+    date_logic:
+      - {label: "EXT_PAT_START_DATE > EXT_PAT_END_DATE", where: "EXT_PAT_END_DATE < EXT_PAT_START_DATE"}
+
+  PAT_RELATIONSHIP:
+    prefix: PATREL
+    key: {name: PATRELID, columns: [PATID_1, PATID_2, RELATIONSHIP_TYPE]}
+    ids: [PATID_1, PATID_2]
+    patients: [PATID_1, PATID_2]
+    date: RELATIONSHIP_START
+    dates: [RELATIONSHIP_START, RELATIONSHIP_END]
+    date_dataset: PATREL_L3_SDATE_YM
+    fields: {RELATIONSHIP_TYPE: PATREL_L3_TYPE}
+    date_logic:
+      - {label: "RELATIONSHIP_START > RELATIONSHIP_END", where: "RELATIONSHIP_END < RELATIONSHIP_START"}

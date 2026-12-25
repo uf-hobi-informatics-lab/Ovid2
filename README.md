@@ -699,7 +699,7 @@ is browsable at `GET /api/v1/transforms` and via MCP. See
 
 `src/ovid2/reports/` turns finished runs into research reports. When a job
 finalises, the worker ingests a durable, aggregated **report source**
-(`health`, `analysis`, `run_summary`, or a `health_trend` across runs); a
+(`health`, `edc`, `analysis`, `run_summary`, or a `health_trend` across runs); a
 report is a declarative **layout** (`report_layout.v1.json`) of sections and
 blocks over one source. Charts are a curated *kind* + params from
 `resources/reports/charts.yaml` (28 kinds) — never raw Vega-Lite — and
@@ -1046,7 +1046,7 @@ explicit `--tables demographic` still fails loudly on a missing formatter.
 ovid2 analysis  ... --tables demographic --transformations format monthly_counts distinct_values
 ovid2 dq_checks --input_address <pcornet_db> --output_address <results> --batch_id <id> --packages dcq_v7_03
 ovid2 health    --input_address <pcornet_db> --output_address <results> --batch_id <id> --parts part1 part2
-ovid2 health    --batch_id x --list-packages   # dcq_v7_03 (44 checks), 20r1 (11 checks)
+ovid2 health    --batch_id x --list-packages   # dcq_v7_03 (53 checks), 20r1 (11 checks)
 ovid2 tools copy --from <src_address> --to <dst_address> --pipeline <name> --batch_id <id> --tables all
 ```
 
@@ -1081,7 +1081,7 @@ contains:
 - `mappers/<table>.yaml` — declarative mapper specs (optional)
 
 `ovid2 pipeline list` prints the current state; `ovid2 pipeline validate`
-loads every spec and reports errors. The web panel's **New pipeline** wizard
+loads every spec and reports errors. The web panel's **New pipeline** page
 scaffolds from the same templates (templates whose source package is not
 installed are hidden).
 
@@ -1128,7 +1128,7 @@ so `ovid2 pipeline validate` catches mis-named fixes.
 
 ## Data health & EDC checks
 
-`src/ovid2/transformations/quality/` runs **45 declarative checks** — the
+`src/ovid2/transformations/quality/` runs **54 declarative checks** — 45
 PCORnet EDC / Data-Characterization checks (`DC 1.01` … `DC 4.03`) plus nine
 Ovid2-native health panels (freshness, future dates, mapping coverage, null
 rate, orphan FKs, PK uniqueness, PK conflicts, valueset conformance,
@@ -1138,10 +1138,21 @@ thresholds); checks are grouped into **report-cycle packages**
 (`resources/health/packages/`, currently `dcq_v7_03` and `20r1`) so a new
 quarterly cycle is a new YAML file, not a code change.
 
+The DC checks follow `edc_report.sas` v7.03. They do not read the CDM tables
+themselves: one pass per table computes the counts named in
+`resources/health/characterization/dcq_v7_03.yaml`, and every check judges
+those counts. A run of the whole package saves them as
+`dcq_characterization` beside `dcq_results` (totals, never patient rows), and
+the *PCORnet EDC report* in the [Report Studio](#report-studio) is drawn from
+them.
+
 - `ovid2 dq_checks` selects checks by cycle; `ovid2 health` by cycle, part
   (`part1`–`part4`), or explicit check id.
 - Both run against **any** PCORnet database (pass `--input_connection` /
   `--input_location`) — no per-site pipeline needed.
+- `--as_of YYYY-MM-DD` sets the query date (today by default);
+  `--prev_input_address` names the previous refresh for `DC 4.01`–`4.03`:
+  its CDM tables, or a folder with its `dcq_characterization`.
 - Outcomes include a `not_applicable` state for checks whose inputs are
   absent; results land in the output address and are browsable in the web
   panel's run report.
@@ -1152,7 +1163,7 @@ See [`docs/pipelines.md`](docs/pipelines.md#health-checks-report-cycle-packages-
 
 `ovid2 web` serves a FastAPI + HTMX control panel (loopback
 `127.0.0.1:8090` by default; put TLS in front with a reverse proxy) with a
-JSON API at `/api/v1` (**206 paths**; interactive docs at `/docs`, schema at `/openapi.json`) and a live D3
+JSON API at `/api/v1` (**207 paths**; interactive docs at `/docs`, schema at `/openapi.json`) and a live D3
 run canvas. Submit, monitor, pause / resume, cancel, rerun, and schedule runs; chain pipelines into
 **workflows** on a visual canvas; browse
 the whole workspace on the **Navigator** (`/navigator`), pipelines, formatters, mappers, transforms,
@@ -1207,7 +1218,7 @@ right rail) that routes each question through two configurable model slots:
 | **General** | Answers open questions. | `openai_compatible` — any OpenAI-compatible `/v1/chat/completions` endpoint (OpenAI, vLLM, NIM, LiteLLM, Ollama, an institutional gateway, …) |
 
 Nothing is pre-configured: **you bring your own endpoint, model id, and API
-key** under *Configure → LLMs*. Keys live in `secrets.d/llm_<name>.json`
+key** under *Connect → LLMs*. Keys live in `secrets.d/llm_<name>.json`
 (mode 0600) and are only read by a short-lived executor subprocess
 (`python -m ovid2.llm`); the web server never holds them. Audit rows carry
 metadata only (actor, session, model, token counts, latency, tool names).
@@ -1299,7 +1310,7 @@ Full guide: [`docs/llm.md`](docs/llm.md).
 
 ## Navigator
 
-**Operate → Navigator** (`/navigator`) draws the whole workspace as one
+**Build → Navigator** (`/navigator`) draws the whole workspace as one
 live, always-dark lane board across the three independent layers —
 **storage** ⟂ **compute** ⟂ **algorithms**. It is built statically (JSON /
 YAML / `ast`, `web/services/atlas_svc.py`); nothing reads data until you ask
@@ -1315,17 +1326,18 @@ for sample rows, and no secret is ever loaded.
   steps as a chain or the DAG you linked), ● *Pipelines*, ◫ *Storage
   accounts* and ∅ *Not used*. Every group, line and panel section folds on
   its own; **collapse all** folds every line; the choice is kept per browser.
-- **Fits the page.** Lines share the canvas height and re-fit on every
-  resize. **running on top** (`t`) floats running / queued / paused lines
-  up. Layer buttons (`1` `2` `3`), find (`/`), jump to running (`r`).
-- **The bottom panel** (click a pipeline): **run** — the run history (always
-  on the latest; pick one or step with ‹ ›; live runs animate) and the chosen
-  run with ▶ start / ‖ pause / ■ stop, tables, stage chain and event log;
-  **algorithm & transforms** — the package, the transform chains assigned per
-  table (assign / remove) and the field lanes with the spec editor and UDFs;
-  **input · output · engine** — graphical Data Space pickers (a warehouse
-  offers only `DATABASE/SCHEMA`; read-only storage is never an output), the
-  engine and the trigger.
+- **Steady board.** Every row has one fixed height and lines keep their
+  place while they run. **Runs** on a line lists its past runs under it, a
+  workflow's with one box per step; hide them per line or for the whole
+  board. Layer buttons (`1` `2` `3`), find (`/`), jump to running (`r`).
+- **The bottom panel** (click a pipeline): **Run** — its runs (always on the
+  latest; pick one or step with ‹ ›; live runs animate) and the chosen run
+  with ▶ start / ‖ pause / ■ stop, tables, stage chain and event log;
+  **Steps** — the package and the transform chains assigned per table
+  (assign / remove); **Input and output** — graphical Data Space pickers (a
+  warehouse offers only `DATABASE/SCHEMA`; read-only storage is never an
+  output), the engine and the trigger. A package has **Fields**: the lanes of
+  each table with the spec editor and UDFs.
 - **Run, pause, stop.** ▶ runs; **‖ pauses at the next table boundary**
   (the running table's write finishes first; health / DQ runs hold between
   checks); ▶ resumes; ■ stops, paused or not.
@@ -1362,7 +1374,7 @@ in the Ovid2 Manual; ADR `adr-atlas.md`.
 
 ## Report Studio
 
-The **Report Studio** (*Explore → Reports*, `/reports`) is where results of
+The **Report Studio** (*Data → Reports*, `/reports`) is where results of
 finished runs become shareable research reports.
 
 - **Report sources.** When a job finalises, the worker stores a small,
@@ -1372,25 +1384,32 @@ finished runs become shareable research reports.
   | Kind | Produced by |
   |---|---|
   | `health` | `health` / `dq_checks` runs |
+  | `edc` | `health` / `dq_checks` runs of the whole package `dcq_v7_03` |
   | `analysis` | `analysis` runs (`monthly_counts`, `distinct_values`) |
   | `run_summary` | every run (stages, tables, fixes, timings) |
-  | `health_trend` | **Build trend** over two or more health sources |
+  | `health_trend` | **New trend** over two or more health checks |
 
 - **Library.** All / mine / shared / favourites / archived views, folders,
-  tags and search; create a report from a recommended template, your own
-  template, or blank. A health report page has **Open in Report Studio**.
-- **Editor.** Outline (drag to restack, hide), a live canvas, and an
-  inspector with a **28-kind chart gallery** (bars, lines, areas,
-  distributions, heatmaps, part-to-whole, KPI tiles, tables), filters,
-  top-N and captions. Undo / redo, versioned saves with history and
+  tags and search. **New report** starts from a finished run: choose the
+  result, then one of the templates it can fill, your own template or an
+  empty report. The **Results** tab lists one row per run. A health report
+  page has **Open in Report Studio**.
+- **PCORnet EDC report.** A template with the exception summary, Tables IA
+  to VC and the trend charts of the EDC report v7.03, filled from a run of
+  the whole package `dcq_v7_03`.
+- **Editor.** One formatting bar on top that offers what fits the
+  selection, the outline (drag to restack, hide), a live canvas, and
+  **Settings** on request with a **28-kind chart gallery** (bars, lines,
+  areas, distributions, heatmaps, part-to-whole, KPI tiles, tables),
+  filters, top-N and captions. Tables take column titles, groups, formats
+  and highlights. Undo / redo, versioned saves with history and
   restore, duplicate, save-as-template, autosave. The canvas is editable
   in place (floating toolbar, "+" insertion, keyboard shortcuts),
-  Content / Format / Data inspector tabs set per-block styles, there are
-  *Continuous* and *Pages* views, free blocks (note, info, checklist,
+  there are *One sheet* and *Pages* views, free blocks (note, info, checklist,
   divider, spacer) and author-only **private notes**.
 - **Report themes** — publication, grayscale print, colour-blind safe,
-  presentation dark, high contrast, journal serif — independent of the page
-  theme. Charts render fully offline (vendored Vega / Vega-Lite).
+  presentation dark, high contrast, journal serif, EDC classic —
+  independent of the page theme. Charts render fully offline (vendored Vega / Vega-Lite).
 - **Sharing.** Reports are private by default; owners grant `view` / `edit`
   to a user or a role. Reading needs *view runs*; creating, editing,
   sharing and exporting need *run reports*. Every share and export is
@@ -1426,7 +1445,7 @@ never picked up until launched.
 
 ### Workflows
 
-**Operate → Workflows** chains saved pipeline configs into a DAG drawn on a
+**Build → Workflows** chains saved pipeline configs into a DAG drawn on a
 pan / zoom canvas (drag pipelines from a palette, drag a port to link steps,
 edit the selection in an inspector, undo / redo, validate). A **data** link
 feeds one step's output address in as the next step's input; an **after**

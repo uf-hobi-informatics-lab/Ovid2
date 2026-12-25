@@ -42,8 +42,7 @@ _MUST_BE_ON = (
     "engine_edit.html",
     "llm_edit.html",
     "llms.html",
-    "formatter_edit.html",
-    "mapper_edit.html",
+    "_package_spec_edit.html",  # formatter_edit.html and mapper_edit.html
     "settings.html",
     "submit.html",
 )
@@ -56,6 +55,7 @@ _FORBIDDEN = (
     "approval_detail.html",
     "login.html",
     "workspaces.html",
+    "workspace_new.html",
     "workspace_detail.html",
     "overwrite_confirm.html",
 )

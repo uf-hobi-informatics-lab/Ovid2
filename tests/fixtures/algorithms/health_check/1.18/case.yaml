@@ -1,47 +1,25 @@
 # Conformance fixture — data only (tests/integration/_conformance.py).
-dataset: pcornet_small
+dataset: edc_small
+note: Metric rows on the shared edc_small dataset; checked by hand against its rows, identical on PySpark and DuckDB.
 expected:
-  columns:
-  - source_table
-  - metric
-  - value_num
-  - value_str
-  - exception_flag
+  columns: [source_table, metric, value_num, value_str, exception_flag]
   rows:
-  - - DEMOGRAPHIC
-    - MISSING_REFRESH_DATE_FLAG
-    - 0.0
-    - null
-    - false
-  - - DIAGNOSIS
-    - MISSING_REFRESH_DATE_FLAG
-    - 0.0
-    - null
-    - false
-  - - ENCOUNTER
-    - MISSING_REFRESH_DATE_FLAG
-    - 0.0
-    - null
-    - false
-  - - LAB_RESULT_CM
-    - MISSING_REFRESH_DATE_FLAG
-    - 0.0
-    - null
-    - false
-  - - PRESCRIBING
-    - MISSING_REFRESH_DATE_FLAG
-    - 0.0
-    - null
-    - false
-  - - PROCEDURES
-    - MISSING_REFRESH_DATE_FLAG
-    - 0.0
-    - null
-    - false
-  - - VITAL
-    - MISSING_REFRESH_DATE_FLAG
-    - 0.0
-    - null
-    - false
-note: "metric rows on the shared pcornet_small dataset \u2014 expected = PySpark reference, identical\
-  \ on DuckDB when recorded"
+  - [CONDITION, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [DEATH, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [DEMOGRAPHIC, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [DIAGNOSIS, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [DISPENSING, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [ENCOUNTER, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [ENROLLMENT, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [HASH_TOKEN, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [IMMUNIZATION, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [LAB_RESULT_CM, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [LDS_ADDRESS_HISTORY, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [MED_ADMIN, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [OBS_CLIN, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [OBS_GEN, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [PRESCRIBING, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [PROCEDURES, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [PROVIDER, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [PRO_CM, MISSING_REFRESH_DATE_FLAG, 0.0, 31MAY2026, false]
+  - [VITAL, MISSING_REFRESH_DATE_FLAG, 1.0, null, true]

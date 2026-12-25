@@ -2,34 +2,163 @@ id: "4.01"
 name: DC 4.01
 part: part4
 edc_table: Table VA
-description: A table's record or patient count dropped to zero or decreased >5% vs the prior refresh
-operator: refresh_trend
+description: >-
+  More than a 5% decrease in the number of patients or records in a CDM table
+  between the previous and current DataMart refresh
+operator: edc_change
 source_tables:
   - DEMOGRAPHIC
   - ENROLLMENT
   - ENCOUNTER
   - DIAGNOSIS
   - PROCEDURES
+  - DEATH
   - VITAL
   - LAB_RESULT_CM
   - PRESCRIBING
   - DISPENSING
-  - DEATH
   - CONDITION
   - PRO_CM
+  - PCORNET_TRIAL
+  - DEATH_CAUSE
+  - PROVIDER
   - MED_ADMIN
   - OBS_CLIN
   - OBS_GEN
+  - HASH_TOKEN
+  - LDS_ADDRESS_HISTORY
   - IMMUNIZATION
-params: {}
+  - LAB_HISTORY
+  - EXTERNAL_MEDS
+  - PAT_RELATIONSHIP
+params:
+  items:
+    - table: DEMOGRAPHIC
+      source: DEM_L3_N
+      measures:
+        RECORDS: {d: DEM_L3_N, t: DEMOGRAPHIC, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: DEM_L3_N, t: DEMOGRAPHIC, v: PATID, s: DISTINCT_N}
+    - table: ENROLLMENT
+      source: ENR_L3_N
+      measures:
+        RECORDS: {d: ENR_L3_N, t: ENROLLMENT, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: ENR_L3_N, t: ENROLLMENT, v: PATID, s: DISTINCT_N}
+    - table: ENCOUNTER
+      source: ENC_L3_N
+      measures:
+        RECORDS: {d: ENC_L3_N, t: ENCOUNTER, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: ENC_L3_N, t: ENCOUNTER, v: PATID, s: DISTINCT_N}
+    - table: DIAGNOSIS
+      source: DIA_L3_N
+      measures:
+        RECORDS: {d: DIA_L3_N, t: DIAGNOSIS, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: DIA_L3_N, t: DIAGNOSIS, v: PATID, s: DISTINCT_N}
+    - table: PROCEDURES
+      source: PRO_L3_N
+      measures:
+        RECORDS: {d: PRO_L3_N, t: PROCEDURES, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: PRO_L3_N, t: PROCEDURES, v: PATID, s: DISTINCT_N}
+    - table: VITAL
+      source: VIT_L3_N
+      measures:
+        RECORDS: {d: VIT_L3_N, t: VITAL, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: VIT_L3_N, t: VITAL, v: PATID, s: DISTINCT_N}
+    - table: DEATH
+      source: DEATH_L3_N
+      measures:
+        RECORDS: {d: DEATH_L3_N, t: DEATH, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: DEATH_L3_N, t: DEATH, v: PATID, s: DISTINCT_N}
+    - table: PRESCRIBING
+      source: PRES_L3_N
+      measures:
+        RECORDS: {d: PRES_L3_N, t: PRESCRIBING, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: PRES_L3_N, t: PRESCRIBING, v: PATID, s: DISTINCT_N}
+    - table: DISPENSING
+      source: DISP_L3_N
+      measures:
+        RECORDS: {d: DISP_L3_N, t: DISPENSING, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: DISP_L3_N, t: DISPENSING, v: PATID, s: DISTINCT_N}
+    - table: LAB_RESULT_CM
+      source: LAB_L3_N
+      measures:
+        RECORDS: {d: LAB_L3_N, t: LAB_RESULT_CM, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: LAB_L3_N, t: LAB_RESULT_CM, v: PATID, s: DISTINCT_N}
+    - table: CONDITION
+      source: COND_L3_N
+      measures:
+        RECORDS: {d: COND_L3_N, t: CONDITION, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: COND_L3_N, t: CONDITION, v: PATID, s: DISTINCT_N}
+    - table: DEATH_CAUSE
+      source: DEATHC_L3_N
+      measures:
+        RECORDS: {d: DEATHC_L3_N, t: DEATH_CAUSE, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: DEATHC_L3_N, t: DEATH_CAUSE, v: PATID, s: DISTINCT_N}
+    - table: PRO_CM
+      source: PROCM_L3_N
+      measures:
+        RECORDS: {d: PROCM_L3_N, t: PRO_CM, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: PROCM_L3_N, t: PRO_CM, v: PATID, s: DISTINCT_N}
+    - table: PROVIDER
+      source: PROV_L3_N
+      measures:
+        RECORDS: {d: PROV_L3_N, t: PROVIDER, v: PROVIDERID, s: [ALL_N, NULL_N]}
+    - table: MED_ADMIN
+      source: MEDADM_L3_N
+      measures:
+        RECORDS: {d: MEDADM_L3_N, t: MED_ADMIN, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: MEDADM_L3_N, t: MED_ADMIN, v: PATID, s: DISTINCT_N}
+    - table: OBS_CLIN
+      source: OBSCLIN_L3_N
+      measures:
+        RECORDS: {d: OBSCLIN_L3_N, t: OBS_CLIN, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: OBSCLIN_L3_N, t: OBS_CLIN, v: PATID, s: DISTINCT_N}
+    - table: OBS_GEN
+      source: OBSGEN_L3_N
+      measures:
+        RECORDS: {d: OBSGEN_L3_N, t: OBS_GEN, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: OBSGEN_L3_N, t: OBS_GEN, v: PATID, s: DISTINCT_N}
+    - table: PCORNET_TRIAL
+      source: TRIAL_L3_N
+      measures:
+        RECORDS: {d: TRIAL_L3_N, t: PCORNET_TRIAL, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: TRIAL_L3_N, t: PCORNET_TRIAL, v: PATID, s: DISTINCT_N}
+    - table: HASH_TOKEN
+      source: HASH_L3_N
+      measures:
+        RECORDS: {d: HASH_L3_N, t: HASH_TOKEN, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: HASH_L3_N, t: HASH_TOKEN, v: PATID, s: DISTINCT_N}
+    - table: LDS_ADDRESS_HISTORY
+      source: LDSADRS_L3_N
+      measures:
+        RECORDS: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY, v: PATID, s: DISTINCT_N}
+    - table: IMMUNIZATION
+      source: IMMUNE_L3_N
+      measures:
+        RECORDS: {d: IMMUNE_L3_N, t: IMMUNIZATION, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: IMMUNE_L3_N, t: IMMUNIZATION, v: PATID, s: DISTINCT_N}
+    - table: LAB_HISTORY
+      source: LABHIST_L3_N
+      measures:
+        RECORDS: {d: LABHIST_L3_N, t: LAB_HISTORY, v: LABHISTORYID, s: [ALL_N, NULL_N]}
+    - table: EXTERNAL_MEDS
+      source: EXTMED_L3_N
+      measures:
+        RECORDS: {d: EXTMED_L3_N, t: EXTERNAL_MEDS, v: PATID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: EXTMED_L3_N, t: EXTERNAL_MEDS, v: PATID, s: DISTINCT_N}
+    - table: PAT_RELATIONSHIP
+      source: PATREL_L3_N
+      measures:
+        RECORDS: {d: PATREL_L3_N, t: PAT_RELATIONSHIP, v: PATRELID, s: [ALL_N, NULL_N]}
+        PATIENTS: {d: PATREL_L3_N, t: PAT_RELATIONSHIP, v: PATRELID, s: DISTINCT_N}
 metrics:
-  - CURRENT_ROWS
-  - PRIOR_ROWS
-  - RECORD_DELTA_PCT
+  - RECORDS_CHANGE_PCT
+  - PATIENTS_CHANGE_PCT
 exception_metrics:
-  - RECORD_DELTA_PCT
+  - RECORDS_CHANGE_PCT
+  - PATIENTS_CHANGE_PCT
 thresholds:
-  decrease_pct_lt: -5.0
+  change_pct_lt: -5.0
 enabled: true
 severity: warning
 applies_to_cdms: [pcornet_7_0]
@@ -38,9 +167,8 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 4.01 (Table VA): a table's record count did not drop to zero (having been
-  positive) or decrease more than 5% versus the previous data refresh.
-  Requires a prior-refresh input (--prev_input_address).
+  DC 4.01 (Table VA): records and patients of each table, compared with the
+  previous refresh. Not applicable without one.
 doc_interpretation: >-
-  RECORD_DELTA_PCT below -5% or a drop to zero (EXCEPTION) means records
-  disappeared between refreshes (persistence failure).
+  A change below -5% (EXCEPTION) means the table lost records or patients
+  since the previous refresh; -100% means it is now empty.

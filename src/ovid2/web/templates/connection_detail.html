@@ -1,73 +1,55 @@
 {% extends "base.html" %}
-{% block title %}Storage account {{ connection.name }} &mdash; Ovid2{% endblock %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% block title %}{{ connection.name }} &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_help.html" as help %}
+{#
+  One storage account — an item page (rule U4): facts, the locations saved in
+  it, and its settings. Secrets are named, never shown.
+#}
+{% set c = connection %}
 <section class="page">
-  <p><a href="/storage">&larr; all storage accounts</a></p>
-  <h1>Storage account: <span class="mono">{{ connection.name }}</span></h1>
-
-  {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
-
-  <table class="kv-table">
-    <tbody>
-      <tr><th>Type</th><td>{{ connection.type }}</td></tr>
-      <tr><th>Path</th><td class="mono small">{{ connection.path }}</td></tr>
-      <tr><th>Secret ref</th><td class="mono">{{ connection.secret_ref or '(none)' }}</td></tr>
-      {% if connection.auth_mode %}
-        <tr><th>Auth mode</th><td class="mono">{{ connection.auth_mode }}</td></tr>
+  {% call page.header(c.name, parent="Storage", parent_url="/storage", item=True) %}
+    {% call page.menu("More for " ~ c.name, item=c.name) %}
+      {% if has_cap(request, "view_pipeline_data") %}
+      {{ page.menu_link("Browse in Data Space", "/dataspace/" ~ (c.name | urlencode), "folder-open") }}
       {% endif %}
-    </tbody>
-  </table>
+      {{ page.menu_post("Delete", "/connections/" ~ c.name ~ "/delete", "trash",
+                        confirm="Delete storage account " ~ c.name ~ "?", danger=True) }}
+    {% endcall %}
+    <a href="/connections/{{ c.name }}/edit" class="button">{{ icons.icon("edit", size=16) }} Edit</a>
+    {{ page.post_button("Test", "/connections/" ~ c.name ~ "/test", "activity", busy="Testing…") }}
+  {% endcall %}
+  {% if test_result %}{{ page.tested(test_result) }}{% endif %}
 
-  <h2>Arguments</h2>
-  {% if connection.args %}
-    <table class="kv-table">
-      <thead><tr><th>Key</th><th>Value</th></tr></thead>
-      <tbody>
-        {% for k, v in connection.args.items() %}
-          <tr><td class="mono">{{ k }}</td><td class="mono small">{{ v }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  {% else %}
-    <p class="empty">No non-secret arguments defined.</p>
-  {% endif %}
+  {% call page.facts() %}
+    {{ page.fact("Type", c.type | type_name) }}
+    {% if c.name | account_place %}{{ page.fact("Where", c.name | account_place) }}{% endif %}
+    {% if c.auth_mode %}{{ page.fact("Signs in with", c.auth_mode | label) }}{% endif %}
+    {% call page.fact("Secret") %}{% if c.secret_ref %}<a href="/secrets/{{ c.secret_ref }}/edit">{{ c.secret_ref }}</a>{% else %}None{% endif %}{% endcall %}
+  {% endcall %}
 
-  <h2>Secrets {% call help.tip_block() %}Values are masked. Edit the storage account to change them.{% endcall %}</h2>
-  {% if connection.secrets %}
-    <table class="kv-table">
-      <thead><tr><th>Key</th><th>Value</th></tr></thead>
-      <tbody>
-        {% for k, v in connection.secrets.items() %}
-          <tr><td class="mono">{{ k }}</td><td class="mono small">{{ v }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  {% else %}
-    <p class="empty">No secret fields configured.</p>
-  {% endif %}
+  {% set new_location %}<a class="button small" href="/addresses/new/step2?connection={{ c.name | urlencode }}">{{ icons.icon("plus", size=14) }} New location</a>{% endset %}
+  {% call page.section("Locations", actions=new_location, help_text="The folders or schemas in this account that runs read their input from or write their output to.") %}
+    {% if locations %}
+    {% call page.lines("Locations") %}
+      {% for a in locations %}
+      {% set shown = a.name | location %}
+      {% set where = a.name | location_path %}
+      {{ page.line(shown, "/addresses/" ~ a.name, facts=(where if where != shown else "",)) }}
+      {% endfor %}
+    {% endcall %}
+    {% else %}
+    <p class="pg-none">No saved locations yet. Choosing an input or an output in a pipeline makes one.</p>
+    {% endif %}
+  {% endcall %}
 
-  <div class="page-actions">
-    <a href="/connections/{{ connection.name }}/edit" class="button primary">Edit</a>
-    <form action="/connections/{{ connection.name }}/test" method="post" style="display: inline;">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="button">Test storage account</button>
-    </form>
-    <form action="/connections/{{ connection.name }}/delete" method="post" style="display: inline;"
-          onsubmit="return confirm('Delete storage account {{ connection.name }}?')">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="button danger">Delete</button>
-    </form>
-  </div>
+  {% call page.section("Settings") %}
+    {{ page.settings(c.args, fields, c.secrets, more=[("File", c.path)]) }}
+  {% endcall %}
 
-  {% if test_result %}
-    <h2>Test result</h2>
-    <div class="flash {% if test_result.ok %}ok{% else %}error{% endif %}">
-      <strong>{{ test_result.code }}</strong>: {{ test_result.message }}
-      {% if test_result.detail and test_result.detail.auth_mode %}
-        <div class="small">Resolved auth mode: <span class="mono">{{ test_result.detail.auth_mode }}</span></div>
-      {% endif %}
-    </div>
+  {% if test_result and test_result.detail %}
+  {% call page.section("Test result") %}{{ page.settings(test_result.detail, fields) }}{% endcall %}
   {% endif %}
 </section>
 {% endblock %}

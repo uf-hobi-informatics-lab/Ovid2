@@ -27,10 +27,10 @@
     var ALIASES = { tatooine: "dune", industry: "lego" };
     var slug = p.theme;
     if (slug && ALIASES[slug]) { slug = ALIASES[slug]; }
-    /* No saved (or an unknown) theme -> the shipped default, Data
-     * Factory (mirrors DEFAULT_THEME in theme.js). */
+    /* No saved (or an unknown) theme -> the shipped default,
+     * Clinical (mirrors DEFAULT_THEME in theme.js). */
     if (!slug || KNOWN.indexOf(slug) === -1) {
-      slug = "data-factory";
+      slug = "clinical";
     }
     root.setAttribute("data-theme", slug);
     var hex = /^#[0-9a-fA-F]{6}$/;

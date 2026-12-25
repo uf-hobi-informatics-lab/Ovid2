@@ -102,7 +102,7 @@ def _dataset_card(props: dict[str, Any]) -> dict[str, Any]:
 
     detail = addresses_svc.get_address(str(props["address"]))
     if detail is None:
-        raise GenuiError("not_found", f"address '{props['address']}' not found")
+        raise GenuiError("not_found", f"there is no location called '{props['address']}'")
     tables: list[dict[str, Any]] = []
     note = ""
     if detail.connection:
@@ -144,7 +144,7 @@ def _run_form(props: dict[str, Any]) -> dict[str, Any]:
     if props.get("workflow"):
         wf = workflows_svc.get_workflow(str(props["workflow"]))
         if wf is None:
-            raise GenuiError("not_found", f"workflow '{props['workflow']}' not found")
+            raise GenuiError("not_found", f"there is no workflow called '{props['workflow']}'")
         steps = [s.label or s.pipeline for s in wf.steps]
         return {
             "kind": "workflow",
@@ -161,7 +161,7 @@ def _run_form(props: dict[str, Any]) -> dict[str, Any]:
     name = str(props["pipeline_config"])
     cfg = pipelines_svc.get_pipeline(name)
     if cfg is None:
-        raise GenuiError("not_found", f"pipeline config '{name}' not found")
+        raise GenuiError("not_found", f"there is no pipeline called '{name}'")
     return {
         "kind": "pipeline_config",
         "name": name,
@@ -193,7 +193,7 @@ def _run_card(props: dict[str, Any]) -> dict[str, Any]:
     if props.get("workflow_run_id"):
         run = workflow_runner_svc.get_run(str(props["workflow_run_id"]))
         if run is None:
-            raise GenuiError("not_found", f"workflow run '{props['workflow_run_id']}' not found")
+            raise GenuiError("not_found", f"there is no workflow run '{props['workflow_run_id']}'")
         steps = []
         health: list[dict[str, Any]] = []
         for step in run.steps:
@@ -226,7 +226,7 @@ def _run_card(props: dict[str, Any]) -> dict[str, Any]:
         }
     job = jobs_svc.get_job(str(props["job_id"]))
     if job is None:
-        raise GenuiError("not_found", f"job '{props['job_id']}' not found")
+        raise GenuiError("not_found", f"there is no job '{props['job_id']}'")
     h = _health_summary(job.instance_id)
     status, tone = _health_outcome(job.status, [h] if h else [])
     return {

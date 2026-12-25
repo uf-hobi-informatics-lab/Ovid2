@@ -2,15 +2,19 @@ id: "3.16"
 name: DC 3.16
 part: part3
 edc_table: Table IVI
-description: Fewer than 80% of OBS_CLIN results map to a known code and carry a known result
-operator: known_value_coverage
+description: >-
+  Less than 80% of clinical observations are mapped to an OBSCLIN_CODE and
+  have a quantitative result, qualitative result, or narrative result
+operator: edc_ratio
 source_tables:
   - OBS_CLIN
 na_when_empty:
   - OBS_CLIN
 params:
-  coverage:
-    - {table: OBS_CLIN, column: OBSCLIN_CODE, require_also: [OBSCLIN_RESULT_QUAL]}
+  items:
+    - {table: OBS_CLIN, field: OBSCLIN_CODE, source: OBSCLIN_L3_RECORDC, of: {d: OBSCLIN_L3_RECORDC,
+        v: KNOWN_TEST_RESULT, s: ALL_N}, over: [{d: OBSCLIN_L3_N, t: OBS_CLIN, v: PATID, s: ALL_N},
+        {d: OBSCLIN_L3_N, t: OBS_CLIN, v: PATID, s: NULL_N}]}
 metrics:
   - COVERAGE_PCT
 exception_metrics:
@@ -25,8 +29,8 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 3.16 (Table IVI): at least 80% of OBS_CLIN records map to a known
-  OBSCLIN_CODE and carry a known result.
+  DC 3.16 (Table IVI): clinical observations with a code and a known result,
+  as a share of all clinical observations.
 doc_interpretation: >-
-  COVERAGE_PCT below 80% (EXCEPTION) means clinical observations frequently
-  lack a code or a result value.
+  COVERAGE_PCT below 80%, or no such record at all (EXCEPTION), means results
+  often cannot be used as recorded.

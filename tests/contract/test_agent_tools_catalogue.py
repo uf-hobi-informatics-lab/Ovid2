@@ -449,7 +449,8 @@ def test_open_page_targets_are_left_menu_pages() -> None:
 
 
 # The index template behind each open_page filter target (its list must read
-# ``?q=`` through static/url_filter.js: a ``data-url-filter`` box).
+# ``?q=`` through static/url_filter.js: a ``data-url-filter`` box, or the
+# shared ``cards.bar`` / ``cards.filter``, which render one).
 _FILTER_TEMPLATES = {
     "pipelines": "pipelines.html",
     "workflows": "workflows.html",
@@ -481,7 +482,9 @@ def test_open_page_filters_and_edit_views(tmp_path: Path, monkeypatch: pytest.Mo
     templates = _STATIC.parent / "templates"
     for name in _FILTER_TEMPLATES.values():
         src = (templates / name).read_text(encoding="utf-8")
-        assert "data-url-filter" in src or "cards.filter(" in src, f"{name}: no ?q= filter box"
+        assert "data-url-filter" in src or "cards.filter(" in src or "cards.bar(" in src, (
+            f"{name}: no ?q= filter box"
+        )
     base = (templates / "base.html").read_text(encoding="utf-8")
     assert '<script src="/static/url_filter.js" defer>' in base
 

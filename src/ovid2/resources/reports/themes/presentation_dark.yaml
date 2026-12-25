@@ -18,4 +18,5 @@ palette: ["#6aa8ff", "#ffad66", "#ff7f7a", "#7ee0a0", "#c9a5ff", "#f5d06a", "#62
 sequential: plasma
 diverging: redyellowblue
 status: {passed: "#3fb950", exception: "#f85149", error: "#bc8cff", skipped: "#6e7681", not_applicable: "#484f58", warning: "#d29922"}
+highlight: {required: "#ff7b72", investigative: "#79c0ff", obfuscated: "#e3b341"}
 sizes: {base: 13, title: 28, heading: 18, axis: 12}

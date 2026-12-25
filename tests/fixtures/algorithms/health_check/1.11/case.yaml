@@ -1,0 +1,18 @@
+# Conformance fixture — data only (tests/integration/_conformance.py).
+dataset: edc_small
+note: Metric rows on the shared edc_small dataset; checked by hand against its rows, identical on PySpark and DuckDB.
+expected:
+  columns: [source_table, metric, value_num, value_str, exception_flag]
+  rows:
+  - [CONDITION, SHARED_ENCOUNTER_PCT, 0.0, null, false]
+  - [DIAGNOSIS, SHARED_ENCOUNTER_PCT, 8.3, null, true]
+  - [ENCOUNTER, SHARED_ENCOUNTER_PCT, 0.0, null, false]
+  - [IMMUNIZATION, SHARED_ENCOUNTER_PCT, 0.0, null, false]
+  - [LAB_RESULT_CM, SHARED_ENCOUNTER_PCT, 25.0, null, true]
+  - [MED_ADMIN, SHARED_ENCOUNTER_PCT, 0.0, null, false]
+  - [OBS_CLIN, SHARED_ENCOUNTER_PCT, 0.0, null, false]
+  - [OBS_GEN, SHARED_ENCOUNTER_PCT, 0.0, null, false]
+  - [PRESCRIBING, SHARED_ENCOUNTER_PCT, 0.0, null, false]
+  - [PROCEDURES, SHARED_ENCOUNTER_PCT, 0.0, null, false]
+  - [PRO_CM, SHARED_ENCOUNTER_PCT, 0.0, null, false]
+  - [VITAL, SHARED_ENCOUNTER_PCT, 0.0, null, false]

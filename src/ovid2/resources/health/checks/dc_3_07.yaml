@@ -2,18 +2,26 @@ id: "3.07"
 name: DC 3.07
 part: part3
 edc_table: Table IVF
-description: Most recent month of ENCOUNTER/DIAGNOSIS/PROCEDURES is zero or far below benchmark
-operator: monthly_volume
+description: >-
+  Encounters, diagnoses, or procedures in an ambulatory (AV), telehealth (TH),
+  emergency department (ED), ED to inpatient (EI), or inpatient (IP) setting
+  are less than 75% complete two months prior to the current month
+operator: edc_recent_month
 source_tables:
   - ENCOUNTER
   - DIAGNOSIS
   - PROCEDURES
 params:
-  date_column: ADMIT_DATE
+  month: 2
+  baseline: [12, 23]
+  items:
+    - {table: ENCOUNTER, of: {d: ENC_L3_ENCTYPE_ADATE_YM, c: [AV, TH, ED, EI, IP]}, by: x}
+    - {table: DIAGNOSIS, of: {d: DIA_L3_ENCTYPE_ADATE_YM, c: [AV, TH, ED, EI, IP]}, by: x}
+    - {table: PROCEDURES, of: {d: PRO_L3_ENCTYPE_ADATE_YM, c: [AV, TH, ED, EI, IP]}, by: x}
 metrics:
-  - RECENT_MONTH_ROWS
+  - RECENT_MONTH_PCT
 exception_metrics:
-  - RECENT_MONTH_ROWS
+  - RECENT_MONTH_PCT
 thresholds:
   recent_month_pct_lt: 75.0
 enabled: true
@@ -24,9 +32,8 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 3.07 (Table IVF): the most recent complete month of ENCOUNTER,
-  DIAGNOSIS and PROCEDURES data is non-zero and at least 75% of the
-  trailing-12-month mean.
+  DC 3.07 (Table IVF): the month two months before the run, compared with the
+  monthly average of months 12 to 23 before the run.
 doc_interpretation: >-
-  RECENT_MONTH_ROWS below the expected floor (EXCEPTION) means the latest
-  month of core visit data is missing or truncated.
+  RECENT_MONTH_PCT below 75%, or an empty month (EXCEPTION), means recent data
+  has not arrived in full.

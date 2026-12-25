@@ -50,7 +50,7 @@ def test_html_cdms_index_ok(web_client, isolated_xdg: Path) -> None:
     r = web_client.get("/cdms")
     assert r.status_code == 200
     body = r.text
-    assert "Common Data Models" in body
+    assert '<span class="page-name">CDMs</span>' in body
     assert "pcornet_7_0" in body
     assert "ovid2_pipeline_nursing_v1" in body
 
@@ -64,25 +64,23 @@ def test_html_cdms_index_links_to_detail(web_client, isolated_xdg: Path) -> None
 
 
 @pytest.mark.unit
-def test_html_cdms_index_is_card_layout(web_client, isolated_xdg: Path) -> None:
-    """``/cdms`` uses the Warehouses / Storage card language, not a table."""
+def test_html_cdms_index_is_a_list_of_rows(web_client, isolated_xdg: Path) -> None:
+    """A row says the version, how many tables, and where the model comes from."""
     body = web_client.get("/cdms").text
-    assert 'class="page pl-page"' in body
-    assert 'class="pl-stats"' in body
-    assert 'class="pl-grid"' in body
-    assert 'data-cdm-row="pcornet_7_0" data-cdm-origin="yaml"' in body
-    assert 'data-cdm-origin="python"' in body
-    assert "<table" not in body.split('class="pl-grid"')[1].split("</section>")[0]
+    row = body.split('data-cdm-row="pcornet_7_0"')[1].split("</li>")[0]
+    assert 'data-cdm-origin="yaml"' in row
+    assert '<div class="pg-row-sub">Version 7.0</div>' in row
+    assert " tables, from YAML" in row
 
 
 @pytest.mark.unit
 def test_html_cdm_detail_uses_panels(web_client, isolated_xdg: Path) -> None:
-    """``/cdms/{name}`` has the pl-header, stat strip and section panels."""
+    """``/cdms/{name}`` has a title row, facts and one section per list."""
     body = web_client.get("/cdms/pcornet_7_0").text
-    assert 'class="page pl-page" data-cdm-origin="yaml"' in body
-    assert 'class="pl-stats"' in body
-    assert body.count('class="pl-panel"') >= 5
-    assert 'href="/cdms"' in body
+    assert 'class="page" data-cdm-origin="yaml"' in body
+    assert 'href="/cdms">CDMs</a>' in body
+    assert "<dt>Comes from</dt>" in body and "YAML files" in body
+    assert body.count('<section class="card pg-section"') == 5
 
 
 @pytest.mark.unit
@@ -94,8 +92,8 @@ def test_html_cdm_detail_ok(web_client, isolated_xdg: Path) -> None:
     assert "pcornet_7_0" in body
     # A well-known table + a well-known valueset column.
     assert "demographic" in body
-    assert "Tables &amp; composite keys" in body
-    assert "Valuesets" in body
+    assert "<h2>Tables " in body
+    assert "<h2>Columns with a list of codes " in body
 
 
 @pytest.mark.unit

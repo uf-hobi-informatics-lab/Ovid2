@@ -158,5 +158,5 @@ def test_html_detail_shows_masked_secret(web_client, isolated_xdg: Path) -> None
     )
     r = web_client.get("/engines/detail_test")
     assert r.status_code == 200
-    assert "***" in r.text
+    assert "<dt>Token</dt><dd>Set, not shown</dd>" in r.text
     assert "VERY_SECRET" not in r.text

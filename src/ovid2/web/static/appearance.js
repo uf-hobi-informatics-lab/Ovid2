@@ -335,7 +335,7 @@
       var arr = readSaved();
       var entry = {
         name: nm,
-        theme: lib.currentTheme ? lib.currentTheme() : "data-factory",
+        theme: lib.currentTheme ? lib.currentTheme() : "clinical",
         overrides: foldedOverrides()
       };
       // Overwrite a same-named theme rather than duplicating.
@@ -361,7 +361,7 @@
   // Highlight the saved look that matches what is on screen; otherwise the
   // base theme row.
   function markActiveTheme(container) {
-    var slug = lib.currentTheme ? lib.currentTheme() : "data-factory";
+    var slug = lib.currentTheme ? lib.currentTheme() : "clinical";
     var current = foldedOverrides();
     var match = null;
     readSaved().forEach(function (e) {

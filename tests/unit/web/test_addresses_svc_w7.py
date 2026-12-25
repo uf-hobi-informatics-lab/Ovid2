@@ -71,7 +71,7 @@ def test_new_shape_summary(isolated_xdg: Path) -> None:
 
 @pytest.mark.unit
 def test_new_shape_missing_connection_rejected(isolated_xdg: Path) -> None:
-    with pytest.raises(addresses_svc.AddressError, match="not on the config search path"):
+    with pytest.raises(addresses_svc.AddressError, match="There is no storage account called"):
         addresses_svc.write_address(
             "addr_bad",
             AddressWrite(connection="nonexistent", location={"path": "x"}),
@@ -110,7 +110,7 @@ def test_empty_payload_rejected(isolated_xdg: Path) -> None:
 @pytest.mark.unit
 def test_legacy_create_refused(isolated_xdg: Path) -> None:
     """W7 flip: creating a fresh legacy-shape address is refused."""
-    with pytest.raises(addresses_svc.AddressError, match="no longer creatable"):
+    with pytest.raises(addresses_svc.AddressError, match="can no longer be created"):
         addresses_svc.write_address(
             "addr_legacy",
             AddressWrite(src_name="disc", src_args={"path": "/tmp/legacy"}),

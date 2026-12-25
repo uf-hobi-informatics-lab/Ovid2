@@ -1,18 +1,15 @@
-{#- Generative UI: run_form. Pre-filled only: the Run button runs the
-    server-built request for an existing /api/v1 route on the human's click. -#}
-{% import "_cards.html" as cards %}
+{#- Generative UI: run_form. Filled in only: the Run button sends the
+    server-built request to an existing /api/v1 route on the human's click. -#}
+{% import "_page.html" as page %}
 {% import "_help.html" as help %}
 <div data-genui="run_form">
-{% call cards.card(c.name, href=("/workflows/" ~ c.name) if c.kind == "workflow" else ("/pipelines/" ~ c.name), icon="workflow" if c.kind == "workflow" else "pipelines", sub="Ready to run", pill="draft") %}
-  <div class="pl-flow">
-    {%- if c.input_address %}{{ cards.node("folder", c.input_address, title="Input") }}{{ cards.link() }}{% endif %}
-    {%- for s in c.steps %}
-    {%- if not loop.first %}{{ cards.link() }}{% endif %}{{ cards.node("play", s, primary=loop.first) }}
-    {%- endfor %}
-  </div>
-  <div class="form-actions">
+{% call page.card(c.name, href=("/workflows/" if c.kind == "workflow" else "/pipelines/") ~ c.name, sub="Workflow" if c.kind == "workflow" else "Pipeline") %}
+  {%- if c.kind == "workflow" or c.input_address %}
+  {{ page.kv([("Input", c.input_address | location), ("Steps", c.steps | join(", ") if c.kind == "workflow" else "")]) }}
+  {%- endif %}
+  <div class="pg-card-actions">
     <button type="button" class="button primary" data-genui-action="{{ action_json }}" data-assistant-control="off">Run</button>
-    {{ help.tip("Nothing runs until you press Run. The assistant only filled this in.") }}
+    {{ help.tip("Nothing runs until you press Run. Agent Ovid only filled this in.") }}
   </div>
 {% endcall %}
 </div>

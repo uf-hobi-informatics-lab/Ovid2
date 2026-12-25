@@ -12,6 +12,7 @@ routes.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -108,6 +109,12 @@ class RunSummary(BaseModel):
     instance_id: str | None = None
     pipeline: str | None = None
     submitted_by: str | None = None
+    config: str | None = Field(None, description="Saved pipeline the run was started from.")
+    input_address: str | None = Field(None, description="Location the run reads.")
+    engine: str | None = Field(None, description="Engine the run uses.")
+    output_address: str | None = Field(None, description="Location the run writes.")
+    started_at: str | None = Field(None, description="When the worker started the run (UTC).")
+    ended_at: str | None = Field(None, description="When the run ended (UTC).")
     #: Whether a data-health report artifact exists for this run's
     #: instance (drives the "view report" link on the runs list).
     report_available: bool = False
@@ -688,8 +695,16 @@ class JobSubmitRequest(BaseModel):
     prev_input_address: str | None = Field(
         None,
         description=(
-            "``kind='health'`` only. Prior-refresh input address for "
-            "the freshness / volume-trend panel. Ignored otherwise."
+            "``kind='health'`` only. Previous refresh to compare with: an "
+            "address holding its CDM tables or its saved check results. "
+            "Ignored otherwise."
+        ),
+    )
+    as_of: date | None = Field(
+        None,
+        description=(
+            "``kind='health'`` only. Query date of the run (default: today); "
+            "sets the lookback and the recent months. Ignored otherwise."
         ),
     )
 
@@ -1388,6 +1403,8 @@ class PipelineConfigSummary(BaseModel):
     )
     description: str = ""
     trigger_type: str
+    cron: str | None = Field(None, description="Cron expression (UTC) of a `cron` trigger.")
+    interval_minutes: int | None = Field(None, description="Step of an `interval` trigger.")
     enabled: bool
     last_fired_at: str | None = None
     next_fire_at: str | None = None
@@ -1705,6 +1722,8 @@ class WorkflowSummary(BaseModel):
     description: str = ""
     enabled: bool = True
     trigger_type: str = "manual"
+    cron: str | None = None
+    interval_minutes: int | None = None
     step_count: int = 0
     edge_count: int = 0
     steps: list[WorkflowStep] = Field(default_factory=list)

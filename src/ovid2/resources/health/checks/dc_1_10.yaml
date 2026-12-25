@@ -1,0 +1,37 @@
+id: "1.10"
+name: DC 1.10
+part: part1
+edc_table: Table IIE
+description: >-
+  Replication errors between the ENCOUNTER, PROCEDURES and DIAGNOSIS tables:
+  ENCOUNTERIDs whose encounter type or admit date does not match the ENCOUNTER
+  table
+operator: edc_ratio
+source_tables:
+  - ENCOUNTER
+  - DIAGNOSIS
+  - PROCEDURES
+params:
+  percent: false
+  each:
+    rows: {d: XTBL_L3_MISMATCH, s: DISTINCT_N, owner: ENCOUNTER, v: [ENC_TYPE Mismatch, ADMIT_DATE
+          Mismatch]}
+metrics:
+  - MISMATCHED_ROWS
+exception_metrics:
+  - MISMATCHED_ROWS
+thresholds:
+  mismatched_rows_gt: 0
+enabled: true
+severity: blocker
+applies_to_cdms: [pcornet_7_0]
+remediation:
+  hint: >-
+    ENC_TYPE and ADMIT_DATE are copies of the ENCOUNTER values. Fill them from
+    ENCOUNTER by ENCOUNTERID instead of taking them from the source record.
+doc_summary: >-
+  DC 1.10 (Table IIE): the encounter type and admit date copied into DIAGNOSIS
+  and PROCEDURES equal those of the encounter.
+doc_interpretation: >-
+  MISMATCHED_ROWS > 0 (EXCEPTION) means that many records disagree with their
+  encounter.

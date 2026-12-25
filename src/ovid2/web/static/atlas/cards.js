@@ -2,9 +2,8 @@
  * Pipeline navigator — card renderer.
  *
  * Every node is a fixed-size card in the run-console style (dark pane,
- * mono text, status dots, orange clocks). Cards never expand in place — the
- * lane height (layout.fitLanes) picks a density and the bottom panel shows
- * the rest. No text is cut: every part is as wide as its text and the board
+ * mono text, status dots, orange clocks). Cards never expand in place: a
+ * row has one height (layout.ROW_H) and the bottom panel shows the rest. No text is cut: every part is as wide as its text and the board
  * scrolls sideways when a line is wider than the canvas (ovid2.css,
  * ``.atlas-lanes``). A run config is one *pipeline line* (``pipelineHtml``):
  *
@@ -19,10 +18,10 @@
  * carries ``data-part-id`` so clicking it opens that node.
  */
 
-import { KINDS, STAGES, STAGE_SHORT, LAZY_STAGES } from "/static/atlas/kinds.js";
+import { KINDS } from "/static/atlas/kinds.js";
 import { state } from "/static/atlas/state.js";
-import { esc, fmtDur, fmtWhen, itemElapsed, statusClass } from "/static/atlas/util.js";
-import { shapeFor, engineFillVar, locationModel, beamVisibility, beamLabel, STATUS_GLYPH, stageState, triggerModel, wireFlows } from "/static/atlas/beam.js";
+import { esc, fmtDur, fmtWhen, itemElapsed, statusClass, statusWord } from "/static/atlas/util.js";
+import { shapeFor, engineFillVar, locationModel, beamVisibility, beamLabel, STATUS_GLYPH, startsText, triggerModel, wireFlows } from "/static/atlas/beam.js";
 
 function badge(text, cls) {
   return '<span class="atl-badge' + (cls ? " " + cls : "") + '">' + esc(text) + "</span>";
@@ -45,7 +44,7 @@ function drift(n) {
   if (n.kind === "config") {
     const d = state.drift.configs[n.name];
     if (!d) return "";
-    if (d.never_succeeded) return badge("never ok", "is-warn");
+    if (d.never_succeeded) return badge("never succeeded", "is-warn");
     return d.changed.length ? badge("changed ×" + d.changed.length, "is-drift") : "";
   }
   for (const d of Object.values(state.drift.configs)) {
@@ -99,22 +98,6 @@ function transport(n, job) {
   return html + "</span>";
 }
 
-/* Stage chain of a config's current table. */
-export function chainHtml(job, table) {
-  const stages = (job && job.stages) || [];
-  const mine = stages.filter((s) => s.item.startsWith(table + "/"));
-  const byStage = Object.fromEntries(mine.map((s) => [s.item.slice(table.length + 1), s]));
-  return '<ol class="atl-chain" aria-label="Transformation chain of ' + esc(table) + '">' + STAGES.map((st) => {
-    const r = byStage[st];
-    const status = r ? r.status : "pending";
-    const lazy = LAZY_STAGES.has(st);
-    const t = r ? itemElapsed(r) : 0;
-    return '<li class="atl-step ' + statusClass(status) + (lazy ? " is-lazy" : " is-exec") + '" title="' + esc(st + (lazy ? " (builds the lazy plan)" : " (the engine executes the plan)") + (r ? " · " + fmtDur(t) : "")) + '">' +
-      '<span class="atl-step-dot"></span><span class="atl-step-name">' + STAGE_SHORT[st] + "</span>" +
-      (r && status === "running" ? '<span class="atl-step-clock mono" data-item-clock=\'' + esc(JSON.stringify(r)) + "'></span>" : "") + "</li>";
-  }).join('<li class="atl-step-sep" aria-hidden="true">›</li>') + "</ol>";
-}
-
 /* One-line summary shown on a collapsed card. */
 function summary(n, job) {
   const m = n.meta;
@@ -123,51 +106,29 @@ function summary(n, job) {
       const st = jobStatus(job);
       const heatC = state.overlays.has("heat") && state.heat && state.heat.configs[n.name];
       return '<span class="atl-sub small mono">' + esc(m.kind_label) + " · " + esc(m.engine) + "</span>" +
-        (st !== "idle" ? '<span class="atl-status ' + statusClass(st) + '">' + esc(st) + "</span>" : "") +
+        (st !== "idle" ? '<span class="atl-status ' + statusClass(st) + '">' + esc(statusWord(st)) + "</span>" : "") +
         (heatC ? '<span class="atl-heat mono" title="median of ' + heatC.runs + ' runs, ' + heatC.failed + ' failed">' + fmtDur(heatC.median_ms) + (heatC.failed ? " ✗" + heatC.failed : "") + "</span>" : "");
     }
     case "package": return '<span class="atl-sub small mono">' + esc(m.cdm || "") + (m.editable ? "" : " · ro") + " · " + (m.formatted_tables || 0) + "t</span>";
     case "engine": return '<span class="atl-sub small mono">' + esc(m.type) + "</span>";
     case "account": return '<span class="atl-sub small mono">' + esc(m.type) + (m.read_only ? " · ro" : "") + "</span>";
     case "address": return '<span class="atl-sub small mono">' + esc(m.connection || m.type || "") + (m.missing ? " · missing" : "") + "</span>" + healthBadge(n);
-    case "workflow": return '<span class="atl-sub small mono">' + (m.steps || []).length + " steps · " + esc(m.trigger) + "</span>" +
-      (m.last_run_status ? '<span class="atl-status ' + statusClass(m.last_run_status) + '">' + esc(m.last_run_status) + "</span>" : "");
+    case "workflow": return '<span class="atl-sub small mono">' + (m.steps || []).length + " steps · " + esc(startsText(m)) + "</span>" +
+      (m.last_run_status ? '<span class="atl-status ' + statusClass(m.last_run_status) + '">' + esc(statusWord(m.last_run_status)) + "</span>" : "");
     default: return "";
   }
 }
 
-/* Live progress line of a config card: running table, n/m, pause note. */
-function progressHtml(job) {
-  if (!job) return "";
-  const st = jobStatus(job);
-  if (!["running", "queued", "paused"].includes(st)) return "";
-  const items = job.items || [];
-  const running = items.find((i) => i.status === "running");
-  const done = items.filter((i) => ["completed", "passed", "exception"].includes(i.status)).length;
-  const failed = items.filter((i) => ["failed", "error"].includes(i.status)).length;
-  const total = (job.tables || []).includes("all") ? items.length || "?" : (job.tables || []).length || items.length;
-  return '<div class="atl-progress small mono"><span>' + done + "/" + total + " tables</span>" +
-    (failed ? '<span class="is-err">' + failed + " failed</span>" : "") +
-    (running ? '<span class="is-run" title="' + esc(running.item) + '">▸ ' + esc(running.item) + "</span>" : "") +
-    (st === "paused" ? '<span class="is-paused">paused</span>' : job.pause_requested ? '<span class="is-paused">pausing…</span>' : "") + "</div>";
-}
-
 /*
  * A card's inner HTML at a lane density: ``compact`` is one line (name +
- * status / clock), ``normal`` adds the summary line, ``roomy`` adds the
- * live progress and the transformation chain of a running config. Cards
- * never grow: everything else about a node lives in the dock.
+ * status / clock), ``normal`` adds the summary line. Cards never grow:
+ * everything else about a node lives in the dock.
  */
 export function cardHtml(n, density = "normal") {
   const job = n.kind === "config" ? jobFor(n.id) : null;
   const extra = (n.kind === "config" ? liveClock(job) + transport(n, job) : "") + (density === "compact" ? "" : drift(n));
   let html = header(n, extra);
   if (density !== "compact") html += '<div class="atl-card-sum">' + summary(n, job) + "</div>";
-  if (n.kind === "config" && density === "roomy") {
-    html += progressHtml(job);
-    const running = job && (job.items || []).find((i) => i.status === "running");
-    if (running) html += chainHtml(job, running.item);
-  }
   return html;
 }
 
@@ -180,7 +141,6 @@ export function cardStatus(n) {
 /* ------------------------------------------------- pipeline component */
 
 const LIVE_STATUSES = new Set(["running", "queued", "paused"]);
-const STAGE_TITLE = { read: "read", format: "format", deduplicate: "deduplicate", transform: "transform", map: "map", fix: "fix", write: "write (the engine executes the plan)" };
 
 /* 16-unit storage / trigger icons (stroke 1.6), drawn at 12 px in an 18 px tile. */
 const ICONS = {
@@ -216,7 +176,7 @@ function pcBadges(n, density) {
   let html = "";
   if (state.overlays.has("drift") && state.drift) {
     const d = state.drift.configs[n.name];
-    if (d && d.never_succeeded) html += pcBadge("never ok", "is-never");
+    if (d && d.never_succeeded) html += pcBadge("never succeeded", "is-never");
     else if (d && d.changed && d.changed.length) html += pcBadge("changed ×" + d.changed.length, "is-drift");
   }
   const heatC = state.overlays.has("heat") && state.heat && state.heat.configs[n.name];
@@ -232,7 +192,7 @@ function pausing(job, st) {
 /* Status pill (``--sc``); each status has a glyph, so colour is never the only cue. */
 export function statusPill(st, { label } = {}) {
   if (!st || st === "idle") return "";
-  const text = label || st;
+  const text = label || statusWord(st);
   const glyph = st === "running" ? '<span class="atl-pdot" aria-hidden="true"></span>' : '<span class="atl-pg" aria-hidden="true">' + esc(STATUS_GLYPH[st] || "•") + "</span>";
   return '<span class="atl-pill st-' + esc(st) + '" title="' + esc(text) + '">' + glyph + '<span class="atl-pl">' + esc(text) + "</span></span>";
 }
@@ -290,7 +250,7 @@ function clockHtml(v) {
   }
   const r = v.last;
   if (r && r.started_at) {
-    return '<span class="atl-pc-clock is-final" title="' + esc("latest run · " + r.status + " · " + (r.submitted_at || "").slice(0, 16).replace("T", " ")) + '" data-clock-short="1" data-clock-start="' + esc(r.started_at) +
+    return '<span class="atl-pc-clock is-final" title="' + esc("Latest run: " + statusWord(r.status) + ", " + fmtWhen(r.submitted_at)) + '" data-clock-short="1" data-clock-start="' + esc(r.started_at) +
       '" data-clock-end="' + esc(r.ended_at || r.started_at) + '"></span>';
   }
   return '<span class="atl-pc-clock is-none" title="no run yet">--:--</span>';
@@ -408,7 +368,7 @@ export function wireHtml(a, b, cls) {
  * ``ownerId`` is the node it opens.
  */
 export function triggerHtml(meta, ownerId) {
-  const t = triggerModel(meta, fmtWhen);
+  const t = triggerModel(meta, (ts) => window.Ovid2Words.inSentence(fmtWhen(ts)));
   return '<button type="button" class="atl-trig t-' + esc(t.type) + (t.off ? " is-off" : "") + '" data-assistant-control="show-trigger" data-assistant-item="' + esc(ownerId) + '" data-trigger-of="' + esc(ownerId) + '" title="' + esc(t.title) + '" aria-label="' + esc(t.title) + '">' +
     '<span class="tr1"><span class="tk" aria-hidden="true">start</span>' + (t.next ? '<span class="tn">next ' + esc(t.next) + "</span>" : "") + "</span>" +
     '<span class="tr2"><span class="atl-ico is-trig" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" focusable="false">' + ICONS[t.icon] + "</svg></span>" +
@@ -439,36 +399,6 @@ function tablesHtml(n, v, short) {
     (c.failed ? ' <span class="atl-c-failn">✗' + c.failed + "</span>" : "") + "</span>";
 }
 
-/* Stage chain R › F › D › T › M › X › W of ``table``; lazy steps never show a time. */
-export function stageChainHtml(job, table) {
-  const stages = (job && job.stages) || [];
-  const by = {};
-  for (const s of stages) if (s.item.startsWith(table + "/")) by[s.item.slice(table.length + 1)] = s;
-  const paused = jobStatus(job) === "paused";
-  return '<span class="atl-c-chain" role="list" aria-label="Stage chain of ' + esc(table) + '">' + STAGES.map((st, i) => {
-    const r = by[st];
-    const s = stageState(r && r.status, paused);
-    const lazy = LAZY_STAGES.has(st);
-    const clock = !lazy && r && s !== "pending" && s !== "done" ? '<span class="atl-c-st-t" data-item-clock=\'' + esc(JSON.stringify(r)) + "'></span>" : "";
-    return (i ? '<span class="atl-c-sep" aria-hidden="true">›</span>' : "") +
-      '<span role="listitem" class="atl-c-step s-' + s + (lazy ? " lazy" : "") + '" title="' + esc(STAGE_TITLE[st] + (lazy ? " — builds the lazy plan" : "") + " · " + (s === "run" ? "running" : s)) + '">' +
-      '<span class="atl-c-sdot"></span>' + STAGE_SHORT[st] + clock + "</span>";
-  }).join("") + "</span>";
-}
-
-/* Roomy density: the running table and its stage chain, under the rectangle's two rows. */
-function liveRow(job, st) {
-  if (!job) return "";
-  const c = jobCounts(job);
-  const table = c.running ? c.running.item : "";
-  const note = pausing(job, st) ? "pausing…" : st === "paused" ? "paused after table" : "";
-  if (!table && !note) return "";
-  return '<div class="atl-b-live">' +
-    (table ? '<span class="atl-c-cur" title="' + esc(table) + '"><span class="k">▸</span> ' + esc(table) + "</span>" : "") +
-    (note ? '<span class="atl-c-state-note">' + esc(note) + "</span>" : "") +
-    (table ? stageChainHtml(job, table) : "") + "</div>";
-}
-
 function progressTrack(v) {
   if (!v.job || !["running", "paused"].includes(v.st)) return "";
   const c = jobCounts(v.job);
@@ -483,7 +413,7 @@ export function pipeStatus(n) {
 
 /* The status dot that marks a pipeline (it replaced the ▶ glyph). */
 function dotHtml(st) {
-  return '<span class="atl-dot st-' + esc(st) + '" role="img" aria-label="' + esc(st === "idle" ? "never run" : st) + '"></span>';
+  return '<span class="atl-dot st-' + esc(st) + '" role="img" aria-label="' + esc(statusWord(st)) + '"></span>';
 }
 
 /*
@@ -536,7 +466,6 @@ export function bodyHtml(n, beam, density = "normal", opts = {}) {
     html = '<div class="atl-b-l"><div class="atl-b-row">' + dotHtml(v.st) + nameEl + (opts.badges || "") + pcBadges(n, density) + pill + "</div>" +
       (algo ? '<div class="atl-b-row atl-b-algo">' + algo + "</div>" : "") + "</div>" +
       '<div class="atl-b-r"><div class="atl-b-row">' + right1 + '</div><div class="atl-b-row atl-b-count">' + tablesHtml(n, v, false) + "</div></div>";
-    if (density === "roomy") html += liveRow(v.job, v.st);
   }
   return '<div class="atl-body st-' + esc(v.st) + '" data-act-id="' + esc(n.id) + '"' + (opts.step ? ' data-step="' + esc(opts.step) + '"' : "") + ">" + html + progressTrack(v) + "</div>";
 }

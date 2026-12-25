@@ -193,7 +193,7 @@ def create_workspace(
         raise WorkspaceError(str(exc)) from None
     name = (display_name or "").strip()
     if not name or len(name) > 80:
-        raise WorkspaceError("Workspace name is required (max 80 characters).")
+        raise WorkspaceError("Give the workspace a name of up to 80 characters.")
     web_db.ensure_schema()
     now = _now()
     with web_db.connect() as conn:
@@ -204,7 +204,9 @@ def create_workspace(
                 (slug, name, (description or "").strip()[:500], _STATUS_ACTIVE, actor, now, now),
             )
         except sqlite3.IntegrityError:
-            raise WorkspaceError(f"Workspace '{slug}' already exists.") from None
+            raise WorkspaceError(
+                f"A workspace with the short name '{slug}' already exists."
+            ) from None
     _materialise_tree(slug)
     with ws_paths.use_workspace(slug):
         web_db.audit(
@@ -227,7 +229,7 @@ def update_workspace(
     current = _require(workspace_id)
     name = current["display_name"] if display_name is None else display_name.strip()
     if not name or len(name) > 80:
-        raise WorkspaceError("Workspace name is required (max 80 characters).")
+        raise WorkspaceError("Give the workspace a name of up to 80 characters.")
     desc = current["description"] if description is None else description.strip()[:500]
     with web_db.connect() as conn:
         conn.execute(
@@ -299,7 +301,9 @@ def delete_workspace(workspace_id: str, *, actor: str) -> None:
     if record["status"] != _STATUS_ARCHIVED:
         raise WorkspaceError("Archive the workspace before deleting it.")
     if not workspace_is_empty(workspace_id):
-        raise WorkspaceError("The workspace still holds jobs, reports or configuration files.")
+        raise WorkspaceError(
+            "The workspace still holds runs, reports or saved settings. Delete them first."
+        )
     with web_db.connect() as conn:
         conn.execute("DELETE FROM web_workspace_members WHERE workspace_id = ?", (workspace_id,))
         conn.execute("DELETE FROM web_workspaces WHERE workspace_id = ?", (workspace_id,))
@@ -352,7 +356,7 @@ def add_member(
 ) -> dict[str, Any]:
     """Add (or re-role) a member. The user must exist and not be disabled."""
     if ws_role not in WS_ROLES:
-        raise WorkspaceError(f"Workspace role must be one of {', '.join(WS_ROLES)}.")
+        raise WorkspaceError(f"The role in a workspace is one of: {', '.join(WS_ROLES)}.")
     record = _require(workspace_id)
     if record["status"] != _STATUS_ACTIVE:
         raise WorkspaceError("Members cannot be added to an archived workspace.")

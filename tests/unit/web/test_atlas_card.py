@@ -61,9 +61,8 @@ console.log(JSON.stringify({
   branch: B.chainSegments(lane(["a", "b", "c"], [{ from: "a", to: "b" }, { from: "a", to: "c" }], {})),
   failure: B.chainSegments(lane(["a", "b"], [{ from: "a", to: "b", type: "data", on: "failure" }], {})),
   dupStep: B.chainSegments(lane(["a", "a"], [], {})),
-  stage: ["running", "completed", "failed", "pending", undefined].map((s) => B.stageState(s, false)).concat([B.stageState("running", true)]),
   summary: [
-    B.workflowSummary({ steps: [1, 2, 3], trigger: "cron", last_run_status: "done" }),
+    B.workflowSummary({ steps: [1, 2, 3], trigger: "cron", starts: "Daily 3:00 AM", last_run_status: "done" }, (s) => ({ done: "Succeeded" })[s]),
     B.workflowSummary({ steps: [1], trigger: "manual" }),
     B.workflowSummary({ steps: [1, 2], trigger: "cron", enabled: false, last_run_status: "failed" }),
   ],
@@ -81,8 +80,8 @@ console.log(JSON.stringify({
   runSt: [B.runStatus({ status: "rolling_back" }), B.runStatus({ status: "succeeded" }), B.runStatus(null)],
   trig: [
     B.triggerModel({ trigger: "manual" }),
-    B.triggerModel({ trigger: "cron", trigger_detail: { cron: "0 3 * * *" }, next_fire_at: "T", enabled: true }, (x) => "at " + x),
-    B.triggerModel({ trigger: "interval", trigger_detail: { interval_minutes: 15 }, enabled: false, next_fire_at: "T" }),
+    B.triggerModel({ trigger: "cron", starts: "Daily 3:00 AM", next_fire_at: "T", enabled: true }, (x) => "at " + x),
+    B.triggerModel({ trigger: "interval", starts: "Every 15 minutes", enabled: false, next_fire_at: "T" }),
     B.triggerModel({ trigger: "watch" }),
     B.triggerModel({ trigger: "bogus" }),
   ],
@@ -238,9 +237,9 @@ def test_workflow_chain_fuses_shared_locations(probe: dict[str, Any]) -> None:
 def test_workflow_head_summary(probe: dict[str, Any]) -> None:
     """The head panel's second line: steps · trigger · last <glyph> status."""
     assert probe["summary"] == [
-        "3 steps · cron · last ✓ done",
-        "1 step · manual",
-        "2 steps · cron · disabled · last ✗ failed",
+        "3 steps · Daily 3:00 AM · last ✓ Succeeded",
+        "1 step · On demand",
+        "2 steps · On a schedule · disabled · last ✗ failed",
     ]
 
 
@@ -268,23 +267,19 @@ def test_step_and_run_status_mapping(probe: dict[str, Any]) -> None:
     assert probe["runSt"] == ["running", "idle", "idle"]
 
 
-def test_stage_dot_states(probe: dict[str, Any]) -> None:
-    assert probe["stage"] == ["run", "done", "failed", "pending", "pending", "paused"]
-
-
 def test_trigger_chip_model(probe: dict[str, Any]) -> None:
     """The trigger at the left of a line: type, schedule text, next fire, off."""
     manual, cron, interval, watch, bogus = probe["trig"]
     assert (manual["type"], manual["icon"], manual["text"], manual["next"]) == (
         "manual",
         "hand",
-        "manual",
+        "On demand",
         "",
     )
-    assert (cron["text"], cron["next"], cron["off"]) == ("cron 0 3 * * *", "at T", False)
+    assert (cron["text"], cron["next"], cron["off"]) == ("Daily 3:00 AM", "at T", False)
     assert "next at T" in cron["title"]
     # A disabled trigger never advertises a next fire time.
-    assert (interval["text"], interval["off"], interval["next"]) == ("every 15m", True, "")
+    assert (interval["text"], interval["off"], interval["next"]) == ("Every 15 minutes", True, "")
     assert watch["icon"] == "eye" and bogus["type"] == "manual"
 
 
@@ -420,12 +415,12 @@ def test_navigator_is_always_dark() -> None:
 
 
 def test_reduced_motion_stops_line_animations() -> None:
-    """Flowing wires, the running dots and the stage ping all stop."""
+    """Flowing wires, and the running dots stop."""
     css = _CSS.read_text(encoding="utf-8")
     start = css.index("Pipeline line (2026-11-28)")
     start = css.index("@media (prefers-reduced-motion: reduce)", start)
     rm = css[start : css.index("}\n}", start)]
-    for sel in (".atl-wire", ".atl-pdot", ".atl-dot", ".atl-c-step.s-run .atl-c-sdot"):
+    for sel in (".atl-wire", ".atl-pdot", ".atl-dot"):
         assert sel in rm, sel
 
 

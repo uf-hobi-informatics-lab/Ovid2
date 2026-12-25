@@ -1,0 +1,20 @@
+name: edc_classic
+label: EDC classic
+description: The look of the PCORnet EDC report — Times, grey table headings and heavy black rules.
+mode: light
+fonts: {body: "'Times New Roman', Times, serif", heading: "'Times New Roman', Times, serif", mono: "Courier New, monospace"}
+colors:
+  background: "#ffffff"
+  surface: "#f0f0f0"
+  text: "#000000"
+  muted: "#333333"
+  border: "#808080"
+  accent: "#1f1f8f"
+  grid: "#e4e4e4"
+palette: ["#d62728", "#0000cd", "#00c878", "#808000", "#8b4513", "#c71585", "#008b8b", "#ff8c00", "#4b0082", "#696969"]
+sequential: greys
+diverging: redblue
+status: {passed: "#1a7f37", exception: "#d00000", error: "#800080", skipped: "#696969", not_applicable: "#a9a9a9", warning: "#e07000"}
+highlight: {required: "#e00000", investigative: "#0000d0", obfuscated: "#e07000"}
+table: {header: "#cccccc", rules: heavy}
+sizes: {base: 10, title: 13, heading: 12, axis: 9}

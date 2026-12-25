@@ -285,7 +285,7 @@
     if (d < 3600) return Math.floor(d / 60) + " min ago";
     if (d < 86400) return Math.floor(d / 3600) + " h ago";
     if (d < 86400 * 7) return Math.floor(d / 86400) + " d ago";
-    return new Date(t).toLocaleDateString();
+    return window.Ovid2Words.when(t);
   }
 
   function highlight(text, query) {
@@ -1628,7 +1628,7 @@
       return;
     }
     if (p.method === "DELETE" && !window.confirm(
-        "Delete via " + p.path + "?\n\nThis removes the item. It also needs an approver's OK on the Approvals page.")) {
+        "Delete via " + p.path + "?\n\nThis removes the item. An administrator has to approve it as well.")) {
       return;
     }
     p.state = "running";
@@ -1648,7 +1648,7 @@
       var detail = r.data && r.data.detail;
       if (r.status === 202 && detail && detail.status === "awaiting_approval") {
         p.state = "awaiting";
-        p.outcome = "Awaiting human approval (" + detail.approval_id + "). Approve it on the Approvals page, then press Run again.";
+        p.outcome = window.Ovid2Words.waiting(detail.approval_id);
         save();
         renderAll();
         return; // nothing happened yet: the human re-runs it after approval

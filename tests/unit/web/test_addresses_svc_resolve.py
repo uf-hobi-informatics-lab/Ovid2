@@ -128,9 +128,9 @@ def test_resolve_warehouse_empty_location_rejected(isolated_xdg: Path) -> None:
     # Reproduces the DC_CHECKS __root failure: a Snowflake connection with no
     # database/schema must NOT resolve to an empty-location address.
     _write_snowflake_connection(isolated_xdg, "acme-azure_eastus2")
-    with pytest.raises(svc.AddressError, match="no runnable root"):
+    with pytest.raises(svc.AddressError, match="Choose a database and a schema"):
         svc.resolve_or_create_address("acme-azure_eastus2", {})
-    with pytest.raises(svc.AddressError, match="no runnable root"):
+    with pytest.raises(svc.AddressError, match="Choose a database and a schema"):
         svc.resolve_or_create_address("acme-azure_eastus2", None)
     # No __root address was written.
     configs = isolated_xdg / "config" / "ovid2" / "configs"
@@ -153,3 +153,52 @@ def test_resolve_filesystem_empty_root_still_allowed(isolated_xdg: Path) -> None
     # blocked at empty location.
     _write_disc_connection(isolated_xdg, "local_disc")
     assert svc.resolve_or_create_address("local_disc", {}) == "local_disc__root"
+
+
+# --------------------------------------------------------------------------- #
+# How pages name a location
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.unit
+def test_a_picked_location_is_shown_by_its_path(isolated_xdg: Path) -> None:
+    """A generated name says little, so pages show where the location is."""
+    _write_disc_connection(isolated_xdg, "clinic-files")
+    name = svc.resolve_or_create_address("clinic-files", {"path": "Demo/2026 Raw"})
+    assert "__" in name
+    assert svc.space_path(name) == "/clinic-files/Demo/2026 Raw"
+    assert svc.shown_name(name) == "/clinic-files/Demo/2026 Raw"
+    # The root of an account is the account itself.
+    root = svc.resolve_or_create_address("clinic-files", {})
+    assert svc.shown_name(root) == "/clinic-files"
+
+
+@pytest.mark.unit
+def test_a_warehouse_location_is_shown_as_database_and_schema(isolated_xdg: Path) -> None:
+    _write_snowflake_connection(isolated_xdg, "demo-warehouse")
+    name = svc.resolve_or_create_address(
+        "demo-warehouse", {"database": "CLINIC", "schema": "RAW_2026"}
+    )
+    assert svc.shown_name(name) == "/demo-warehouse/CLINIC/RAW_2026"
+
+
+@pytest.mark.unit
+def test_a_named_location_keeps_its_name(isolated_xdg: Path) -> None:
+    """The operator's own name wins, also when it has two underscores in it."""
+    _write_disc_connection(isolated_xdg, "clinic-files")
+    configs = isolated_xdg / "config" / "ovid2" / "configs"
+    configs.mkdir(parents=True, exist_ok=True)
+    doc = json.dumps({"connection": "clinic-files", "location": {"path": "demo/raw"}})
+    for name in ("clinic-raw", "my__own__name"):
+        (configs / f"{name}.json").write_text(doc, encoding="utf-8")
+        assert svc.shown_name(name) == name
+        assert svc.space_path(name) == "/clinic-files/demo/raw"
+
+
+@pytest.mark.unit
+def test_an_unknown_location_is_shown_as_it_is(isolated_xdg: Path) -> None:
+    """A run keeps the names it was started with, also after a delete."""
+    assert svc.shown_name("clinic-files__gone") == "clinic-files__gone"
+    assert svc.space_path("gone") == "gone"
+    assert svc.shown_name("") == "" and svc.space_path("") == ""
+    assert svc.shown_name(None) == "" and svc.space_path(None) == ""

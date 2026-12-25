@@ -102,17 +102,18 @@ _FIELD_SPECS: dict[str, dict[str, Any]] = {
                 "name": "host_path",
                 "required": True,
                 "widget": "path_picker",
-                "help": "Absolute path on the host. Use the Browse button to "
-                "pick a directory. This is what gets bind-mounted into "
-                "the ETL container.",
+                "help": (
+                    "The full path of the folder on this server. Runs can use this "
+                    "folder and everything in it."
+                ),
             },
             {
                 "name": "container_path",
                 "required": False,
-                "help": "Path inside the container. Defaults to host_path — "
-                "the pipeline and the picker share the same string, "
-                "which matches operator muscle memory. Set this only "
-                "when the container should see a different path.",
+                "help": (
+                    "Where a run sees the folder. Leave it empty to use the same path "
+                    "as on the server."
+                ),
             },
             {
                 "name": "mount_mode",
@@ -120,83 +121,112 @@ _FIELD_SPECS: dict[str, dict[str, Any]] = {
                 "widget": "choices",
                 "choices": list(MOUNT_MODES),
                 "default": "rw",
-                "help": "Bind-mount mode applied to the auto-generated mount. "
-                "Use 'rw' for outputs and 'ro' for read-only feeds.",
+                "help": ("Read and write for outputs. Read only for input that must never change."),
             },
         ],
         "secrets": [],
         "note": (
-            "Disc connections auto-generate a Docker bind mount so the "
-            "pipeline can read/write outside the standard mount set "
-            "(/data, /app, /ovid_credentials, /usr/include/rsa). Legacy "
-            "root_path files still load and are surfaced as host_path."
+            "Runs work inside a container. The folders of the storage accounts a run "
+            "uses are made available there."
         ),
     },
     "snowflake": {
         "args": [
-            {"name": "account", "required": True, "help": "Snowflake account identifier."},
-            {"name": "user", "required": True, "help": "Login user."},
-            {"name": "warehouse", "required": False, "help": "Default warehouse (optional)."},
-            {"name": "role", "required": False, "help": "Default role (optional)."},
+            {
+                "name": "account",
+                "required": True,
+                "help": "The account identifier, for example myorg-myaccount.",
+            },
+            {"name": "user", "required": True, "help": "The user Ovid2 signs in as."},
+            {
+                "name": "warehouse",
+                "required": False,
+                "help": (
+                    "The warehouse that runs the queries. Leave it empty to use the user's own."
+                ),
+            },
+            {
+                "name": "role",
+                "required": False,
+                "help": "The role to work with. Leave it empty to use the user's own.",
+            },
             {
                 "name": "authenticator",
                 "required": False,
                 "widget": "choices",
                 "choices": list(SNOWFLAKE_AUTHENTICATORS),
-                "help": "Snowflake authenticator (blank = connector default).",
+                "help": "How to sign in. Leave it empty for Snowflake's default.",
             },
             {
                 "name": "credentials_dir",
                 "required": False,
                 "default": "/usr/include/rsa",
-                "help": "Directory containing the RSA key + passphrase files.",
+                "help": "The folder with the private key and its passphrase.",
             },
             {
                 "name": "private_key_file",
                 "required": False,
                 "default": "rsa_key.p8",
-                "help": "Filename of the .p8 private key inside credentials_dir.",
+                "help": "The name of the private key file (.p8) in that folder.",
             },
             {
                 "name": "private_key_passphrase_file",
                 "required": False,
                 "default": "credentials",
-                "help": "Filename of the passphrase file inside credentials_dir. Leave blank for an unencrypted key.",
+                "help": (
+                    "The name of the file with the key's passphrase in that folder. "
+                    "Leave it empty when the key has none."
+                ),
             },
         ],
         "secrets": [
             {
                 "name": "password",
                 "required": False,
-                "help": "Password (only for password-auth accounts; leave blank when using key-pair auth).",
+                "help": (
+                    "Only for users who sign in with a password. Leave it empty when you use a key."
+                ),
             },
         ],
     },
     "s3": {
         "args": [
-            {"name": "region", "required": True, "help": "AWS region (e.g. us-east-1)."},
+            {
+                "name": "region",
+                "required": True,
+                "help": "The AWS region of the buckets, for example us-east-1.",
+            },
             {
                 "name": "endpoint_url",
                 "required": False,
-                "help": "Override for S3-compatible services.",
+                "help": (
+                    "Only for a service that is not Amazon's own but works like S3: "
+                    "its web address."
+                ),
             },
             {
                 "name": "bucket_default",
                 "required": False,
-                "help": "Default bucket (address may override).",
+                "help": "Used when a location does not name a bucket.",
             },
             {
                 "name": "signature_version",
                 "required": False,
                 "widget": "choices",
                 "choices": list(S3_SIGNATURE_VERSIONS),
-                "help": "Request-signing algorithm (s3v4 for AWS; s3 for legacy S3-compatible stores).",
+                "help": (
+                    "How requests are signed: s3v4 for AWS, s3 for old services that work like S3."
+                ),
             },
         ],
         "secrets": [
-            {"name": "aws_access_key_id", "required": True, "help": "AWS access key id."},
-            {"name": "aws_secret_access_key", "required": True, "help": "AWS secret access key."},
-            {"name": "aws_session_token", "required": False, "help": "Optional STS session token."},
+            {"name": "aws_access_key_id", "required": True, "help": "The ID of the access key."},
+            {
+                "name": "aws_secret_access_key",
+                "required": True,
+                "help": "The secret part of the access key.",
+            },
+            {"name": "aws_session_token", "required": False, "help": "Only for temporary keys."},
         ],
     },
     "azure_blob": {
@@ -204,57 +234,68 @@ _FIELD_SPECS: dict[str, dict[str, Any]] = {
             {
                 "name": "account_name",
                 "required": False,
-                "help": "Storage account name (required unless a connection_string secret is provided).",
+                "help": (
+                    "The name of the storage account in Azure. Needed unless you give "
+                    "a connection string."
+                ),
             },
             {
                 "name": "container_default",
                 "required": False,
-                "help": "Default container (address may override). Probed by test() when set.",
+                "help": (
+                    "Used when a location does not name a container. The test also looks into it."
+                ),
             },
             {
                 "name": "endpoint_suffix",
                 "required": False,
-                "help": "e.g. core.windows.net (Azure Public), core.usgovcloudapi.net, core.chinacloudapi.cn.",
+                "help": (
+                    "Only for national clouds, for example core.usgovcloudapi.net. "
+                    "Leave it empty for core.windows.net."
+                ),
             },
         ],
         "secrets": [
             {
                 "name": "connection_string",
                 "required": False,
-                "help": "Full connection string from the Azure portal (Access keys). Overrides every other auth mode.",
+                "help": "The whole connection string from the Azure portal (Access keys).",
             },
             {
                 "name": "account_key",
                 "required": False,
-                "help": "Storage account key. Mutually exclusive with sas_token / SPN.",
+                "help": "A key of the storage account from the Azure portal (Access keys).",
             },
             {
                 "name": "sas_token",
                 "required": False,
-                "help": "SAS token (with or without leading '?').",
+                "help": (
+                    "A shared access signature, with or without the question mark at its start."
+                ),
             },
             {
                 "name": "tenant_id",
                 "required": False,
-                "help": "Azure AD tenant id for service-principal auth.",
+                "help": "The Azure tenant. It goes with the client ID and the client secret.",
             },
             {
                 "name": "client_id",
                 "required": False,
-                "help": "Azure AD app registration client id (with tenant_id + client_secret).",
+                "help": (
+                    "The ID of the app that signs in. It goes with the tenant ID and "
+                    "the client secret."
+                ),
             },
             {
                 "name": "client_secret",
                 "required": False,
-                "help": "Azure AD app registration client secret.",
+                "help": "The secret of that app.",
             },
         ],
         "note": (
-            "Leave every secret blank to authenticate with this host's "
-            "managed identity (equivalent to `azcopy login --identity`). "
-            "Any populated secret takes precedence in the documented "
-            "order: connection_string > account_key > sas_token > "
-            "service_principal > managed identity."
+            "Fill in one way to sign in. With none, Ovid2 uses the managed identity "
+            "of this server. With several, the first of these is used: connection "
+            "string, account key, SAS token, client secret."
         ),
     },
     "access": {
@@ -263,14 +304,15 @@ _FIELD_SPECS: dict[str, dict[str, Any]] = {
                 "name": "host_path",
                 "required": True,
                 "widget": "path_picker",
-                "help": "Absolute path on the host to the directory holding "
-                "the Access database file(s). Bind-mounted (read-only "
-                "by default) into the ETL container.",
+                "help": "The full path of the folder with the Access files on this server.",
             },
             {
                 "name": "container_path",
                 "required": False,
-                "help": "Path inside the container. Defaults to host_path.",
+                "help": (
+                    "Where a run sees the folder. Leave it empty to use the same path "
+                    "as on the server."
+                ),
             },
             {
                 "name": "mount_mode",
@@ -278,97 +320,133 @@ _FIELD_SPECS: dict[str, dict[str, Any]] = {
                 "widget": "choices",
                 "choices": list(MOUNT_MODES),
                 "default": "ro",
-                "help": "Bind-mount mode. Defaults to 'ro' — an Access source is read-only.",
+                "help": "Read only is enough, because Ovid2 never writes to Access files.",
             },
         ],
         "secrets": [],
         "note": (
-            "Access connections read Microsoft Access (.accdb / .mdb) "
-            "database files via the UCanAccess JDBC driver baked into the "
-            "ETL image. Each user table inside a file is surfaced as a "
-            "separate table; system tables are hidden. The connection "
-            "directory is auto-mounted read-only."
+            "Reads Microsoft Access files (.accdb and .mdb). Each table a person made "
+            "in a file becomes a table; the tables Access keeps for itself are left "
+            "out."
         ),
     },
     "gcs": {
         "args": [
-            {"name": "project_id", "required": True, "help": "GCP project id."},
+            {"name": "project_id", "required": True, "help": "The ID of the Google Cloud project."},
             {
                 "name": "bucket_default",
                 "required": False,
-                "help": "Default bucket (address may override).",
+                "help": "Used when a location does not name a bucket.",
             },
         ],
         "secrets": [
             {
                 "name": "service_account_json",
                 "required": True,
-                "help": "Full service-account JSON, one line.",
+                "help": "The whole JSON key of the service account.",
                 "multiline": True,
             },
         ],
     },
     "databricks": {
         "args": [
-            {"name": "host", "required": True, "help": "Workspace URL (https://…)."},
-            {"name": "http_path", "required": True, "help": "SQL Warehouse HTTP path."},
-            {"name": "catalog", "required": False, "help": "Default Unity Catalog (optional)."},
+            {
+                "name": "host",
+                "required": True,
+                "help": "The web address of the workspace, starting with https://.",
+            },
+            {
+                "name": "http_path",
+                "required": True,
+                "help": (
+                    "The HTTP path of the SQL warehouse. Databricks shows it under "
+                    "Connection details."
+                ),
+            },
+            {
+                "name": "catalog",
+                "required": False,
+                "help": "Used when a location does not name a catalog.",
+            },
         ],
         "secrets": [
-            {"name": "token", "required": True, "help": "Personal access token."},
+            {
+                "name": "token",
+                "required": True,
+                "help": "A personal access token of the workspace.",
+            },
         ],
     },
     "postgres": {
         "args": [
-            {"name": "host", "required": True, "help": "Server host."},
+            {
+                "name": "host",
+                "required": True,
+                "help": "The name or address of the database server.",
+            },
             {
                 "name": "port",
                 "required": False,
                 "default": 5432,
-                "help": "Server port (default 5432).",
+                "help": "The port of the server. Leave it empty for 5432.",
             },
-            {"name": "database", "required": True, "help": "Default database."},
-            {"name": "user", "required": True, "help": "Login user."},
+            {
+                "name": "database",
+                "required": True,
+                "help": "Used when a location does not name a database.",
+            },
+            {"name": "user", "required": True, "help": "The user Ovid2 signs in as."},
             {
                 "name": "sslmode",
                 "required": False,
                 "widget": "choices",
                 "choices": list(POSTGRES_SSLMODES),
-                "help": "libpq SSL mode (blank = libpq default, prefer).",
+                "help": (
+                    "How strictly the connection is encrypted. Leave it empty for "
+                    "prefer, which encrypts when the server can."
+                ),
             },
         ],
         "secrets": [
-            {"name": "password", "required": True, "help": "Password for the login user."},
+            {"name": "password", "required": True, "help": "The password of that user."},
         ],
     },
     "mssql": {
         "args": [
-            {"name": "host", "required": True, "help": "Server host."},
+            {
+                "name": "host",
+                "required": True,
+                "help": "The name or address of the database server.",
+            },
             {
                 "name": "port",
                 "required": False,
                 "default": 1433,
-                "help": "Server port (default 1433).",
+                "help": "The port of the server. Leave it empty for 1433.",
             },
-            {"name": "database", "required": True, "help": "Default database."},
-            {"name": "user", "required": True, "help": "Login user."},
+            {
+                "name": "database",
+                "required": True,
+                "help": "Used when a location does not name a database.",
+            },
+            {"name": "user", "required": True, "help": "The user Ovid2 signs in as."},
             {
                 "name": "encrypt",
                 "required": False,
                 "widget": "choices",
                 "choices": list(MSSQL_ENCRYPT),
-                "help": "ODBC Encrypt= value (blank = yes).",
+                "help": "Whether the connection is encrypted. Leave it empty for yes.",
             },
             {
                 "name": "trust_server_certificate",
                 "required": False,
                 "widget": "choices",
                 "choices": list(MSSQL_TRUST_CERT),
-                "help": "ODBC TrustServerCertificate= value (blank = no).",
+                "help": "Accept a certificate that cannot be checked. Leave it empty for no.",
             },
         ],
         "secrets": [
-            {"name": "password", "required": True, "help": "Password for the login user."},
+            {"name": "password", "required": True, "help": "The password of that user."},
         ],
     },
 }
@@ -433,8 +511,10 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "name": "path",
             "required": False,
             "type": "str",
-            "help": "Sub-path relative to the connection's root_path. "
-            "Leave blank to use the root itself.",
+            "help": (
+                "The folder below the storage account's own folder. Leave it empty to "
+                "use that folder itself."
+            ),
         },
         {
             "name": "format",
@@ -443,21 +523,20 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "widget": "choices",
             "choices": list(FILE_FORMATS),
             "default": "parquet",
-            "help": "File format for reads/writes (parquet, csv, json, …).",
+            "help": "How the files are stored.",
         },
         {
             "name": "lowercase_columns",
             "required": False,
             "type": "bool",
-            "help": "Lowercase every column name on read.",
+            "help": "Read every column name in lower case.",
         },
         {
             "name": "single_file",
             "required": False,
             "type": "bool",
             "default": True,
-            "help": "CSV only: merge Spark part-files into a single {table}.csv "
-            "on write. Default true for disc.",
+            "help": "Only for CSV: write each table as one file instead of many parts.",
         },
     ],
     "snowflake": [
@@ -465,13 +544,13 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "name": "database",
             "required": True,
             "type": "str",
-            "help": "Snowflake database this address reads/writes.",
+            "help": "The database with the tables.",
         },
         {
             "name": "schema",
             "required": False,
             "type": "str",
-            "help": "Default schema within the database (optional).",
+            "help": "The schema with the tables. Leave it empty to use the default one.",
         },
     ],
     "s3": [
@@ -479,13 +558,13 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "name": "bucket",
             "required": False,
             "type": "str",
-            "help": "Bucket name. Falls back to the connection's bucket_default when blank.",
+            "help": "Leave it empty to use the default bucket of the storage account.",
         },
         {
             "name": "path",
             "required": False,
             "type": "str",
-            "help": "Object-key prefix within the bucket.",
+            "help": "The folder in the bucket. Leave it empty to use all of it.",
         },
         {
             "name": "format",
@@ -494,15 +573,14 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "widget": "choices",
             "choices": list(FILE_FORMATS),
             "default": "parquet",
-            "help": "File format (parquet, csv, json, …).",
+            "help": "How the files are stored.",
         },
         {
             "name": "single_file",
             "required": False,
             "type": "bool",
             "default": False,
-            "help": "CSV only: stitch part-files into one object via a "
-            "server-side S3 multipart copy. Default false.",
+            "help": "Only for CSV: write each table as one file instead of many parts.",
         },
     ],
     "azure_blob": [
@@ -510,13 +588,13 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "name": "container",
             "required": False,
             "type": "str",
-            "help": "Container name. Falls back to the connection's container_default when blank.",
+            "help": "Leave it empty to use the default container of the storage account.",
         },
         {
             "name": "path",
             "required": False,
             "type": "str",
-            "help": "Blob-name prefix within the container.",
+            "help": "The folder in the container. Leave it empty to use all of it.",
         },
         {
             "name": "format",
@@ -525,15 +603,14 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "widget": "choices",
             "choices": list(FILE_FORMATS),
             "default": "parquet",
-            "help": "File format (parquet, csv, json, …).",
+            "help": "How the files are stored.",
         },
         {
             "name": "single_file",
             "required": False,
             "type": "bool",
             "default": False,
-            "help": "CSV only: stitch part-files into one blob via a "
-            "server-side ADLS block commit. Default false.",
+            "help": "Only for CSV: write each table as one file instead of many parts.",
         },
     ],
     "access": [
@@ -541,26 +618,25 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "name": "path",
             "required": True,
             "type": "str",
-            "help": "Path to the .accdb / .mdb file, relative to the connection's host_path.",
+            "help": "The Access file (.accdb or .mdb), below the storage account's folder.",
         },
         {
             "name": "tables",
             "required": False,
             "type": "str",
-            "help": "Optional comma-separated allow-list of table names. "
-            "Blank reads every user table (one output each).",
+            "help": "Only these tables, separated by commas. Leave it empty to read them all.",
         },
         {
             "name": "exclude_tables",
             "required": False,
             "type": "str",
-            "help": "Optional comma-separated deny-list of table names. Applied after 'tables'.",
+            "help": "Leave these tables out, separated by commas.",
         },
         {
             "name": "lowercase_columns",
             "required": False,
             "type": "bool",
-            "help": "Lowercase every column name on read.",
+            "help": "Read every column name in lower case.",
         },
     ],
     "gcs": [
@@ -568,13 +644,13 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "name": "bucket",
             "required": False,
             "type": "str",
-            "help": "Bucket name. Falls back to the connection's bucket_default when blank.",
+            "help": "Leave it empty to use the default bucket of the storage account.",
         },
         {
             "name": "path",
             "required": False,
             "type": "str",
-            "help": "Object-name prefix within the bucket.",
+            "help": "The folder in the bucket. Leave it empty to use all of it.",
         },
         {
             "name": "format",
@@ -583,16 +659,17 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "widget": "choices",
             "choices": list(FILE_FORMATS),
             "default": "parquet",
-            "help": "File format (parquet, csv, json, …).",
+            "help": "How the files are stored.",
         },
         {
             "name": "single_file",
             "required": False,
             "type": "bool",
             "default": False,
-            "help": "CSV only: request a single-file write via Snowflake "
-            "``copy_into_location(single=True)`` (Snowpark path). "
-            "Ignored on the pyspark path today. Default false.",
+            "help": (
+                "Only for CSV: write each table as one file instead of many parts. "
+                "Only Snowpark can do this here."
+            ),
         },
     ],
     "databricks": [
@@ -600,13 +677,13 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "name": "catalog",
             "required": False,
             "type": "str",
-            "help": "Unity Catalog name. Falls back to the connection's catalog when blank.",
+            "help": "Leave it empty to use the catalog of the storage account.",
         },
         {
             "name": "schema",
             "required": False,
             "type": "str",
-            "help": "Default schema within the catalog (optional).",
+            "help": "The schema with the tables. Leave it empty to use the default one.",
         },
     ],
     "postgres": [
@@ -614,13 +691,13 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "name": "database",
             "required": False,
             "type": "str",
-            "help": "Database name. Falls back to the connection's default database when blank.",
+            "help": "Leave it empty to use the database of the storage account.",
         },
         {
             "name": "schema",
             "required": False,
             "type": "str",
-            "help": "Default schema within the database (optional).",
+            "help": "The schema with the tables. Leave it empty to use the default one.",
         },
     ],
     "mssql": [
@@ -628,13 +705,13 @@ _LOCATION_SPECS: dict[str, list[dict[str, Any]]] = {
             "name": "database",
             "required": False,
             "type": "str",
-            "help": "Database name. Falls back to the connection's default database when blank.",
+            "help": "Leave it empty to use the database of the storage account.",
         },
         {
             "name": "schema",
             "required": False,
             "type": "str",
-            "help": "Default schema within the database (optional).",
+            "help": "The schema with the tables. Leave it empty to use the default one.",
         },
     ],
 }

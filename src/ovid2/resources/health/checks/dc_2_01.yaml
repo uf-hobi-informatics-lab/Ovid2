@@ -2,26 +2,109 @@ id: "2.01"
 name: DC 2.01
 part: part2
 edc_table: Table IIIA
-description: More than 5% of a table's dates are in the future
-operator: future_date
+description: >-
+  More than 5% of records have future dates. Future dates are those after the
+  maximum refresh date in the HARVEST table
+operator: edc_ratio
 source_tables:
+  - DEMOGRAPHIC
+  - ENROLLMENT
   - ENCOUNTER
   - DIAGNOSIS
   - PROCEDURES
+  - DEATH
   - VITAL
   - LAB_RESULT_CM
   - PRESCRIBING
   - DISPENSING
-  - DEATH
+  - CONDITION
   - PRO_CM
   - MED_ADMIN
   - OBS_CLIN
   - OBS_GEN
+  - LDS_ADDRESS_HISTORY
   - IMMUNIZATION
-params: {}
+  - EXTERNAL_MEDS
+  - PAT_RELATIONSHIP
+params:
+  items:
+    - {table: DEMOGRAPHIC, field: BIRTH_DATE, of: {d: XTBL_L3_DATES, t: DEMOGRAPHIC, v: BIRTH_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: DEMOGRAPHIC, v: BIRTH_DATE, s: N}}
+    - {table: ENROLLMENT, field: ENR_START_DATE, of: {d: XTBL_L3_DATES, t: ENROLLMENT, v: ENR_START_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: ENROLLMENT, v: ENR_START_DATE, s: N}}
+    - {table: ENCOUNTER, field: ADMIT_DATE, of: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: FUTURE_DT_N},
+      over: {d: XTBL_L3_DATES, t: ENCOUNTER, v: ADMIT_DATE, s: N}}
+    - {table: ENCOUNTER, field: DISCHARGE_DATE, of: {d: XTBL_L3_DATES, t: ENCOUNTER, v: DISCHARGE_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: ENCOUNTER, v: DISCHARGE_DATE, s: N}}
+    - {table: DIAGNOSIS, field: ADMIT_DATE, of: {d: XTBL_L3_DATES, t: DIAGNOSIS, v: ADMIT_DATE, s: FUTURE_DT_N},
+      over: {d: XTBL_L3_DATES, t: DIAGNOSIS, v: ADMIT_DATE, s: N}}
+    - {table: DIAGNOSIS, field: DX_DATE, of: {d: XTBL_L3_DATES, t: DIAGNOSIS, v: DX_DATE, s: FUTURE_DT_N},
+      over: {d: XTBL_L3_DATES, t: DIAGNOSIS, v: DX_DATE, s: N}}
+    - {table: PROCEDURES, field: ADMIT_DATE, of: {d: XTBL_L3_DATES, t: PROCEDURES, v: ADMIT_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: PROCEDURES, v: ADMIT_DATE, s: N}}
+    - {table: PROCEDURES, field: PX_DATE, of: {d: XTBL_L3_DATES, t: PROCEDURES, v: PX_DATE, s: FUTURE_DT_N},
+      over: {d: XTBL_L3_DATES, t: PROCEDURES, v: PX_DATE, s: N}}
+    - {table: DEATH, field: DEATH_DATE, of: {d: XTBL_L3_DATES, t: DEATH, v: DEATH_DATE, s: FUTURE_DT_N},
+      over: {d: XTBL_L3_DATES, t: DEATH, v: DEATH_DATE, s: N}}
+    - {table: VITAL, field: MEASURE_DATE, of: {d: XTBL_L3_DATES, t: VITAL, v: MEASURE_DATE, s: FUTURE_DT_N},
+      over: {d: XTBL_L3_DATES, t: VITAL, v: MEASURE_DATE, s: N}}
+    - {table: LAB_RESULT_CM, field: LAB_ORDER_DATE, of: {d: XTBL_L3_DATES, t: LAB_RESULT_CM, v: LAB_ORDER_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: LAB_RESULT_CM, v: LAB_ORDER_DATE, s: N}}
+    - {table: LAB_RESULT_CM, field: SPECIMEN_DATE, of: {d: XTBL_L3_DATES, t: LAB_RESULT_CM, v: SPECIMEN_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: LAB_RESULT_CM, v: SPECIMEN_DATE, s: N}}
+    - {table: LAB_RESULT_CM, field: RESULT_DATE, of: {d: XTBL_L3_DATES, t: LAB_RESULT_CM, v: RESULT_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: LAB_RESULT_CM, v: RESULT_DATE, s: N}}
+    - {table: PRESCRIBING, field: RX_ORDER_DATE, of: {d: XTBL_L3_DATES, t: PRESCRIBING, v: RX_ORDER_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: PRESCRIBING, v: RX_ORDER_DATE, s: N}}
+    - {table: PRESCRIBING, field: RX_START_DATE, of: {d: XTBL_L3_DATES, t: PRESCRIBING, v: RX_START_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: PRESCRIBING, v: RX_START_DATE, s: N}}
+    - {table: DISPENSING, field: DISPENSE_DATE, of: {d: XTBL_L3_DATES, t: DISPENSING, v: DISPENSE_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: DISPENSING, v: DISPENSE_DATE, s: N}}
+    - {table: CONDITION, field: REPORT_DATE, of: {d: XTBL_L3_DATES, t: CONDITION, v: REPORT_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: CONDITION, v: REPORT_DATE, s: N}}
+    - {table: CONDITION, field: RESOLVE_DATE, of: {d: XTBL_L3_DATES, t: CONDITION, v: RESOLVE_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: CONDITION, v: RESOLVE_DATE, s: N}}
+    - {table: CONDITION, field: ONSET_DATE, of: {d: XTBL_L3_DATES, t: CONDITION, v: ONSET_DATE, s: FUTURE_DT_N},
+      over: {d: XTBL_L3_DATES, t: CONDITION, v: ONSET_DATE, s: N}}
+    - {table: PRO_CM, field: PRO_DATE, of: {d: XTBL_L3_DATES, t: PRO_CM, v: PRO_DATE, s: FUTURE_DT_N},
+      over: {d: XTBL_L3_DATES, t: PRO_CM, v: PRO_DATE, s: N}}
+    - {table: MED_ADMIN, field: MEDADMIN_START_DATE, of: {d: XTBL_L3_DATES, t: MED_ADMIN, v: MEDADMIN_START_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: MED_ADMIN, v: MEDADMIN_START_DATE, s: N}}
+    - {table: MED_ADMIN, field: MEDADMIN_STOP_DATE, of: {d: XTBL_L3_DATES, t: MED_ADMIN, v: MEDADMIN_STOP_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: MED_ADMIN, v: MEDADMIN_STOP_DATE, s: N}}
+    - {table: OBS_CLIN, field: OBSCLIN_START_DATE, of: {d: XTBL_L3_DATES, t: OBS_CLIN, v: OBSCLIN_START_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: OBS_CLIN, v: OBSCLIN_START_DATE, s: N}}
+    - {table: OBS_CLIN, field: OBSCLIN_STOP_DATE, of: {d: XTBL_L3_DATES, t: OBS_CLIN, v: OBSCLIN_STOP_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: OBS_CLIN, v: OBSCLIN_STOP_DATE, s: N}}
+    - {table: OBS_GEN, field: OBSGEN_START_DATE, of: {d: XTBL_L3_DATES, t: OBS_GEN, v: OBSGEN_START_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: OBS_GEN, v: OBSGEN_START_DATE, s: N}}
+    - {table: OBS_GEN, field: OBSGEN_STOP_DATE, of: {d: XTBL_L3_DATES, t: OBS_GEN, v: OBSGEN_STOP_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: OBS_GEN, v: OBSGEN_STOP_DATE, s: N}}
+    - {table: LDS_ADDRESS_HISTORY, field: ADDRESS_PERIOD_START, of: {d: XTBL_L3_DATES, t: LDS_ADDRESS_HISTORY,
+        v: ADDRESS_PERIOD_START, s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: LDS_ADDRESS_HISTORY,
+        v: ADDRESS_PERIOD_START, s: N}}
+    - {table: LDS_ADDRESS_HISTORY, field: ADDRESS_PERIOD_END, of: {d: XTBL_L3_DATES, t: LDS_ADDRESS_HISTORY,
+        v: ADDRESS_PERIOD_END, s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: LDS_ADDRESS_HISTORY, v: ADDRESS_PERIOD_END,
+        s: N}}
+    - {table: IMMUNIZATION, field: VX_RECORD_DATE, of: {d: XTBL_L3_DATES, t: IMMUNIZATION, v: VX_RECORD_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: IMMUNIZATION, v: VX_RECORD_DATE, s: N}}
+    - {table: IMMUNIZATION, field: VX_ADMIN_DATE, of: {d: XTBL_L3_DATES, t: IMMUNIZATION, v: VX_ADMIN_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: IMMUNIZATION, v: VX_ADMIN_DATE, s: N}}
+    - {table: EXTERNAL_MEDS, field: EXT_RECORD_DATE, of: {d: XTBL_L3_DATES, t: EXTERNAL_MEDS, v: EXT_RECORD_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: EXTERNAL_MEDS, v: EXT_RECORD_DATE, s: N}}
+    - {table: EXTERNAL_MEDS, field: EXT_PAT_START_DATE, of: {d: XTBL_L3_DATES, t: EXTERNAL_MEDS, v: EXT_PAT_START_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: EXTERNAL_MEDS, v: EXT_PAT_START_DATE, s: N}}
+    - {table: EXTERNAL_MEDS, field: EXT_PAT_END_DATE, of: {d: XTBL_L3_DATES, t: EXTERNAL_MEDS, v: EXT_PAT_END_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: EXTERNAL_MEDS, v: EXT_PAT_END_DATE, s: N}}
+    - {table: EXTERNAL_MEDS, field: EXT_END_DATE, of: {d: XTBL_L3_DATES, t: EXTERNAL_MEDS, v: EXT_END_DATE,
+        s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: EXTERNAL_MEDS, v: EXT_END_DATE, s: N}}
+    - {table: PAT_RELATIONSHIP, field: RELATIONSHIP_START, of: {d: XTBL_L3_DATES, t: PAT_RELATIONSHIP,
+        v: RELATIONSHIP_START, s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: PAT_RELATIONSHIP, v: RELATIONSHIP_START,
+        s: N}}
+    - {table: PAT_RELATIONSHIP, field: RELATIONSHIP_END, of: {d: XTBL_L3_DATES, t: PAT_RELATIONSHIP,
+        v: RELATIONSHIP_END, s: FUTURE_DT_N}, over: {d: XTBL_L3_DATES, t: PAT_RELATIONSHIP, v: RELATIONSHIP_END,
+        s: N}}
 metrics:
-  - TOTAL_ROWS
-  - FUTURE_DATE_ROWS
   - FUTURE_DATE_PCT
 exception_metrics:
   - FUTURE_DATE_PCT
@@ -36,8 +119,9 @@ remediation:
     after confirming the source clock / timezone is right.
   fixers: [future_date_to_null]
 doc_summary: >-
-  DC 2.01 (Table IIIA): the share of rows carrying a date later than the
-  report/refresh date must not exceed 5%.
+  DC 2.01 (Table IIIA): at most 5% of the filled values of a date field are
+  after the latest refresh date in HARVEST. Dates that may lie ahead
+  (enrollment end, order end, vaccine expiry) are not judged.
 doc_interpretation: >-
-  FUTURE_DATE_PCT above 5% (EXCEPTION) means future-dated records are common
-  enough to signal a systematic date error.
+  FUTURE_DATE_PCT above 5% (EXCEPTION) means the field often holds dates that
+  have not happened yet, for example scheduled visits.

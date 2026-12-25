@@ -50,6 +50,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
 {%- elif name == "close" -%}
 <svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+{%- elif name == "minus" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
 {%- elif name == "sun" -%}
 <svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m4.93 19.07 1.41-1.41"/><path d="m17.66 6.34 1.41-1.41"/></svg>
 {%- elif name == "moon" -%}
@@ -90,6 +92,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
 {%- elif name == "chevrons-down" -%}
 <svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><path d="m7 6 5 5 5-5"/><path d="m7 13 5 5 5-5"/></svg>
+{%- elif name == "chevrons-up" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/></svg>
+{%- elif name == "sort-az" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M20 8h-5"/><path d="M15 10V6.5a2.5 2.5 0 0 1 5 0V10"/><path d="M15 14h5l-5 6h5"/></svg>
+{%- elif name == "sort-za" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><path d="m3 16 4 4 4-4"/><path d="M7 4v16"/><path d="M15 4h5l-5 6h5"/><path d="M15 20v-3.5a2.5 2.5 0 0 1 5 0V20"/><path d="M20 18h-5"/></svg>
+{%- elif name == "refresh" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>
 {%- elif name == "layers" -%}
 <svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
 {%- elif name == "bucket" -%}
@@ -148,6 +158,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98"/><path d="M15.41 6.51l-6.82 3.98"/></svg>
 {%- elif name == "grip" -%}
 <svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg>
+{%- elif name == "align-left" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>
+{%- elif name == "align-center" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="5" y1="18" x2="19" y2="18"/></svg>
+{%- elif name == "align-right" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg>
+{%- elif name == "text-color" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><path d="M6 17 12 4l6 13"/><path d="M8.3 12h7.4"/></svg>
+{%- elif name == "droplet" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><path d="M12 3c-3.5 4-6 7-6 10.5a6 6 0 0 0 12 0C18 10 15.5 7 12 3z"/></svg>
+{%- elif name == "fill" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 14 14 4"/><path d="M8 20 20 8"/></svg>
 {%- elif name == "undo" -%}
 <svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg>
 {%- elif name == "redo" -%}
@@ -168,6 +190,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7"/><path d="M18 10.5c0 4-6 3-11.2 5.6"/></svg>
 {%- elif name == "check" -%}
 <svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+{%- elif name == "more" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+{%- elif name == "filter" -%}
+<svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><path d="M3 5h18"/><path d="M6 12h12"/><path d="M10 19h4"/></svg>
 {%- elif name == "maximize" -%}
 <svg xmlns="http://www.w3.org/2000/svg" {{ attrs|safe }}{{ klass|safe }} aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
 {%- elif name == "minimize" -%}

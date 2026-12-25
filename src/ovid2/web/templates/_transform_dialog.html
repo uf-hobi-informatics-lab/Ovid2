@@ -1,0 +1,62 @@
+{#
+  "Add a transform" — the Navigator's window for one field or one table
+  (static/udf_dialog.js fills it, POST /pipeline-packages/{p}/udfs:apply).
+
+  Three ways to say what happens (a formula, steps, a transform that
+  exists); only the chosen one shows (UI rule U1).
+#}
+{% import "_page.html" as page with context %}
+{% import "_form.html" as form with context %}
+{% call page.dialog("transform-dialog", "Add a transform", wide=True,
+                    help_text="It runs after duplicates are removed and before values are mapped. Python functions are not supported.") %}
+<form data-assistant-form="off">
+  <p class="pg-lead" data-tx-for></p>
+  {{ form.choice("tx_kind", [("computed", "A formula"), ("steps", "Steps"), ("library", "One that exists")], value="computed", label="What happens") }}
+  <div class="pb-form">
+    <div data-tx-kind="computed">
+      {% call form.fields() %}
+        {% call form.field("Column", for_id="tx-column", help_text="The column that is written. It is replaced when it already exists.") %}
+          <select id="tx-column" name="tx_column"></select>
+        {% endcall %}
+        {% call form.field("Type", for_id="tx-cast") %}
+          <select id="tx-cast" name="tx_type"><option value="">As it comes out</option>{% for t in ("string", "int", "bigint", "double", "date", "timestamp", "boolean") %}<option>{{ t }}</option>{% endfor %}</select>
+        {% endcall %}
+        {% call form.field("Formula", for_id="tx-expr", wide=True, help_text="Spark SQL for one row at a time, such as coalesce(nullif(upper(trim(SEX)), ''), 'UN'). It cannot read other rows or other tables.") %}
+          <textarea id="tx-expr" class="mono" rows="3" spellcheck="false" aria-autocomplete="list"></textarea>
+          <div class="pb-words" data-tx-words></div>
+          <p class="pg-status" data-tx-check role="status"></p>
+        {% endcall %}
+      {% endcall %}
+    </div>
+    <div data-tx-kind="steps" hidden></div>
+    <div data-tx-kind="library" hidden>
+      {% call form.fields() %}
+        {% call form.field("Transform", for_id="tx-chain", wide=True) %}
+          <select id="tx-chain" name="tx_transform"></select>
+          <p class="pg-status" data-tx-about></p>
+        {% endcall %}
+      {% endcall %}
+    </div>
+    {% call form.fields() %}
+      {% call form.field("Use it for", for_id="tx-scope") %}
+        <select id="tx-scope" name="tx_scope"><option value="table"></option><option value="all_tables">Every table</option></select>
+      {% endcall %}
+      {% call form.field("Keep it", for_id="tx-save", help_text="A transform with a name can be used again. One of this package replaces the one of the same name under Transforms, for this package only.", attrs={"data-tx-keep": ""}) %}
+        <select id="tx-save" name="tx_keep">
+          <option value="inline">Without a name, in this package</option>
+          <option value="pipeline">With a name, in this package</option>
+          <option value="library">With a name, for every package</option>
+        </select>
+      {% endcall %}
+      {% call form.field("Name", for_id="tx-name", required=True, help_text="Lower-case letters, digits and underscores. It starts with a letter.", attrs={"data-tx-named": "", "hidden": True}) %}
+        <input type="text" id="tx-name" pattern="[a-z][a-z0-9_]*" maxlength="64" autocomplete="off" spellcheck="false">
+      {% endcall %}
+      {% call form.field("Description", for_id="tx-about", attrs={"data-tx-named": "", "hidden": True}) %}
+        <input type="text" id="tx-about" autocomplete="off">
+      {% endcall %}
+    {% endcall %}
+  </div>
+  <ul class="flash error pg-errors" data-tx-errors role="alert" hidden></ul>
+  {{ page.dialog_actions("Add", attrs={"data-tx-add": ""}) }}
+</form>
+{% endcall %}

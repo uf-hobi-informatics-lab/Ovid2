@@ -2,38 +2,44 @@ id: "1.18"
 name: DC 1.18
 part: part1
 edc_table: Table ID
-description: A CDM table has no valid data-refresh date
-operator: refresh_date_present
+description: >-
+  Table refresh dates are not documented in the HARVEST table for populated
+  tables
+operator: edc_refresh_dates
 source_tables:
+  - HARVEST
   - DEMOGRAPHIC
   - ENROLLMENT
   - ENCOUNTER
   - DIAGNOSIS
   - PROCEDURES
+  - DEATH
   - VITAL
   - LAB_RESULT_CM
   - PRESCRIBING
   - DISPENSING
-  - DEATH
   - CONDITION
   - PRO_CM
+  - PCORNET_TRIAL
   - DEATH_CAUSE
+  - PROVIDER
   - MED_ADMIN
   - OBS_CLIN
   - OBS_GEN
-  - IMMUNIZATION
+  - HASH_TOKEN
   - LDS_ADDRESS_HISTORY
+  - IMMUNIZATION
   - LAB_HISTORY
+  - EXTERNAL_MEDS
+  - PAT_RELATIONSHIP
 params:
-  exclude:
-    - EXTERNAL_MEDS
-    - PAT_RELATIONSHIP
+  exclude: [HARVEST, LAB_HISTORY, EXTERNAL_MEDS, PAT_RELATIONSHIP]
 metrics:
   - MISSING_REFRESH_DATE_FLAG
 exception_metrics:
   - MISSING_REFRESH_DATE_FLAG
 thresholds:
-  missing_refresh_date_flag_eq: 1
+  missing_refresh_date_flag_ge: 1
 enabled: true
 severity: warning
 applies_to_cdms: [pcornet_7_0]
@@ -42,8 +48,8 @@ remediation:
     A table has no valid refresh date in HARVEST. Populate the HARVEST
     *_REFRESH_DATE columns for every delivered table.
 doc_summary: >-
-  DC 1.18 (Table ID): every populated CDM table exposes at least one
-  resolvable event/refresh date, so a data-refresh date can be derived.
+  DC 1.18 (Table ID): HARVEST has a refresh date for every table that holds
+  records. Empty tables need none.
 doc_interpretation: >-
-  MISSING_REFRESH_DATE_FLAG=1 (EXCEPTION) means the table has no parseable
-  date and its refresh date resolves to N/A.
+  MISSING_REFRESH_DATE_FLAG=1 (EXCEPTION) means HARVEST gives no refresh date
+  for a populated table.

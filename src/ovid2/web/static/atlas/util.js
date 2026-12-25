@@ -22,7 +22,7 @@ export async function api(method, path, body) {
   if (!r.ok || r.status === 202) {
     const d = data && data.detail;
     const msg = typeof d === "string" ? d : d && d.status === "awaiting_approval"
-      ? "Awaiting human approval (" + d.approval_id + ") — approve it on the Approvals page, then retry."
+      ? window.Ovid2Words.waiting(d.approval_id)
       : d && d.status === "overwrite_required" ? "overwrite_required"
       : JSON.stringify(d || data || r.statusText);
     const err = new Error(msg);
@@ -74,14 +74,19 @@ export function itemElapsed(row, frozenAtMs) {
   return base;
 }
 
-/* Short local date-time of an ISO stamp: "14:05" today, else "Nov 28 14:05". */
-export function fmtWhen(ts) {
-  const ms = parseTs(ts);
-  if (ms == null) return "";
-  const d = new Date(ms), now = new Date(serverNow());
-  const hm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-  if (d.toDateString() === now.toDateString()) return hm;
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " " + hm;
+/* "Today 2:04 AM" — dates and run statuses read like on every other page. */
+export const fmtWhen = (ts) => (ts ? window.Ovid2Words.when(ts, serverNow()) : "");
+
+const STATUS_WORDS = { idle: "Not run yet", pending: "Waiting", paused: "Paused", completed: "Succeeded", passed: "Passed", exception: "Exceptions" };
+export const statusWord = (s) => STATUS_WORDS[s] || window.Ovid2Words.runStatus(s).label;
+
+/* A named field, the same parts as ``form.field`` (templates/_form.html). */
+let fieldSeq = 0;
+export function fieldHtml(label, control, { help = "", required = false, wide = false, attrs = "" } = {}) {
+  const id = "nv-f" + (fieldSeq += 1);
+  return '<div class="pg-field' + (wide ? " pg-field--wide" : "") + '"' + (attrs ? " " + attrs : "") + '><div class="pg-field-label"><label for="' + id + '">' + esc(label) + "</label>" +
+    (required ? '<span class="pg-required" aria-hidden="true" title="Needed">*</span>' : "") + (help ? " " + tip(help) : "") + "</div>" +
+    control.replace(/<(select|input|textarea)\b/, '<$1 id="' + id + '"') + "</div>";
 }
 
 export function debounce(fn, ms) {

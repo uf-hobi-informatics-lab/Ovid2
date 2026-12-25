@@ -1,80 +1,49 @@
 {% extends "base.html" %}
-{% block title %}Engine {{ engine.name }} &mdash; Ovid2{% endblock %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% block title %}{{ engine.name }} &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_help.html" as help %}
+{#
+  One engine — an item page (rule U4): facts, the pipelines that run on it,
+  and its settings. Secrets are named, never shown.
+#}
 <section class="page">
-  <p><a href="/engines">&larr; all engines</a></p>
-  <h1>Engine: <span class="mono">{{ engine.name }}</span></h1>
+  {% call page.header(engine.name, parent="Engines", parent_url="/engines", item=True) %}
+    {% call page.menu("More for " ~ engine.name, item=engine.name) %}
+      {{ page.menu_post("Delete", "/engines/" ~ engine.name ~ "/delete", "trash",
+                        confirm="Delete engine " ~ engine.name ~ "?", danger=True) }}
+    {% endcall %}
+    <a href="/engines/{{ engine.name }}/edit" class="button">{{ icons.icon("edit", size=16) }} Edit</a>
+    {{ page.post_button("Test", "/engines/" ~ engine.name ~ "/test", "activity", busy="Testing…") }}
+  {% endcall %}
+  {% if test_result %}{{ page.tested(test_result) }}{% endif %}
 
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  {% call page.facts() %}
+    {{ page.fact("Type", engine.type | type_name) }}
+    {{ page.fact("Set to", engine.name | engine_setup) }}
+    {% call page.fact("Secret") %}{% if engine.secret_ref %}<a href="/secrets/{{ engine.secret_ref }}/edit">{{ engine.secret_ref }}</a>{% else %}None{% endif %}{% endcall %}
+  {% endcall %}
 
-  <table class="kv-table">
-    <tbody>
-      <tr><th>Type</th><td>{{ engine.type }}</td></tr>
-      <tr><th>Path</th><td class="mono small">{{ engine.path }}</td></tr>
-      <tr><th>Secret ref</th><td class="mono">{{ engine.secret_ref or '(none)' }}</td></tr>
-    </tbody>
-  </table>
-
-  <h2>Arguments</h2>
-  {% if engine.args %}
-    <table class="kv-table">
-      <thead><tr><th>Key</th><th>Value</th></tr></thead>
-      <tbody>
-        {% for k, v in engine.args.items() %}
-          <tr><td class="mono">{{ k }}</td><td class="mono small">{{ v }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  {% else %}
-    <p class="empty">
-      No overrides &mdash; the engine uses the built-in defaults for
-      <code>{{ engine.type }}</code>.
-    </p>
-  {% endif %}
-
-  <h2>Secrets {% call help.tip_block() %}Values are masked. Edit the engine to change them.{% endcall %}</h2>
-  {% if engine.secrets %}
-    <table class="kv-table">
-      <thead><tr><th>Key</th><th>Value</th></tr></thead>
-      <tbody>
-        {% for k, v in engine.secrets.items() %}
-          <tr><td class="mono">{{ k }}</td><td class="mono small">{{ v }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  {% else %}
-    <p class="empty">No secret fields configured.</p>
-  {% endif %}
-
-  <div class="page-actions">
-    <a href="/engines/{{ engine.name }}/edit" class="button primary">Edit</a>
-    <form action="/engines/{{ engine.name }}/test" method="post" style="display: inline;">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="button" data-busy-label="Testing…">Test engine</button>
-    </form>
-    <form action="/engines/{{ engine.name }}/delete" method="post" style="display: inline;"
-          onsubmit="return confirm('Delete engine {{ engine.name }}?')">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="button danger">Delete</button>
-    </form>
-  </div>
-
-  {% if test_result %}
-    <h2>Test result</h2>
-    <div class="flash {% if test_result.ok %}ok{% else %}error{% endif %}">
-      <strong>{{ test_result.code }}</strong>: {{ test_result.message }}
-    </div>
-    {% if test_result.detail %}
-      <table class="kv-table">
-        <thead><tr><th>Key</th><th>Value</th></tr></thead>
-        <tbody>
-          {% for k, v in test_result.detail.items() %}
-            <tr><td class="mono">{{ k }}</td><td class="mono small">{{ v }}</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+  {% call page.section("Pipelines that run on it") %}
+    {% if pipelines %}
+    {% call page.lines("Pipelines that run on it") %}
+      {% for p in pipelines %}
+      {{ page.line(p.name, "/pipelines/" ~ p.name, facts=(kind_spec(p.kind).label or p.kind, p | starts),
+                   badge=page.badge("Enabled", "is-on") if p.enabled else page.badge("Disabled", "is-off")) }}
+      {% endfor %}
+    {% endcall %}
+    {% else %}
+    <p class="pg-none">No pipeline names it yet.</p>
     {% endif %}
+  {% endcall %}
+
+  {% call page.section("Settings") %}
+    {% if not engine.args %}<p class="pg-none">Every setting is at its default.</p>{% endif %}
+    {{ page.settings(engine.args, fields, engine.secrets, more=[("File", engine.path)]) }}
+  {% endcall %}
+
+  {% if test_result and test_result.detail %}
+  {% call page.section("Test result") %}{{ page.settings(test_result.detail) }}{% endcall %}
   {% endif %}
 </section>
 {% endblock %}

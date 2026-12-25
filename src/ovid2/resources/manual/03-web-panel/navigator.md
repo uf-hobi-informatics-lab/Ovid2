@@ -1,37 +1,38 @@
 ---
 title: Navigator
-summary: The whole workspace as a board, one line per workflow and per pipeline, fitted to the page — to navigate, edit, run, pause and watch every pipeline without leaving the page.
+summary: The whole workspace as a board, one line per workflow and per pipeline, with the past runs of each — to navigate, edit, run, pause and watch every pipeline without leaving the page.
 audience: [user, developer, researcher]
 ---
 
 **Build → Navigator** (`/navigator`) draws the whole setup of your
 workspace as one board. Everyone in the workspace sees the same board.
-Nothing on it reads data until you ask for sample rows. The navigator is
+Nothing on it reads data until you ask for sample rows. The board is
 always dark, whatever theme the rest of the panel uses.
 
 ## The three layers
 
 Ovid2 keeps *where data lives*, *what computes it* and *what is computed*
-independent. The navigator keeps them as three layers:
+independent. The Navigator keeps them as three layers. **Show → Parts**
+hides or shows each:
 
-| Layer | Holds |
-| --- | --- |
-| **algorithms** | workflows, pipeline packages (formatter → … → fix specs), and the saved pipelines (run configs) |
-| **compute** | engines — saved engine configs and the built-in types a pipeline uses |
-| **storage** | output locations, input locations, and the storage accounts that hold them |
+| Layer | *Show → Parts* | Holds |
+| --- | --- | --- |
+| **algorithms** | Type and package | workflows, pipeline packages (formatter → … → fix specs), and the saved pipelines (run configs) |
+| **compute** | Engine | engines — saved engine configs and the built-in types a pipeline uses |
+| **storage** | Input and output | output locations, input locations, and the storage accounts that hold them |
 
 ## A pipeline line
 
 Every saved pipeline is one **line**, read left to right:
 
 ```
-[⏱ cron 0 3 * * *] ── [▤ lake:raw/demo] ── ┃● demo_etl             04:12  ‖ ■┃ ── [▤ lake:cdm/demo]
+[⏱ Daily 3:00 AM] ── [▤ lake:raw/demo] ── ┃● demo_etl             04:12  ‖ ■┃ ── [▤ lake:cdm/demo]
                                           ┃  ETL example_pcornet · duckdb  3/12 tables┃
 ```
 
 | Part | Shows |
 | --- | --- |
-| **trigger** (left end) | how the pipeline starts: *manual*, *cron …*, *every 15m* or *watch*, with the next fire time. Struck through when the pipeline is disabled. Click it to change the trigger |
+| **trigger** (left end) | what starts the pipeline, in words: *On demand*, *Daily 3:00 AM*, *Every 15 minutes* or *When new data arrives*, and when it starts next. Faded when the pipeline is disabled. Click it to change the trigger |
 | **input** / **output** | the exact locations it reads and writes: a raised chip with a storage icon, marked **IN** (teal) or **OUT** (amber), the *account:* on the first line and the path on the second. *per run* (flat, dashed) when the location is chosen at run time; dimmed when it no longer exists |
 | **the rectangle** | a raised blue box, so a pipeline stands out from the grey workflow parts. On the left: a status **dot** (hollow = never ran), the name, and under it the **algorithm** — the run kind (its shape and colour: the shape is the kind, the colour is the engine type) and the package — and the **engine**. On the right: the **clock** with **‖ pause** / **■ stop** (or **▶ run**), and the **table count** on its own line under them |
 
@@ -69,18 +70,18 @@ rows is easy to tell from its neighbours:
 
 | Group | Shows |
 | --- | --- |
-| ⛓ **Workflows** | one line per workflow: a head panel (name, status, ▶ run workflow, and *3 steps · cron · last ✓ done*), then the workflow's **trigger** and its steps. A straight chain sits on one line, each step a two-line rectangle. Where a step writes what the next reads, the two meet at one location printed once; steps that pass no data are separated by a dotted *after* gap. A workflow that branches is laid out the way it links its steps (*data* solid, *after* dashed, failure ✗ red, *always* ∀, *otherwise* "else", an **any** badge on a step that joins with *any*) |
+| ⛓ **Workflows** | one line per workflow: a head panel (name, status, ▶ run workflow, and a line such as *3 steps, daily 10:00 PM, last run succeeded*), then the workflow's **trigger** and its steps. A straight chain sits on one line, each step a two-line rectangle. Where a step writes what the next reads, the two meet at one location printed once; steps that pass no data are separated by a dotted *after* gap. A workflow that branches is laid out the way it links its steps (*data* solid, *after* dashed, failure ✗ red, *always* ∀, *otherwise* "else", an **any** badge on a step that joins with *any*) |
 | ● **Pipelines** | one line per saved pipeline that no workflow uses |
 | ◫ **Storage accounts** | the storage accounts, the way into the Data Space |
 | ∅ **Not used** | packages and engines no pipeline uses |
 
-The lines always **fit the page**. They share the canvas height and are
-re-fitted when you resize the window, the panel or the side panel. A
-pipeline rectangle always has two rows (name, then run kind · package ·
-engine on the left; clock and table count on the right); a tall line adds
-the running table and its stage chain. With many lines each keeps its two
-rows and the list scrolls, inside the canvas. Only a line you fold is drawn
-as a single row.
+Every line has the **same height**, with two workflows on the board or
+forty: a small board leaves room free, a long one scrolls inside the canvas.
+A pipeline rectangle always has two rows (name, then run kind · package ·
+engine on the left; clock and table count on the right). A workflow with
+steps side by side is as many rows tall as it needs. Lines are in
+alphabetical order in their group and **keep their place** while they run;
+**Running** (`r`) takes you to the one that is running.
 
 Nothing on a line is cut short. Every part — a workflow or step name, a
 package, an engine, a location — is as wide as its whole text. A workflow
@@ -88,47 +89,68 @@ too wide for the canvas extends to the right: use the scroll bar under the
 board (or Shift + mouse wheel). The workflow's name stays in view on the
 left while you scroll.
 
+### Past runs
+
+**Runs** on a workflow or pipeline line lists its earlier runs under it,
+newest first. Click it again to hide them.
+
+- A **workflow** run shows its date, state and length, then one box per step
+  with that step's state and time. The boxes are the steps the workflow had
+  *in that run*, also when you changed the workflow afterwards.
+- A **pipeline** run shows its date, state, length and how many tables were
+  done.
+- Click the date to open the run's page. Click a step to open that step's run
+  in the bottom panel.
+- **Show older** adds five more. A run that is going on is the first row and
+  keeps itself up to date.
+
+To hide the past runs of the whole board, and the **Runs** buttons, clear
+**Past runs** under **Show**. What you opened is kept in this browser.
+
 ### Collapsing
 
 Every **group**, every **line** and every **section of the bottom panel**
 has its own ▾ button: folding one leaves the others as they are. A folded
-line keeps one row (the dot, the name, the clock, the buttons). **collapse
-all** (bar) folds every line at once and turns into **expand all**. Your
+line keeps one row (the dot, the name, the clock, the buttons). **Collapse
+all** folds every line at once and turns into **Expand all**. Your
 choices are kept in this browser and come back the next time you open the
 page.
 
-### The bar
+### The title row
 
-- **running on top** (key `t`, on by default) floats every line with a
-  running, queued or paused job to the top of its group.
-- **Layer buttons** (or keys `1` `2` `3`) show or hide a layer's parts.
-  Double-click a layer button (or Alt-click it) to show only that layer.
-- **Find** (`/`) dims every card that does not match. Press Enter to scroll
-  to and open the first hit.
-- **running** (`r`) opens the first running pipeline. **clear** (`c`)
-  clears the search and highlights.
+- **Find** (`/`) dims everything that does not match. Press Enter to go to
+  the first hit and open it.
+- **Running** (`r`) opens the first running pipeline.
+- **Collapse all** / **Expand all** folds or opens every line.
+- **Show** holds what the board draws:
+  - **Parts** (keys `1` `2` `3`): the three layers. Double-click one to see
+    only that one.
+  - **Marks**: see [Marks](#marks).
+  - **Past runs** (on at the start): the **Runs** button on every line. See
+    [Past runs](#past-runs).
+  - **Saved view**, **Save view** and **Clear** (`c`), which clears the
+    search and the marks.
 
 ## The bottom panel
 
 Click a pipeline (or press Enter on it) to open the **panel** under the
-board. Drag its top edge to resize it, ▢ maximises it and ▁ collapses it;
-selecting something opens it again at the size you left it. A pipeline has
-three tabs:
+board. Drag its top edge to resize it. The buttons at its right end give it
+the whole page or fold it away. Its tabs depend on what you chose:
 
-| Tab | Shows |
-| --- | --- |
-| **run** | the run history and the chosen run (see below) |
-| **algorithm & transforms** | what the pipeline runs (see below) |
-| **input · output · engine** | where it reads, where it writes, what it runs on, and its trigger (see below) |
-
-Other cards (locations, storage accounts, engines, packages, workflows)
-open their own tabs: **overview**, **data space** (browse, a table's
-columns and row count, **load sample rows**), **lanes** and **edit**.
-**ask steward** asks Agent Ovid about the selection.
+| Tab | For | Shows |
+| --- | --- | --- |
+| **Overview** | everything but pipelines | what it is, and what it is used for |
+| **Run** | pipelines | its runs, and the chosen run (see below) |
+| **Steps** | pipelines | what the pipeline runs (see below) |
+| **Input and output** | pipelines | where it reads and writes, its engine and what starts it (see below) |
+| **Fields** | packages | the [fields of each table](#fields-and-specs) and what happens to them |
+| **Data** | storage accounts, locations | what is in there; for a table its columns and rows, and **Show sample rows** |
+| **Edit** | what can be edited here | its settings |
+| **Ask Agent Ovid** | everything | sends the selection to the assistant |
 
 The address bar is a deep link: `/navigator?node=config:<name>&tab=run`.
 The old navigator links (`/navigator?p=<package>&t=<table>&f=<FIELD>`) open
-that package's lanes.
+that package's fields.
 
 ### Run
 
@@ -139,8 +161,8 @@ again goes back to following it. A running run's row has a moving bar.
 
 The right side shows the chosen run:
 
-- its time, status and clock, with **▶ start** (run now), **‖ pause** and
-  **■ stop**;
+- its time, state and clock, with **▶** (run now), **‖** (pause) and
+  **■** (stop);
 - **tables**: one row per table with its status and time; click one to see
   its stage chain;
 - the **chain** `R › F › D › T › M › X › W` of a table;
@@ -168,22 +190,22 @@ engine does the real work during **write**. Clocks use the server's times,
 so every member sees the same numbers. Turn on *reduce motion* in your
 system settings to stop every animation.
 
-### Algorithm & transforms
+### Steps
 
-- **pipeline type** — the run kind (read only: another kind is a new
-  pipeline) and the **package** it runs. Pick another package and press
-  **use**; the switch is checked against the engine's capabilities first.
-- **transformations** — the transform chains assigned to each table
-  (`transforms/assignments.yaml`, *every table* = `*`). **assign** adds a
-  chain from your library, the shipped library or the package; **remove**
-  drops one. Generated legacy ports are read-only.
-- **fields & functions** — a table's field lanes, the spec editor, and the
-  UDF buttons (see below).
+- The **type** (read only: another type is a new pipeline) and the
+  **package** it runs. Choose another package and press **Use this
+  package**; the switch is checked against the engine's capabilities first.
+- **Transforms**: what is used for each table
+  (`transforms/assignments.yaml`, *every table* = `*`). **Add** takes one
+  from your library, the shipped library or the package; **Remove** drops
+  one. Generated legacy ports are read-only.
+- **Fields**: a table's fields with the steps that write them, the spec
+  editor, and **Add a transform** (see below).
 
-### Input · output · engine
+### Input and output
 
-The **input** and **output** are chosen on a graphical **Data Space
-picker**: the workspace's storage accounts as a tree you open level by
+The **input** and **output** are chosen on a **Data Space picker**: the
+workspace's storage accounts as a tree you open level by
 level. What you can choose depends on the storage:
 
 | Storage | You can choose |
@@ -192,11 +214,11 @@ level. What you can choose depends on the storage:
 | a folder store (disc, S3, Azure Blob, GCS) | any folder, the account root included |
 | Microsoft Access | a database file — as an input only, it is read-only |
 
-Read-only storage is not offered for the output. Pressing **use** checks
+Read-only storage is not offered for the output. Pressing **Use** checks
 the choice (the engine can read and write that storage, the output is
 writable) and reuses or creates the matching location. The middle column
-sets the **engine**, the **trigger** (manual, cron, interval, watch) and
-whether the pipeline is enabled. **save** keeps the changes; nothing is
+sets the **engine**, what **starts** the pipeline and whether it is
+enabled. **Save** keeps the changes; nothing is
 written before. This needs the manage-config capability. If another member
 has the pipeline open in an editor, you see *"X is editing this right
 now"* — a soft lock: you can still save.
@@ -214,11 +236,11 @@ is checked:
 
 A refused drop shakes red and the reason is shown at the bottom right.
 
-## Field lanes and specs
+## Fields and specs
 
-In a package's **lanes** tab, hover a field to see its **blast radius**: every
+In a package's **Fields** tab, hover a field to see its **blast radius**: every
 step that reads it and every field those steps write, transitively. Click a
-chip and the spec editor opens beside the lanes:
+step and the spec editor opens beside the fields:
 
 - **Step details** shows what the step writes and reads, the reference
   tables it uses, and the document and path that define it.
@@ -227,7 +249,7 @@ chip and the spec editor opens beside the lanes:
   step's formatter, mapper, transform chain, assignments or fixer chain,
   scrolled to that step.
 
-Saving refreshes the tree and the lanes. Python sources open in a
+Saving refreshes the fields. Python sources open in a
 read-only viewer at the matching line. These are custom formatters,
 generated legacy formatters and vendored legacy fixer scripts.
 
@@ -237,53 +259,54 @@ package is read-only here.
 
 ## Applying your own UDF
 
-On an editable package, **+ UDF for &lt;table&gt;** (above the lanes) or
-**+ƒ** / **Apply UDF to &lt;FIELD&gt;** opens the UDF dialog. A UDF is
+On a package you may change, **Add a transform** (for the table), or **+ƒ**
+next to a field, opens a window for it. A UDF is
 *declarative*: library functions and a checked Spark-SQL expression.
 Python UDFs are not supported.
 
 | Kind | You give |
 | --- | --- |
-| **Computed column** | a column and a row expression, e.g. `coalesce(nullif(upper(trim(SEX)), ''), 'UN')`. The expression is checked as you type against the allow-list of built-in functions: no sub-queries, aggregates or unknown functions. A warning flags names that are not columns of the table. Column and function names autocomplete. |
-| **Chain of functions** | `trim`, `to_upper`, `regex_replace`, `null_if`, `default_value`, `cast`, …, with the field pre-selected. |
-| **Existing chain** | a chain from your library, the shipped library or this package. **Used by** lists every pipeline · table it is assigned to and the fields it writes. |
+| **A formula** | a column and a row expression, e.g. `coalesce(nullif(upper(trim(SEX)), ''), 'UN')`. The expression is checked as you type against the allow-list of built-in functions: no sub-queries, aggregates or unknown functions. A warning flags names that are not columns of the table. Column and function names autocomplete. |
+| **Steps** | `trim`, `to_upper`, `regex_replace`, `null_if`, `default_value`, `cast`, …, with the field pre-selected. |
+| **One that exists** | a transform from your library, the shipped library or this package, with everything it is used for already and the fields it writes. |
 
-Then choose where the UDF is kept:
+Then choose where to **keep it**:
 
-- **inline** — an anonymous entry in this package's
+- **without a name, in this package** — an entry in this package's
   `transforms/assignments.yaml`;
-- **private** — a named chain in `transforms/<name>.yaml`;
-- **library** — your transform library (`$XDG_CONFIG_HOME/ovid2/transforms`),
+- **with a name, in this package** — a transform in `transforms/<name>.yaml`;
+- **with a name, for every package** — your transform library (`$XDG_CONFIG_HOME/ovid2/transforms`),
   reusable by every pipeline.
 
-Finally pick the scope: **this table** or **every table** (`*`). UDFs run
-in the *transform* stage, after deduplicate and before map. Applying needs
-the manage-config capability. Everything is validated before anything is
+Finally choose what to use it for: this table or every table (`*`). It runs
+in the *transform* stage, after deduplicate and before map. This needs the
+manage-config capability. Everything is validated before anything is
 written. The same action is available to agents as
 `POST /api/v1/pipeline-packages/{p}/udfs:apply`.
 
-## Overlays
+## Marks
 
-**overlays** (bar) adds these views to the board:
+**Show → Marks** adds these to the board:
 
-| Overlay | Shows |
+| Mark | Shows |
 | --- | --- |
-| **heat** | median run time and failures per pipeline and per table over 30 days |
-| **data health** | the latest failed health checks pinned to the locations and tables they flag. In the lanes, a *fix:* button opens the fix chain the check recommends |
-| **changed since last success** | anything edited after a pipeline last ran cleanly — the pipeline, its package, its engine, its locations or their storage account |
-| **who is here** | avatars of the other members, in the board's top corner and on the cards they look at. Orange means editing |
+| **Run times** | the usual run time, and how often it failed, per pipeline and per table over 30 days |
+| **Data checks** | the failed checks of the latest health run, at the locations and tables they are about. Under **Fields**, a *fix:* button opens the fixes the check recommends |
+| **Changes** | what was edited after a pipeline last succeeded: the pipeline, its package, its engine, its locations or their storage account |
+| **People** | the other people on this page, and what they look at. Orange means editing |
 
 **Blast radius**: shift-click a card (or hold Alt while hovering it) to dim
 everything that is *not* downstream of it. Esc clears it.
 
-**Saved views** keep the layers, *running on top*, pinned cards, overlays
-and the panel size (what you folded stays in your browser only). Everyone in the workspace can open them. Saving one needs
+**Saved views** keep the parts, the marks, the order, pinned parts and the
+panel size (what you folded stays in your browser only). Everyone in the
+workspace can open them. Saving one needs
 manage-config. You can delete only the views you created.
 
-## Ask the Steward
+## Ask Agent Ovid
 
-Pin cards with `p` to add them to the context, then use **ask steward**,
-or just type in the assistant panel. On this page the panel sends the
+Pin parts with `p` to add them to the question, then use **Ask Agent
+Ovid**, or just type in the assistant panel. On this page the panel sends the
 selection, pinned cards, open tab and live job ids (ids only). Agent Ovid
 then reads what it needs through the `atlas_*` tools: metadata and links
 only, never row values or secrets.

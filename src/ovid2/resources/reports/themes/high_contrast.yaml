@@ -15,4 +15,5 @@ palette: ["#0000c8", "#c80000", "#006400", "#000000", "#8b008b", "#b35900"]
 sequential: darkblue
 diverging: redblue
 status: {passed: "#006400", exception: "#c80000", error: "#8b008b", skipped: "#555555", not_applicable: "#999999", warning: "#b35900"}
+highlight: {required: "#c80000", investigative: "#0000c8", obfuscated: "#b35900"}
 sizes: {base: 13, title: 24, heading: 17, axis: 12}

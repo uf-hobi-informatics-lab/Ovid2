@@ -165,7 +165,7 @@ def test_delete_refuses_when_referenced_by_settings(isolated_xdg: Path) -> None:
     settings.defaults.engine = "referenced"
     settings_svc.save_settings(settings)
 
-    with pytest.raises(engines_svc.EngineError, match=r"settings\.defaults\.engine"):
+    with pytest.raises(engines_svc.EngineError, match="the default engine in Settings"):
         engines_svc.delete_engine("referenced")
 
 
@@ -173,7 +173,7 @@ def test_delete_refuses_when_referenced_by_settings(isolated_xdg: Path) -> None:
 def test_delete_missing_raises(isolated_xdg: Path) -> None:
     from ovid2.web.services import engines_svc
 
-    with pytest.raises(engines_svc.EngineError, match="not found"):
+    with pytest.raises(engines_svc.EngineError, match="There is no engine called"):
         engines_svc.delete_engine("does_not_exist")
 
 
@@ -531,3 +531,41 @@ def test_test_engine_timeout_returns_timeout_code(
     assert report.ok is False
     assert report.code == "timeout"
     assert "argv" in report.detail
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("kind", "args", "text"),
+    [
+        ("pyspark", {}, "Default settings"),
+        (
+            "pyspark",
+            {
+                "spark.driver.memory": "32g",
+                "spark.executor.memory": "48g",
+                "spark.executor.cores": "8",
+            },
+            "Driver 32g, executors 48g, 8 cores each",
+        ),
+        # A value never gets a capital of its own.
+        ("pyspark", {"master_url": "local[4]"}, "Runs on local[4]"),
+        ("duckdb", {"threads": 4, "memory_limit": "8GB"}, "4 threads, 8GB of memory"),
+        (
+            "snowpark",
+            {"account": "demo", "warehouse": "LOAD_WH"},
+            "Account demo, warehouse LOAD_WH",
+        ),
+    ],
+)
+def test_setup_text_says_what_is_set(
+    isolated_xdg: Path, kind: str, args: dict[str, object], text: str
+) -> None:
+    import json
+
+    from ovid2.web.services import engines_svc
+
+    folder = isolated_xdg / "config" / "ovid2" / "engines"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "one.json").write_text(json.dumps({"type": kind, "args": args}), encoding="utf-8")
+    assert engines_svc.setup_text("one") == text
+    assert engines_svc.setup_text("missing") == ""

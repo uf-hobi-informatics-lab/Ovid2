@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ovid2.reports.render._common import chart_png, chart_svg
+from ovid2.reports.render._common import chart_png, chart_svg, full_titles
 
 __all__ = ["write_images", "write_json", "write_markdown_zip"]
 
@@ -111,7 +111,7 @@ def write_markdown_zip(model: Mapping[str, Any], path: Path) -> Path:
             elif r == "table":
                 t = b["table"]
                 if t["rows"]:
-                    lines.append("| " + " | ".join(c["title"] for c in t["columns"]) + " |")
+                    lines.append("| " + " | ".join(full_titles(t)) + " |")
                     lines.append("|" + "---|" * len(t["columns"]))
                     for row in t["rows"]:
                         lines.append(

@@ -11,6 +11,7 @@ from ovid2.reports.render._common import (
     FONT_SCALE,
     SPACER_PT,
     chart_png,
+    flag_colors,
     md_blocks,
     note_byline,
     note_tone_color,
@@ -80,6 +81,12 @@ def write_docx(model: Mapping[str, Any], path: Path) -> Path:
         shd.set(qn("w:color"), "auto")
         shd.set(qn("w:fill"), hex_.lstrip("#"))
         tc_pr.append(shd)
+
+    def repeat_header(row: Any) -> None:
+        """Repeat ``row`` at the top of every page the table runs over."""
+        mark = OxmlElement("w:tblHeader")
+        mark.set(qn("w:val"), "true")
+        row._tr.get_or_add_trPr().append(mark)
 
     def md(text: str, b: Mapping[str, Any] | None = None) -> None:
         for blk in md_blocks(text):
@@ -235,22 +242,53 @@ def write_docx(model: Mapping[str, Any], path: Path) -> Path:
                 lab.font.color.rgb = _rgb(c["muted"])
             elif r == "table":
                 t = b["table"]
-                tbl = doc.add_table(rows=1, cols=len(t["columns"]))
+                tbl = doc.add_table(rows=0, cols=len(t["columns"]))
                 tbl.style = "Table Grid"
+                header_fill = (theme.get("table") or {}).get("header") or c["surface"]
+                if t.get("header_groups"):
+                    cells = tbl.add_row().cells
+                    at = 0
+                    for group in t["header_groups"]:
+                        cell = cells[at].merge(cells[at + group["span"] - 1])
+                        cell.text = group["title"]
+                        cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                        for run in cell.paragraphs[0].runs:
+                            run.bold = True
+                        shade(cell, header_fill)
+                        at += group["span"]
+                titles = tbl.add_row()
+                for row_ in tbl.rows:
+                    repeat_header(row_)
+                aligns = {
+                    "center": WD_ALIGN_PARAGRAPH.CENTER,
+                    "right": WD_ALIGN_PARAGRAPH.RIGHT,
+                }
+                colours = flag_colors(theme, t)
+                levels = t.get("levels") or []
                 for i, col in enumerate(t["columns"]):
-                    cell = tbl.rows[0].cells[i]
+                    cell = titles.cells[i]
                     cell.text = col["title"]
                     cell.paragraphs[0].runs[0].bold = True
-                    shade(cell, c["surface"])
+                    cell.paragraphs[0].alignment = aligns.get(str(col.get("align")))
+                    shade(cell, header_fill)
                 idx = (
                     [col["name"] for col in t["columns"]].index(t["status_column"])
                     if t.get("status_column")
                     else None
                 )
-                for row in t["rows"]:
+                for n, row in enumerate(t["rows"]):
                     cells = tbl.add_row().cells
+                    if levels and levels[n]:
+                        cells[0].paragraphs[0].paragraph_format.left_indent = Pt(10 * levels[n])
                     for i, v in enumerate(row):
                         cells[i].text = str(v)
+                        cells[i].paragraphs[0].alignment = aligns.get(
+                            str(t["columns"][i].get("align"))
+                        )
+                        flagged = colours.get((n, i))
+                        if flagged and cells[i].paragraphs[0].runs:
+                            cells[i].paragraphs[0].runs[0].font.color.rgb = _rgb(flagged)
+                            cells[i].paragraphs[0].runs[0].bold = True
                         if idx == i:
                             colour = status_color(theme, v)
                             if colour and cells[i].paragraphs[0].runs:

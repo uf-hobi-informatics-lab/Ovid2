@@ -6,12 +6,13 @@
  * ``?q=`` in step (``history.replaceState``), so a filtered list is a link.
  * Agent Ovid's ``open_page {filter}`` opens ``<page>?q=<filter>``.
  *
- * Boxes that also carry ``[data-card-filter]`` (rendered by the
- * ``cards.filter()`` macro in ``_cards.html``) are filtered here: every
- * ``.pl-card`` under ``#main`` whose ``.pl-card-name`` does not contain the
- * text is hidden, and a ``.pl-group`` with no visible card is hidden too.
- * Pages with their own filter (pipelines, workflows, reports) only use the
- * URL part. Same-origin only, no fetches.
+ * Boxes that also carry ``[data-card-filter]`` (``cards.bar()`` in
+ * ``_cards.html``) are filtered here: a row under ``#main`` stays while
+ * every word typed is somewhere in it (its name, the line below, its facts
+ * or its state), the count beside the box says how many are left ("2 of 6
+ * shown"), and a group with no row left is hidden too. Pages with their own
+ * filter (pipelines, runs, workflows, reports) only use the URL part.
+ * Same-origin only, no fetches.
  */
 (function () {
   "use strict";
@@ -36,27 +37,40 @@
     } catch (e) { /* ignore */ }
   }
 
-  function cardName(card) {
-    var el = card.querySelector(".pl-card-name");
-    return ((el ? el.textContent : card.textContent) || "").trim().toLowerCase();
+  // A row of a list (``cards.row``), or a card of a page not yet on rows.
+  var ITEM = ".pg-row";
+
+  // What a row says, without its buttons and menus.
+  function textOf(item) {
+    var parts = item.querySelectorAll(".pg-row-main, .pg-row-meta, .pg-row-status");
+    var text = "";
+    for (var i = 0; i < parts.length; i++) text += " " + parts[i].textContent;
+    return text.toLowerCase();
   }
 
-  function filterCards(input) {
+  function filterItems(input) {
     var root = document.getElementById("main") || document.body;
     var text = String(input.value || "").trim().toLowerCase();
-    var cards = root.querySelectorAll(".pl-card");
+    var words = text.split(/\s+/);
+    var items = root.querySelectorAll(ITEM);
     var shown = 0;
-    for (var i = 0; i < cards.length; i++) {
-      var ok = !text || cardName(cards[i]).indexOf(text) !== -1;
-      cards[i].hidden = !ok;
+    for (var i = 0; i < items.length; i++) {
+      var row = text && textOf(items[i]);
+      var ok = !text || words.every(function (w) { return row.indexOf(w) !== -1; });
+      items[i].hidden = !ok;
       if (ok) shown++;
     }
-    var groups = root.querySelectorAll(".pl-group");
+    var groups = root.querySelectorAll("[data-list-group]");
     for (var g = 0; g < groups.length; g++) {
-      groups[g].hidden = !!text && !groups[g].querySelector(".pl-card:not([hidden])");
+      groups[g].hidden = !!text && !Array.prototype.some.call(groups[g].querySelectorAll(ITEM), function (item) { return !item.hidden; });
+    }
+    var count = root.querySelector("[data-list-count]");
+    if (count) {
+      if (!count.hasAttribute("data-all-text")) count.setAttribute("data-all-text", count.textContent);
+      count.textContent = shown === items.length ? count.getAttribute("data-all-text") : shown + " of " + items.length + " shown";
     }
     var none = root.querySelector("[data-card-filter-none]");
-    if (none) none.hidden = !(text && cards.length && shown === 0);
+    if (none) none.hidden = !(text && items.length && shown === 0);
   }
 
   var boxes = document.querySelectorAll("[data-url-filter]");
@@ -66,9 +80,9 @@
       if (q) box.value = q;
       box.addEventListener("input", function () {
         toUrl(String(box.value || "").trim().slice(0, 64));
-        if (box.hasAttribute("data-card-filter")) filterCards(box);
+        if (box.hasAttribute("data-card-filter")) filterItems(box);
       });
-      if (box.hasAttribute("data-card-filter") && q) filterCards(box);
+      if (box.hasAttribute("data-card-filter") && q) filterItems(box);
     })(boxes[i]);
   }
 

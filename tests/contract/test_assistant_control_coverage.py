@@ -97,6 +97,7 @@ _FORBIDDEN = (
     "approval_detail.html",
     "login.html",
     "workspaces.html",
+    "workspace_new.html",
     "workspace_detail.html",
     "overwrite_confirm.html",
 )
@@ -104,7 +105,7 @@ _FORBIDDEN = (
 #: Controls that must be on, so the requests that motivated this feature
 #: keep working ("collapse all the workflows", Data Space browsing).
 _MUST_BE_ON = {
-    "navigator.html": ("fold-all", "clear", "running-on-top", "overlay", "layer", "overlays"),
+    "navigator.html": ("fold-all", "clear", "past-runs", "overlay", "layer"),
     "dataspace.html": ("expand-all", "collapse-all", "sort", "group-by"),
 }
 

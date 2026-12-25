@@ -1,0 +1,352 @@
+{#
+  The page kit — the parts every page is built from (UI rule U4).
+
+  Every page is one of four types, and each type puts the same parts in the
+  same order:
+
+    list   header · bar (search, filters, count) · rows          _cards.html
+    item   header · flow · facts · sections                      this file
+    form   header · flow · field groups · save bar               _form.html
+    tool   header · the tool's own surface                       this file
+
+  The parts carry the classes the themes decorate (``page-header``, ``card``,
+  ``button``, ``badge``), so all eight themes reach every page. Rows, flow
+  boxes and fact boxes are ``card card--lite``: the theme's card without its
+  studs, rivets or brackets. The CSS is the ``pg-*`` block at the end of
+  ``static/ovid2.css``; ``adr-ui-page-kit.md`` explains the choices.
+
+  Usage
+  -----
+
+      {% import "_page.html" as page with context %}
+      {% call page.header("clinic-nightly", parent="Pipelines", parent_url="/pipelines",
+                          item=True, badge=page.badge("Enabled", "is-on")) %}
+        <a class="button" href="/pipelines/clinic-nightly/edit">Edit</a>
+        <button class="button primary">Run</button>
+      {% endcall %}
+      {{ page.flow(input="clinic-raw", engine="duckdb", output="clinic-cdm") }}
+      {% call page.facts() %}
+        {{ page.fact("Starts", "Daily 2:00 AM") }}
+        {% call page.fact("Last run") %}{{ page.when(run.submitted_at) }}{% endcall %}
+      {% endcall %}
+      {% call page.section("Recent runs") %} … {% endcall %}
+
+  Rich text (a tip with markup, a badge, a link) goes in as the output of a
+  ``set`` block or of another macro, so Jinja keeps escaping plain strings.
+  Extra attributes are a dict: ``attrs={"data-x": value}``.
+#}
+{% import "_icons.html" as icons %}
+{% import "_help.html" as help %}
+
+{#- The title row. ``parent`` / ``parent_url`` is the page's list ("Pipelines /");
+    ``item`` marks the name of something the user named: it keeps its real
+    letters in themes that set titles in capitals. ``badge`` is the item's
+    state. The caller holds the buttons, the primary one last. Below the row
+    comes what the last action said (``notices``). -#}
+{%- macro header(title, parent="", parent_url="", item=False, badge="", help_text="", help_label="More information", flash="", error="") -%}
+<div class="page-header">
+  <h1>
+    {%- if parent %}<a class="page-crumb" href="{{ parent_url }}">{{ parent }}</a> <span class="page-crumb-sep" aria-hidden="true">/</span> {% endif -%}
+    <span class="page-name{{ ' is-item' if item }}">{{ title }}</span>
+    {%- if help_text %} {{ help.tip(help_text, label=help_label) }}{% endif -%}
+  </h1>
+  {%- if badge %}
+  <div class="page-status">{{ badge }}</div>
+  {%- endif %}
+  {%- if caller is defined %}
+  <div class="page-actions">{{ caller() }}</div>
+  {%- endif %}
+</div>
+{{ notices(flash, error) }}
+{%- endmacro -%}
+
+{#- What the last action said, in the same place on every page: a redirect
+    brings the words in the address (``?flash=`` / ``?error=``,
+    web/routes/_say.py), a page drawn again after a mistake passes them, and a
+    script uses the empty line (``Ovid2Say`` in static/menus.js). -#}
+{%- macro notices(flash="", error="") -%}
+{%- set asked = request.query_params if request is defined else {} -%}
+{%- set wrong = error or asked.get("error") -%}
+{%- set good = flash or asked.get("flash") -%}
+{%- if wrong %}<p class="flash error pg-wrap" role="alert" data-action-said>{{ wrong }}</p>{% endif -%}
+{%- if good %}<p class="flash ok pg-wrap" role="status" data-action-said>{{ good }}</p>{% endif -%}
+<p class="flash" data-action-flash role="status" hidden></p>
+{%- endmacro -%}
+
+{#- A button of the title row that does something at once: a form of its own,
+    so it works without scripts. ``busy`` is what it says while it works. -#}
+{%- macro post_button(text, action, icon, primary=True, busy="") -%}
+<form method="post" action="{{ action }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="button{{ ' primary' if primary }}"{% if busy %} data-busy-label="{{ busy }}"{% endif %} data-assistant-control="off">{{ icons.icon(icon, size=16) }} {{ text }}</button>
+</form>
+{%- endmacro -%}
+
+{#- What "Test" said about a storage account, an engine or an LLM. -#}
+{%- macro tested(result) -%}
+<p class="flash {{ 'ok' if result.ok else 'error' }}" role="{{ 'status' if result.ok else 'alert' }}"><strong>{{ "Works." if result.ok else "Failed." }}</strong> {{ result.message }}</p>
+{%- endmacro -%}
+
+{#- A state in words. ``cls`` is ``is-on`` / ``is-off`` or a severity class. -#}
+{%- macro badge(text, cls="", attrs={}) -%}
+<span class="badge{{ ' ' ~ cls if cls }}"{{ attrs | xmlattr }}>{{ text }}</span>
+{%- endmacro -%}
+
+{#- The state of a run (web/words.py picks the word and the theme class). -#}
+{%- macro run_badge(status, cls="", attrs={}) -%}
+{%- set s = status | run_status -%}
+<span class="badge status-{{ s.key }}{{ ' ' ~ cls if cls }}" data-status="{{ status | string | lower }}"{{ attrs | xmlattr }}>{{ s.label }}</span>
+{%- endmacro -%}
+
+{#- A moment: "Today 2:04 AM", with the exact time on hover. -#}
+{%- macro when(value, empty="") -%}
+{%- if value -%}
+<time datetime="{{ value }}" title="{{ value | localtime_full }}">{{ value | when }}</time>
+{%- else -%}
+{{ empty }}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- The parts of a place that has more than one page: ``[(text, url, current), …]``.
+    A page that shows one part at a time without loading puts ``page-tab``
+    buttons (``role="tab"``) into the same row. -#}
+{%- macro tabs(items, label="Sections") -%}
+<nav class="page-tabs" aria-label="{{ label }}">
+  {%- for text, url, current in items %}
+  <a href="{{ url }}" class="page-tab"{% if current %} aria-current="page"{% endif %}>{{ text }}</a>
+  {%- endfor %}
+</nav>
+{%- endmacro -%}
+
+{#- One box of the flow. An empty value is a side that is chosen later. -#}
+{%- macro _box(icon, label, value, url, open_text, title="") -%}
+{%- set linked = url and value -%}
+<{{ "a" if linked else "div" }} class="card card--lite pg-box{{ ' is-open' if not value }}"{% if linked %} href="{{ url }}"{% endif %}{% if title and title != value %} title="{{ title }}"{% endif %}>
+  <span class="pg-box-icon">{{ icons.icon(icon, size=18) }}</span>
+  <span class="pg-box-label">{{ label }}</span>
+  <span class="pg-box-value">{{ value or open_text }}</span>
+</{{ "a" if linked else "div" }}>
+{%- endmacro -%}
+
+{%- macro _arrow() -%}
+<span class="pg-arrow" aria-hidden="true">{{ icons.icon("arrow-right", size=18) }}</span>
+{%- endmacro -%}
+
+{#- Input → Engine → Output. ``*_url`` opens the location or the engine;
+    ``input_title`` / ``output_title`` is the exact path, shown on hover. -#}
+{%- macro flow(input="", engine="", output="", input_url="", engine_url="", output_url="",
+               open_text="Choose at run time", input_title="", output_title="") -%}
+<div class="pg-flow" role="group" aria-label="Flow">
+  {{ _box("folder", "Input", input, input_url, open_text, input_title) }}
+  {{ _arrow() }}
+  {{ _box("cpu", "Engine", engine, engine_url, "Default engine") }}
+  {{ _arrow() }}
+  {{ _box("database", "Output", output, output_url, open_text, output_title) }}
+</div>
+{%- endmacro -%}
+
+{#- The same boxes on a form (_form.html: ``flow_side``, or a select): the
+    name, then the control (caller). -#}
+{%- macro flow_field(label, icon, for_id="", help_text="", attrs={}) -%}
+<div class="card card--lite pg-box pg-box--field"{{ attrs | xmlattr }}>
+  <div class="pg-box-label">
+    <span class="pg-box-icon">{{ icons.icon(icon, size=16) }}</span>
+    {%- if for_id %}<label for="{{ for_id }}">{{ label }}</label>{% else %}<span>{{ label }}</span>{% endif -%}
+    {%- if help_text %}{{ help.tip(help_text) }}{% endif -%}
+  </div>
+  {{ caller() }}
+</div>
+{%- endmacro -%}
+
+{%- macro flow_arrow() -%}{{ _arrow() }}{%- endmacro -%}
+
+{#- The flow as one line of text, under a name in a list. -#}
+{%- macro _side(value, open_text) -%}
+{%- if value -%}<span class="pg-flowline-side">{{ value }}</span>{%- else -%}<em class="pg-flowline-side">{{ open_text }}</em>{%- endif -%}
+{%- endmacro -%}
+{%- macro flowline(input="", engine="", output="", open_text="choose at run time") -%}
+<span class="pg-flowline">{{ _side(input, open_text) }} <span class="pg-flowline-to" role="img" aria-label="to">&rarr;</span> {{ _side(engine, "default engine") }} <span class="pg-flowline-to" role="img" aria-label="to">&rarr;</span> {{ _side(output, open_text) }}</span>
+{%- endmacro -%}
+
+{#- The same line for the steps of a workflow: one list of names per turn,
+    "and" between the steps that run side by side. -#}
+{%- macro stepline(turns) -%}
+<span class="pg-flowline">
+  {%- for names in turns %}
+  {%- if not loop.first %} <span class="pg-flowline-to" role="img" aria-label="then">&rarr;</span> {% endif -%}
+  <span class="pg-flowline-side">{{ names | join(" and ") if names | length < 3 else names[:-1] | join(", ") ~ " and " ~ names[-1] }}</span>
+  {%- else -%}No steps yet{% endfor -%}
+</span>
+{%- endmacro -%}
+
+{#- The fact boxes: call with ``fact`` blocks. -#}
+{%- macro facts(label="Facts") -%}
+<dl class="pg-facts" aria-label="{{ label }}">{{ caller() }}</dl>
+{%- endmacro -%}
+{%- macro fact(label, value="", title="", attrs={}) -%}
+<div class="card card--lite pg-fact"{{ attrs | xmlattr }}>
+  <dt>{{ label }}</dt>
+  <dd{% if title %} title="{{ title }}"{% endif %}>{% if caller is defined %}{{ caller() }}{% else %}{{ value }}{% endif %}</dd>
+</div>
+{%- endmacro -%}
+
+{#- The number boxes: call with ``number``. Each may lead to what it counts;
+    ``tone`` is ``is-now``, ``is-ok``, ``is-warn`` or ``is-err``. -#}
+{%- macro numbers(label="Numbers", attrs={}) -%}
+<div class="pg-numbers" role="group" aria-label="{{ label }}"{{ attrs | xmlattr }}>{{ caller() }}</div>
+{%- endmacro -%}
+{%- macro number(label, value, url="", tone="", attrs={}) -%}
+<{{ "a" if url else "div" }} class="kpi pg-number{{ ' ' ~ tone if tone }}"{% if url %} href="{{ url }}"{% endif %}{{ attrs | xmlattr }}>
+  <span class="kpi-value">{{ value }}</span>
+  <span class="kpi-label">{{ label }}</span>
+</{{ "a" if url else "div" }}>
+{%- endmacro -%}
+
+{#- A titled part of an item page. ``actions`` sit at the right of its title. -#}
+{%- macro section(title, help_text="", id="", actions="", attrs={}) -%}
+<section class="card pg-section"{% if id %} id="{{ id }}"{% endif %}{{ attrs | xmlattr }}>
+  <div class="pg-section-head">
+    <h2>{{ title }}{% if help_text %} {{ help.tip(help_text) }}{% endif %}</h2>
+    {%- if actions %}<div class="pg-section-actions">{{ actions }}</div>{% endif %}
+  </div>
+  {{ caller() }}
+</section>
+{%- endmacro -%}
+
+{#- What a configured item is set to: ``args`` as they are stored, ``secrets``
+    by name only (their values never reach a page), then ``more`` rows.
+    ``fields`` is the catalogue of its type: a value chosen from a list is said
+    in words, a typed one stays as it is. -#}
+{%- macro settings(args, fields=[], secrets={}, more=[]) -%}
+{%- set rows = namespace(all=[], listed=[]) -%}
+{%- for f in fields if not f.choices_from and (f.widget or f.type) in ("choices", "bool") %}{% set rows.listed = rows.listed + [f.name] %}{% endfor -%}
+{%- for name, value in args.items() %}{% set rows.all = rows.all + [(name | label, value | value_text(listed=name in rows.listed))] %}{% endfor -%}
+{%- for name in secrets %}{% set rows.all = rows.all + [(name | label, "Set, not shown")] %}{% endfor -%}
+{{ kv(rows.all + more) }}
+{%- endmacro -%}
+
+{#- A small card: a name, a line of text and a state over whatever it shows.
+    Agent Ovid draws his answers with it (``templates/genui/``). -#}
+{%- macro card(name, href="", sub="", badge="") -%}
+<section class="card card--lite pg-card">
+  <div class="pg-card-head">
+    <div class="pg-row-main">
+      {%- if href %}<a class="pg-row-name" href="{{ href }}">{{ name }}</a>{% else %}<span class="pg-row-name">{{ name }}</span>{% endif %}
+      {%- if sub %}<div class="pg-row-sub">{{ sub }}</div>{% endif %}
+    </div>
+    {{ badge }}
+  </div>
+  {{ caller() }}
+</section>
+{%- endmacro -%}
+
+{#- Label / value pairs: ``[(label, value[, tip]), …]``. Empty values are left out. -#}
+{%- macro kv(rows) -%}
+<dl class="pg-kv">
+  {%- for row in rows if row[1] is not none and row[1] != "" and row[1] != [] %}
+  <div class="pg-kv-row"><dt>{{ row[0] }}{% if row[2] %} {{ help.tip(row[2]) }}{% endif %}</dt><dd>{{ row[1] }}</dd></div>
+  {%- endfor %}
+</dl>
+{%- endmacro -%}
+
+{#- A short table inside a section, one line each: call with ``line``. ``facts``
+    are up to two muted words, then the state. -#}
+{%- macro lines(label="", attrs={}) -%}
+<ul class="pg-lines"{% if label %} aria-label="{{ label }}"{% endif %}{{ attrs | xmlattr }}>{{ caller() }}</ul>
+{%- endmacro -%}
+{%- macro line(text, url="", facts=(), badge="", attrs={}) -%}
+<li class="pg-line"{{ attrs | xmlattr }}>
+  {%- if url %}<a href="{{ url }}">{{ text }}</a>{% else %}<span class="pg-line-name">{{ text }}</span>{% endif %}
+  <span>{{ facts[0] if facts | length > 0 }}</span>
+  <span>{{ facts[1] if facts | length > 1 }}</span>
+  {% if badge %}{{ badge }}{% else %}<span></span>{% endif %}
+</li>
+{%- endmacro -%}
+
+{#- A table inside a section, for what needs columns with names. ``heads`` are
+    the names, the caller holds the ``<tr>``s (or a script fills the body).
+    ``tall`` is for one that may be very long: it scrolls inside the page. -#}
+{%- macro table(heads, label="", attrs={}, tall=False) -%}
+<div class="table-wrap{{ ' is-tall' if tall }}"{% if tall %} tabindex="0" role="region"{% if label %} aria-label="{{ label }}"{% endif %}{% endif %}{{ attrs | xmlattr }}>
+  <table class="data-table"{% if label %} aria-label="{{ label }}"{% endif %}>
+    <thead><tr>{% for head in heads %}<th scope="col">{{ head }}</th>{% endfor %}</tr></thead>
+    <tbody>{{ caller() }}</tbody>
+  </table>
+</div>
+{%- endmacro -%}
+
+{#- Lines that open: a name over a line of text, muted facts, a state; what is
+    behind it is the caller. ``id`` sits inside, so a link to it opens the
+    line. ``item`` is what Agent Ovid calls it. -#}
+{%- macro folds(label="", attrs={}) -%}
+<div class="pg-folds"{% if label %} role="group" aria-label="{{ label }}"{% endif %}{{ attrs | xmlattr }}>{{ caller() }}</div>
+{%- endmacro -%}
+{%- macro fold(title, sub="", meta="", badge="", id="", item="", open=False, attrs={}) -%}
+<details class="pg-fold"{{ ' open' if open }}{{ attrs | xmlattr }}>
+  <summary data-assistant-control="show-details" data-assistant-item="{{ item or title }}" data-assistant-label="Details">
+    <span class="pg-fold-main"><span class="pg-fold-name">{{ title }}</span>{% if sub %} <span class="pg-fold-sub">{{ sub }}</span>{% endif %}</span>
+    <span class="pg-fold-meta">{{ meta }}</span>
+    <span>{{ badge }}</span>
+  </summary>
+  <div class="pg-fold-body"{% if id %} id="{{ id }}"{% endif %}>{{ caller() }}</div>
+</details>
+{%- endmacro -%}
+
+{#- A window over the page (caller: its form, ending in ``dialog_actions``).
+    static/menus.js opens it from any ``[data-dialog-open="<id>"]`` button and
+    closes it; a script may call ``showModal()`` on it itself. -#}
+{%- macro dialog(id, title, help_text="", wide=False, attrs={}) -%}
+<dialog class="pg-dialog" id="{{ id }}" aria-labelledby="{{ id }}-title"{{ attrs | xmlattr }}>
+  <div class="card pg-dialog-panel{{ ' is-wide' if wide }}">
+    <div class="pg-dialog-head">
+      <h2 id="{{ id }}-title">{{ title }}{% if help_text %} {{ help.tip(help_text) }}{% endif %}</h2>
+      <button type="button" class="icon-button" data-dialog-close aria-label="Close" title="Close" data-assistant-control="off">{{ icons.icon("close", size=18) }}</button>
+    </div>
+    {{ caller() }}
+  </div>
+</dialog>
+{%- endmacro -%}
+{#- The end of a window: Cancel, then what it is for. ``button`` when a script
+    does the work instead of a form. -#}
+{%- macro dialog_actions(primary, attrs={}, button=False, danger=False) -%}
+<div class="pg-dialog-actions">
+  <button type="button" class="button" data-dialog-close data-assistant-control="off">Cancel</button>
+  <button type="{{ 'button' if button else 'submit' }}" class="button {{ 'danger' if danger else 'primary' }}" data-assistant-control="off"{{ attrs | xmlattr }}>{{ primary }}</button>
+</div>
+{%- endmacro -%}
+
+{#- "⋯": the less-used actions of an item or a row (static/menus.js). With
+    ``text`` it is a button of the title row that opens a choice ("Export"). -#}
+{%- macro menu(label, item="", text="", icon="") -%}
+<details class="pg-menu" data-menu>
+  {%- if text %}
+  <summary class="button" data-assistant-control="open-choice" data-assistant-item="{{ item or label }}" data-assistant-label="{{ text }}">
+    {%- if icon %}{{ icons.icon(icon, size=16) }} {% endif %}{{ text }} {{ icons.icon("chevron-down", size=14) }}</summary>
+  {%- else %}
+  <summary class="icon-button" aria-label="{{ label }}" title="More" data-assistant-control="more-menu"
+           data-assistant-item="{{ item or label }}" data-assistant-label="More actions">{{ icons.icon("more", size=18) }}</summary>
+  {%- endif %}
+  <div class="card card--lite pg-menu-panel">{{ caller() }}</div>
+</details>
+{%- endmacro -%}
+{%- macro menu_link(text, url, icon) -%}
+<a class="pg-menu-item" href="{{ url }}">{{ icons.icon(icon, size=16) }} {{ text }}</a>
+{%- endmacro -%}
+{#- An action behind a POST. ``confirm`` is the question asked first,
+    ``fields`` what else the form sends. -#}
+{%- macro menu_post(text, action, icon, confirm="", danger=False, fields={}) -%}
+<form method="post" action="{{ action }}"{% if confirm %} onsubmit="return confirm(this.dataset.confirm)" data-confirm="{{ confirm }}"{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {%- for name, value in fields.items() %}
+  <input type="hidden" name="{{ name }}" value="{{ value }}">
+  {%- endfor %}
+  <button type="submit" class="pg-menu-item{{ ' danger' if danger }}">{{ icons.icon(icon, size=16) }} {{ text }}</button>
+</form>
+{%- endmacro -%}
+{#- "Delete" through the API (static/menus.js): it asks first, and says so when
+    a second person has to approve it. ``api`` is the path below ``/api/v1``,
+    ``warning`` what else happens. -#}
+{%- macro menu_delete(api, name, warning="") -%}
+<button type="button" class="pg-menu-item danger" data-api-delete="{{ api }}" data-name="{{ name }}"
+        data-confirm="Delete {{ name }}?{{ ' ' ~ warning if warning }}" data-assistant-control="off">{{ icons.icon("trash", size=16) }} Delete</button>
+{%- endmacro -%}

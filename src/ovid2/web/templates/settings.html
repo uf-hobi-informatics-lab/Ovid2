@@ -1,120 +1,99 @@
 {% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% import "_help.html" as help %}
+{% import "_form.html" as form with context %}
+{% import "_run_fields.html" as run_fields with context %}
 {% block title %}Settings &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_help.html" as help %}
-{% import "_icons.html" as icons %}
-{% import "_form.html" as form with context %}
+{#
+  The settings of the whole installation — a form page (rule U4). A setting
+  has the same name here and in a settings profile (``labels``).
+#}
+{% macro number(name, key, value, low, high, step="1", help_text="") %}
+  {% call form.field(labels[key], for_id=name, help_text=help_text) %}
+  <input type="number" id="{{ name }}" name="{{ name }}" min="{{ low }}" max="{{ high }}" step="{{ step }}" value="{{ value }}" required>
+  {% endcall %}
+{% endmacro %}
+{% macro text(name, key, value, help_text="") %}
+  {% call form.field(labels[key], for_id=name, help_text=help_text) %}
+  <input type="text" id="{{ name }}" name="{{ name }}" value="{{ value }}" autocomplete="off" spellcheck="false">
+  {% endcall %}
+{% endmacro %}
 <section class="page form-page">
-  {% call form.page_head("Settings", help_text="Runtime preferences stored at $XDG_CONFIG_HOME/ovid2/settings.json. Consumers pick up changes within one worker poll cycle.", error=error, notice=flash) %}
-    <a href="/settings/profiles" class="button small">{{ icons.icon("layers", size=15) }} Settings profiles</a>
+  {% call form.page_head("Settings", error=error, notice=flash,
+                         help_text="They hold for the whole installation. A settings profile keeps a copy of all of them.") %}
+    <a href="/settings/profiles" class="button">{{ icons.icon("layers", size=16) }} Profiles</a>
   {% endcall %}
 
-  <form data-assistant-form method="post" action="/settings" class="edit-form">
+  <form method="post" action="/settings" class="edit-form" data-assistant-form data-keep-typed>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {% call form.section("Defaults", icon="engines") %}
-    <div class="form-row">
-      <label for="defaults_engine">Engine</label>
-      {% set cur = settings.defaults.engine %}{% set names = engines | map(attribute='name') | list %}
-      <select id="defaults_engine" name="defaults_engine">
-        {% for e in engines %}<option value="{{ e.name }}" {% if e.name == cur %}selected{% endif %}>{{ e.name }} ({{ e.type }})</option>{% endfor %}
-        {% for t in engine_types %}{% if t not in names %}<option value="{{ t }}" {% if t == cur %}selected{% endif %}>{{ t }} (engine type)</option>{% endif %}{% endfor %}
-        {% if cur and cur not in names and cur not in engine_types %}<option value="{{ cur }}" selected>{{ cur }} (not configured)</option>{% endif %}
-      </select>
-      <label for="defaults_workers">Workers</label>
-      <input type="number" id="defaults_workers" name="defaults_workers"
-             min="1" max="200" value="{{ settings.defaults.workers }}">
-    </div>
+    {% call form.section(labels.defaults, help_text="New pipeline and Run a pipeline start with these.") %}
+      {% call form.fields() %}
+        {% call form.field(labels.engine, for_id="defaults_engine") %}
+        <select id="defaults_engine" name="defaults_engine">{{ run_fields.engine_options(engines, engine_types, engine_families, settings.defaults.engine) }}</select>
+        {% endcall %}
+        {{ number("defaults_workers", "workers", settings.defaults.workers, 1, 200, help_text="Only Spark engines have workers.") }}
+      {% endcall %}
     {% endcall %}
 
-    {% call form.section("Worker", icon="cpu") %}
-    <div class="form-row">
-      <label for="worker_poll">Poll interval (s)</label>
-      <input type="number" step="0.1" id="worker_poll" name="worker_poll"
-             min="0.1" max="600" value="{{ settings.worker.poll_interval_seconds }}">
-      <label>
-        <input type="checkbox" name="route_dispatch_enabled"
-               {% if settings.worker.route_dispatch_enabled %}checked{% endif %}>
-        Route dispatch enabled
-      </label>
-    </div>
+    {% call form.section(labels.worker, help_text="The worker starts the runs that wait, and looks for new data.") %}
+      {% call form.fields() %}
+        {{ number("worker_poll", "poll_interval_seconds", settings.worker.poll_interval_seconds, 0.1, 600, step="any") }}
+      {% endcall %}
+      <p class="pg-check"><label><input type="checkbox" name="route_dispatch_enabled"{{ " checked" if settings.worker.route_dispatch_enabled }}> {{ labels.route_dispatch_enabled }}</label> {{ help.tip("On a schedule, at a fixed interval, or when new data arrives. When this is off, pipelines start only when somebody runs them.") }}</p>
     {% endcall %}
 
-    {% call form.section("UI", icon="sliders") %}
-    <div class="form-row">
-      <label for="ui_dash">Dashboard poll (ms)</label>
-      <input type="number" id="ui_dash" name="ui_dash"
-             min="250" max="60000" value="{{ settings.ui.dashboard_poll_ms }}">
-      <label for="ui_run">Run events poll (ms)</label>
-      <input type="number" id="ui_run" name="ui_run"
-             min="250" max="60000" value="{{ settings.ui.run_events_poll_ms }}">
-    </div>
-    <div class="form-row">
-      <label for="ui_tz">Display timezone {{ help.tip("Timestamps are stored in UTC; this only changes display.") }}</label>
-      {% set tz = settings.ui.display_timezone %}
-      <select id="ui_tz" name="ui_tz">
-        {% if tz and tz not in timezones %}<option value="{{ tz }}" selected>{{ tz }}</option>{% endif %}
-        {% for t in timezones %}<option value="{{ t }}" {% if t == tz %}selected{% endif %}>{{ t }}</option>{% endfor %}
-      </select>
-    </div>
+    {% call form.section(labels.ui) %}
+      {% call form.fields() %}
+        {% call form.field(labels.display_timezone, for_id="ui_tz", help_text="Pages show times in this time zone. Times are stored in UTC.") %}
+        {% set tz = settings.ui.display_timezone %}
+        <select id="ui_tz" name="ui_tz">
+          {% if tz and tz not in timezones %}<option value="{{ tz }}" selected>{{ tz }}</option>{% endif %}
+          {% for t in timezones %}<option value="{{ t }}"{{ " selected" if t == tz }}>{{ t }}</option>{% endfor %}
+        </select>
+        {% endcall %}
+        {{ number("ui_dash", "dashboard_poll_ms", settings.ui.dashboard_poll_ms, 250, 60000) }}
+        {{ number("ui_run", "run_events_poll_ms", settings.ui.run_events_poll_ms, 250, 60000) }}
+      {% endcall %}
     {% endcall %}
 
-    {% call form.section("Notifications", icon="message-plus") %}
-    <div class="form-row">
-      <label for="smtp_host">SMTP host</label>
-      <input type="text" id="smtp_host" name="smtp_host"
-             value="{{ settings.notifications.smtp_host }}">
-      <label for="smtp_port">SMTP port</label>
-      <input type="number" id="smtp_port" name="smtp_port"
-             min="1" max="65535" value="{{ settings.notifications.smtp_port }}">
-    </div>
-    <div class="form-row">
-      <label for="smtp_from">From</label>
-      <input type="text" id="smtp_from" name="smtp_from"
-             value="{{ settings.notifications.smtp_from }}">
-      <label for="smtp_to">To (space-separated)</label>
-      <input type="text" id="smtp_to" name="smtp_to"
-             value="{{ settings.notifications.smtp_to | join(' ') }}">
-    </div>
-    <div class="form-row">
-      <label for="smtp_secret_ref">Secret ref {{ help.tip("The secrets.d entry holding the SMTP password (optional).") }}</label>
-      {% set sr = settings.notifications.smtp_secret_ref or '' %}
-      <select id="smtp_secret_ref" name="smtp_secret_ref">
-        <option value="" {% if not sr %}selected{% endif %}>(none)</option>
-        {% for n in secret_refs %}<option value="{{ n }}" {% if n == sr %}selected{% endif %}>{{ n }}</option>{% endfor %}
-        {% if sr and sr not in secret_refs %}<option value="{{ sr }}" selected>{{ sr }} (missing)</option>{% endif %}
-      </select>
-    </div>
+    {% call form.section(labels.notifications, help_text="The mail server for messages about finished runs.") %}
+      {% call form.fields() %}
+        {% set mail = settings.notifications %}
+        {{ text("smtp_host", "smtp_host", mail.smtp_host) }}
+        {{ number("smtp_port", "smtp_port", mail.smtp_port, 1, 65535) }}
+        {{ text("smtp_from", "smtp_from", mail.smtp_from) }}
+        {{ text("smtp_to", "smtp_to", mail.smtp_to | join(" "), help_text="Separate several addresses with a space.") }}
+        {% call form.field(labels.smtp_secret_ref, for_id="smtp_secret_ref", help_text="The secret with the password of the mail server. Leave it empty when the server asks for none.") %}
+        {% set chosen = mail.smtp_secret_ref or "" %}
+        <select id="smtp_secret_ref" name="smtp_secret_ref">
+          <option value="">None</option>
+          {% for n in secret_refs %}<option value="{{ n }}"{{ " selected" if n == chosen }}>{{ n }}</option>{% endfor %}
+          {% if chosen and chosen not in secret_refs %}<option value="{{ chosen }}" selected>{{ chosen }} (missing)</option>{% endif %}
+        </select>
+        {% endcall %}
+      {% endcall %}
     {% endcall %}
 
-    {% call form.section("Retention", icon="history") %}
-    <div class="form-row">
-      <label for="event_log_days">Event log (days)</label>
-      <input type="number" id="event_log_days" name="event_log_days"
-             min="1" max="3650" value="{{ settings.retention.event_log_days }}">
-      <label for="web_jobs_days">web_jobs rows (days)</label>
-      <input type="number" id="web_jobs_days" name="web_jobs_days"
-             min="1" max="3650" value="{{ settings.retention.web_jobs_days }}">
-    </div>
+    {% call form.section(labels.retention, help_text="How long these records are kept.") %}
+      {% call form.fields() %}
+        {{ number("event_log_days", "event_log_days", settings.retention.event_log_days, 1, 3650) }}
+        {{ number("web_jobs_days", "web_jobs_days", settings.retention.web_jobs_days, 1, 3650) }}
+      {% endcall %}
     {% endcall %}
 
-    {% call form.section("Admin storage account", icon="database") %}
-    <div class="form-row">
-      <label for="admin_storage_account">Storage account {{ help.tip("Backs Ovid2's own scheduler / job / audit / watch / run state. Leave on the default to use the local scheduler.db.") }}</label>
-      <select id="admin_storage_account" name="admin_storage_account">
-        <option value=""{% if not settings.admin.storage_account %} selected{% endif %}>
-          (local scheduler.db — default)
-        </option>
-        {% for conn in connections %}
-        <option value="{{ conn.name }}"
-                {% if settings.admin.storage_account == conn.name %}selected{% endif %}>
-          {{ conn.name }} ({{ conn.type }})
-        </option>
-        {% endfor %}
-      </select>
-    </div>
+    {% call form.section(labels.admin, help_text="Where Ovid2 keeps its list of runs, its schedule and its log of changes.") %}
+      {% call form.fields() %}
+        {% call form.field(labels.storage_account, for_id="admin_storage_account") %}
+        <select id="admin_storage_account" name="admin_storage_account">
+          <option value="">This server (scheduler.db)</option>
+          {% for c in connections %}<option value="{{ c.name }}"{{ " selected" if settings.admin.storage_account == c.name }}>{{ c.name }} ({{ c.type | type_name }})</option>{% endfor %}
+        </select>
+        {% endcall %}
+      {% endcall %}
     {% endcall %}
 
-    {% call form.actions("Save") %}{% endcall %}
+    {{ form.actions("Save") }}
   </form>
 </section>
 {% endblock %}

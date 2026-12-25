@@ -62,7 +62,7 @@ def test_new_form_has_no_package_dropdown(web_client) -> None:  # type: ignore[n
     assert r.status_code == 200
     body = r.text
     assert "New pipeline" in body
-    assert "Pipeline type" in body
+    assert '<label for="kind">Type</label>' in body
     # ETL template picker is present…
     assert 'name="template"' in body
     assert "PCORnet ETL" in body
@@ -102,7 +102,7 @@ def test_create_etl_pipeline_scaffolds_package_named_after_pipeline(
         follow_redirects=False,
     )
     assert r.status_code == 303, r.text
-    assert r.headers["location"] == "/pipelines/myhosp"
+    assert r.headers["location"] == "/pipelines/myhosp?flash=Saved."
 
     # A package was scaffolded under the pipeline name.
     assert (temp_pipelines_root / "myhosp" / "pipeline_settings.py").is_file()
@@ -138,7 +138,7 @@ def test_create_requires_input_and_output_storage(
     # input survives; the error is surfaced on the page.
     assert r.status_code == 400
     body = r.text
-    assert "storage account" in body
+    assert "Choose the input, now or at run time." in body
     # Submitted values are preserved.
     assert 'value="nostorage"' in body
     assert 'value="pcornet_etl"' in body  # chosen template stays checked
@@ -187,9 +187,9 @@ def test_edit_form_exposes_watch_trigger(
     body = r.text
     assert 'value="watch"' in body
     assert 'name="watch_min_wait_minutes"' in body
-    # Package field is read-only, submitted as a hidden field.
-    assert 'id="pipeline"' in body
-    assert "readonly" in body
+    # The package cannot be changed: shown as text, posted as a hidden field.
+    assert '<input type="hidden" name="pipeline" value="editme">' in body
+    assert 'id="fixed-package" value="editme" readonly' in body
 
 
 @pytest.mark.unit
@@ -282,7 +282,7 @@ def test_create_health_pipeline_without_package(
         follow_redirects=False,
     )
     assert r.status_code == 303, r.text
-    assert r.headers["location"] == "/pipelines/EDC_repot", r.headers["location"]
+    assert r.headers["location"] == "/pipelines/EDC_repot?flash=Saved.", r.headers["location"]
 
     # No package was scaffolded for a package-free kind.
     assert not (temp_pipelines_root / "EDC_repot").exists()
@@ -378,7 +378,7 @@ def test_dq_checks_pipeline_runs_edc_cycle_package(
         follow_redirects=False,
     )
     assert r.status_code == 303, r.text
-    assert r.headers["location"] == "/pipelines/edc_acme", r.headers["location"]
+    assert r.headers["location"] == "/pipelines/edc_acme?flash=Saved.", r.headers["location"]
 
     cfg_path = isolated_xdg / "config" / "ovid2" / "pipelines" / "edc_acme.json"
     assert cfg_path.is_file()
@@ -515,15 +515,15 @@ def test_pipelines_list_drops_package_column(
 
 @pytest.mark.unit
 def test_new_form_exposes_open_storage_radios(web_client) -> None:  # type: ignore[no-untyped-def]
-    """Each storage side has a bind-now / keep-open radio menu."""
+    """Each side is chosen now or at run time."""
     r = web_client.get("/pipelines/new")
     assert r.status_code == 200
     body = r.text
     assert body.count('name="input_open"') == 2
     assert body.count('name="output_open"') == 2
     assert "Choose at run time" in body
-    assert 'data-storage-toggle="input"' in body
-    assert 'data-storage-toggle="output"' in body
+    assert body.count('data-flow-when="input"') == 2
+    assert body.count('data-flow-when="output"') == 2
 
 
 @pytest.mark.unit
@@ -545,7 +545,7 @@ def test_create_with_both_sides_open_stores_empty_addresses(
         follow_redirects=False,
     )
     assert r.status_code == 303, r.text
-    assert r.headers["location"] == "/pipelines/openboth"
+    assert r.headers["location"] == "/pipelines/openboth?flash=Saved."
     cfg = json.loads(
         (isolated_xdg / "config" / "ovid2" / "pipelines" / "openboth.json").read_text()
     )
@@ -571,7 +571,7 @@ def test_create_bound_side_still_required_when_not_open(
         follow_redirects=False,
     )
     assert r.status_code == 400
-    assert "keep input open" in r.text.lower()
+    assert "Choose the input, now or at run time." in r.text
 
 
 @pytest.mark.unit
@@ -592,15 +592,14 @@ def test_open_input_rejects_watch_trigger(
         follow_redirects=False,
     )
     assert r.status_code == 400
-    assert "open" in r.text.lower()
-    assert "watch" in r.text.lower()
+    assert "starts when new data arrives" in r.text and "needs an input" in r.text
 
 
 @pytest.mark.unit
 def test_open_pipeline_detail_shows_open_and_choose_run(
     web_client, isolated_xdg: Path, temp_pipelines_root: Path
 ) -> None:  # type: ignore[no-untyped-def]
-    """The detail page marks an open side and offers 'choose storage & run'."""
+    """The pipeline's page marks an open side, and Run asks for it."""
     web_client.post(
         "/pipelines",
         data={
@@ -615,8 +614,10 @@ def test_open_pipeline_detail_shows_open_and_choose_run(
     )
     r = web_client.get("/pipelines/opendetail")
     assert r.status_code == 200
-    assert "chosen at run time" in r.text
-    assert "/submit?pipeline=opendetail" in r.text
+    assert r.text.count('class="card card--lite pg-box is-open"') == 2
+    assert r.text.count("Choose at run time") == 2
+    assert 'data-run-pipeline="opendetail" data-run-asks="input output"' in r.text
+    assert 'data-run-ask="input"' in r.text and 'data-run-ask="output"' in r.text
 
 
 @pytest.mark.unit
@@ -646,6 +647,103 @@ def test_run_now_on_open_pipeline_redirects_to_submit(
     assert loc.startswith("/submit?")
     assert "pipeline=openrun" in loc
     assert "batch_id=20260101" in loc
+
+
+@pytest.mark.unit
+def test_an_open_pipeline_takes_what_it_has_saved_to_the_submit_form(
+    web_client, isolated_xdg: Path, temp_pipelines_root: Path
+) -> None:  # type: ignore[no-untyped-def]
+    """Its bound side, tables, stages and workers are chosen there already."""
+    from urllib.parse import parse_qs, urlsplit
+
+    from ovid2.web.models import PipelineWrite
+    from ovid2.web.services import addresses_svc, pipelines_svc
+
+    package = temp_pipelines_root / "some_package"
+    package.mkdir()
+    for file in ("__init__.py", "pipeline_settings.py"):
+        (package / file).write_text("", encoding="utf-8")
+    _write_disc_connection(isolated_xdg, "in_store", str(isolated_xdg / "in"))
+    bound = addresses_svc.resolve_or_create_address("in_store", {"path": "raw"}, actor="web")
+    pipelines_svc.write_pipeline(
+        "half_open",
+        PipelineWrite(
+            kind="etl",
+            pipeline="some_package",
+            input_address=bound,
+            output_address="",
+            engine="duckdb",
+            tables=["visit", "person"],
+            transformations=["format", "map"],
+            workers=3,
+        ),
+        actor="web",
+    )
+    r = web_client.post("/pipelines/half_open/run", follow_redirects=False)
+    assert r.status_code == 303
+    asked = {k: v[0] for k, v in parse_qs(urlsplit(r.headers["location"]).query).items()}
+    assert asked == {
+        "pipeline": "some_package",
+        "kind": "etl",
+        "engine": "duckdb",
+        "input_address": bound,
+        "tables": "visit person",
+        "transformations": "format map",
+        "workers": "3",
+    }
+
+
+@pytest.mark.unit
+def test_a_run_that_is_refused_says_why_on_the_pipelines_page(
+    web_client, isolated_xdg: Path, temp_pipelines_root: Path
+) -> None:  # type: ignore[no-untyped-def]
+    """The browser is never left on an error page of its own."""
+    data = {"name": "refused", "kind": "health", "engine": "pyspark", "trigger_type": "manual"}
+    web_client.post(
+        "/pipelines", data=data | {"input_open": "1", "output_open": "1"}, follow_redirects=False
+    )
+    r = web_client.post(
+        "/pipelines/refused/run",
+        data={"input_address": "gone", "output_address": "gone_too"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert r.headers["location"].startswith("/pipelines/refused?error=")
+    page = web_client.get(r.headers["location"]).text
+    assert "There is no location called &#39;gone&#39;" in page and 'role="alert"' in page
+    gone = web_client.post("/pipelines/no_such/run", follow_redirects=False)
+    assert gone.status_code == 404 and "There is no pipeline called" in gone.text
+
+
+@pytest.mark.unit
+def test_a_saved_location_can_be_chosen_for_a_new_pipeline(
+    web_client, isolated_xdg: Path, temp_pipelines_root: Path
+) -> None:  # type: ignore[no-untyped-def]
+    """The picker posts a saved location, or an account and a folder."""
+    from ovid2.web.services import addresses_svc, pipelines_svc
+
+    for store in ("in_store", "out_store"):
+        _write_disc_connection(isolated_xdg, store, str(isolated_xdg / store))
+    saved = addresses_svc.resolve_or_create_address("in_store", {"path": "raw"}, actor="web")
+    r = web_client.post(
+        "/pipelines",
+        data={
+            "name": "from_saved",
+            "kind": "copy",
+            "input_address": saved,
+            "output_connection": "out_store",
+            "output_location": "copies",
+            "tables": "visit",
+            "engine": "duckdb",
+            "trigger_type": "manual",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    detail = pipelines_svc.get_pipeline("from_saved")
+    assert detail is not None and detail.input_address == saved
+    out = addresses_svc.get_address(str(detail.output_address))
+    assert out is not None and out.location == {"path": "copies"}
 
 
 @pytest.mark.unit
@@ -797,12 +895,10 @@ def test_submit_form_preselects_pipeline_and_batch(web_client) -> None:  # type:
     r = web_client.get("/submit?pipeline=openrun&batch_id=20260101&engine=snowpark")
     assert r.status_code == 200
     body = r.text
-    # The value is injected as a pipeline card + the hidden field even if
-    # it is not an installed package / generic label.
-    assert 'name="pipeline" id="pipeline-field" value="openrun"' in body
-    assert 'data-pipeline="openrun"' in body
-    assert 'value="20260101"' in body
-    assert 'value="snowpark"' in body
+    # Offered and chosen, although it is not an installed package.
+    assert '<option value="openrun" data-kinds="etl" selected>openrun</option>' in body
+    assert 'id="batch-field" value="20260101"' in body
+    assert '<option value="snowpark" data-type="snowpark" data-family="snowpark" selected>' in body
 
 
 # ---------------------------------------------------------------------------
@@ -822,7 +918,6 @@ def test_new_form_exposes_copy_tables_card(web_client) -> None:  # type: ignore[
     assert 'name="tables_open" value="0"' in body
     assert 'name="tables_open" value="1"' in body
     assert 'name="tables"' in body
-    assert "data-tables-toggle" in body
 
 
 @pytest.mark.unit
@@ -851,7 +946,7 @@ def test_create_copy_pipeline_with_open_tables(
         follow_redirects=False,
     )
     assert r.status_code == 303, r.text
-    assert r.headers["location"] == "/pipelines/copyopen"
+    assert r.headers["location"] == "/pipelines/copyopen?flash=Saved."
     cfg = json.loads(
         (isolated_xdg / "config" / "ovid2" / "pipelines" / "copyopen.json").read_text()
     )
@@ -1003,10 +1098,9 @@ def test_run_modal_shows_tables_field_for_copy_only(
     r = web_client.get("/pipelines")
     assert r.status_code == 200
     body = r.text
-    # The copy row's Run button advertises the tables requirement, and the
-    # modal carries a tables input.
-    assert 'data-tables-required="true"' in body
-    assert "data-run-tables-input" in body
+    # The Run button says what is still to choose; the window has a field for it.
+    assert 'data-run-pipeline="copyflag" data-run-asks="input output tables"' in body
+    assert 'data-run-ask="tables"' in body
 
 
 @pytest.mark.unit

@@ -418,3 +418,13 @@ def test_panel_knows_skipped_and_wait_reasons() -> None:
     assert "waitReason" in shared and '"skipped"' in shared
     tables = (root / "tables" / "panel.js").read_text(encoding="utf-8")
     assert 'progress: "table-progress"' in tables
+
+
+def test_the_page_and_the_server_end_an_item_on_the_same_statuses() -> None:
+    """``TERMINAL_ITEM`` in the console script is ``run_items_svc._TERMINAL``."""
+    from ovid2.web.services import run_items_svc
+
+    path = Path(__file__).resolve().parents[3] / "src/ovid2/web/static/display/run/panel.js"
+    found = re.search(r"const TERMINAL_ITEM = new Set\(\[(.*?)\]\)", path.read_text("utf-8"), re.S)
+    assert found
+    assert set(re.findall(r'"([a-z_]+)"', found.group(1))) == run_items_svc._TERMINAL

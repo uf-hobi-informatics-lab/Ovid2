@@ -27,7 +27,6 @@
       marks.forEach(function (m) { m.setAttribute("state", state); });
       buttons.forEach(function (b) {
         var on = b.getAttribute("data-ovm-state") === state;
-        b.classList.toggle("primary", on);
         b.setAttribute("aria-pressed", on ? "true" : "false");
       });
       idx = Math.max(0, ORDER.indexOf(state));
@@ -35,7 +34,7 @@
 
     if (marks.length) {
       marks[0].addEventListener("ovid-state-change", function (ev) {
-        if (log) log.textContent = "ovid-state-change: " + ev.detail.from + " \u2192 " + ev.detail.to;
+        if (log) log.textContent = ev.detail.from + " \u2192 " + ev.detail.to;
       });
     }
 

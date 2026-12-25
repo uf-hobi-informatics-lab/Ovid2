@@ -5,8 +5,8 @@ audience: [user, developer, admin]
 ---
 
 > [!TIP]
-> First, find the run's **instance id**. Its run page (*Console* and
-> *Timeline*) and its event log, `events-<id>.jsonl`, usually name the
+> First, find the run's **instance id**. Its run page (the console
+> and **Worker log**) and its event log, `events-<id>.jsonl`, usually name the
 > cause.
 
 ## Submitting
@@ -15,11 +15,11 @@ audience: [user, developer, admin]
 | --- | --- | --- |
 | Job stays **queued** | the worker isn't running | start `ovid2 web-worker` / `systemctl start ovid2-web-worker` |
 | Job stays **queued** while another job runs | the worker runs at most `OVID2_WEB_MAX_PARALLEL_JOBS` jobs at once (default `1`); the rest wait, oldest first | wait, or raise the cap: set `OVID2_WEB_MAX_PARALLEL_JOBS` (or `ovid2 web-worker --max-parallel <n>`) and restart the worker |
-| `409 overwrite_required` / *Overwrite existing data?* | the output already holds tables | confirm, or choose a new output. See [Overwrite](../04-running-jobs/overwrite-and-batches.md). |
+| `409 overwrite_required` / *Overwrite the output?* | the output already holds tables | confirm, or choose a new output. See [Overwrite](../04-running-jobs/overwrite-and-batches.md). |
 | *Choose a database/schema … a warehouse connection has no runnable root* | you picked a warehouse account root | browse into a database and schema |
 | Warehouse output *names only a database* | outputs must be `DATABASE/SCHEMA` | pick or create a schema |
 | *Pipeline '<name>' is not installed under ovid2_pipelines* | an `etl` / `analysis` package isn't on `PYTHONPATH` or in the image | install the package, or set `OVID2_PIPELINE_PACKAGES_DIR`, then rebuild the image |
-| *watch triggers need a bound input storage account* | watch on an open input | bind the input, or use a manual or cron trigger |
+| *A pipeline that starts when new data arrives needs an input* | the input is chosen at run time | choose the input in the pipeline, or start it on demand or on a schedule |
 | *Address '<name>' (driver 'access') is read-only* | an Access database chosen as the output; Access is read-only on every engine | pick a writable output. See [Engines](../02-concepts/engines.md#engine-and-storage-compatibility). |
 | A run on a bare Spark host is slow on s3 / azure_blob | the connector jars aren't on the classpath, so the driver goes through the Arrow bridge | use the Ovid2 image, or add the hadoop-aws / hadoop-azure jars |
 

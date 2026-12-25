@@ -41,6 +41,7 @@ from ovid2.config import addresses as _addresses
 from ovid2.config.engines import resolve_engine_type
 from ovid2.run_kinds import get_kind
 from ovid2.web import db as web_db
+from ovid2.web import words
 from ovid2.web.models import (
     PACKAGE_FREE_KINDS,
     PIPELINE_KINDS,
@@ -136,14 +137,8 @@ def _writable_path(name: str) -> Path:
 
 def _validate_name(name: str) -> None:
     """Reject filename stems that would escape the pipelines directory."""
-    if not name:
-        raise PipelineError("Pipeline name is required.")
-    if not all(c.isalnum() or c in "-_." for c in name):
-        raise PipelineError(
-            f"Invalid pipeline name '{name}'. Use letters, digits, '-', '_', '.' only."
-        )
-    if name.startswith(".") or name.endswith(_SAMPLE_SUFFIX):
-        raise PipelineError(f"Pipeline name '{name}' is reserved.")
+    if problem := words.name_problem(name, "pipeline", sample_suffix=_SAMPLE_SUFFIX):
+        raise PipelineError(problem)
 
 
 def _locate(name: str) -> Path | None:
@@ -206,21 +201,24 @@ def _validate_trigger(trigger: PipelineTrigger, *, input_address: str | None = N
         )
     if trigger.type == "cron":
         if not trigger.cron:
-            raise PipelineError("cron triggers require a 'cron' expression.")
+            raise PipelineError("Enter the cron expression, for example 0 2 * * *.")
         try:
             from croniter import croniter
         except ImportError as exc:  # pragma: no cover — croniter is pinned
             raise PipelineError("croniter is not installed; cannot validate cron trigger.") from exc
         if not croniter.is_valid(trigger.cron):
-            raise PipelineError(f"Invalid cron expression: '{trigger.cron}'.")
+            raise PipelineError(
+                f"'{trigger.cron}' is not a cron expression. It has five parts: minute, hour, "
+                "day, month and weekday, for example 0 2 * * *."
+            )
     if trigger.type == "interval" and (
         trigger.interval_minutes is None or trigger.interval_minutes < 1
     ):
-        raise PipelineError("interval triggers require interval_minutes >= 1.")
+        raise PipelineError("Enter how many minutes to wait between two runs (1 or more).")
     if trigger.type == "watch":
         wait = trigger.watch_min_wait_minutes
         if wait is not None and wait < 0:
-            raise PipelineError("watch_min_wait_minutes must be >= 0.")
+            raise PipelineError("The minutes to wait for more files cannot be less than 0.")
         _assert_watchable_input(input_address)
 
 
@@ -235,25 +233,24 @@ def _assert_watchable_input(input_address: str | None) -> None:
 
     if not (input_address or "").strip():
         raise PipelineError(
-            "watch triggers need a bound input storage account, but this "
-            "pipeline keeps its input open (chosen at run time). Bind an "
-            "input, or use a manual trigger and run it from the Submit form."
+            "A pipeline that starts when new data arrives needs an input. "
+            "Choose the input now, or start the pipeline another way."
         )
     detail = addresses_svc.get_address(input_address or "")
     if detail is None:
         raise PipelineError(
-            f"watch triggers require a resolvable input_address; '{input_address}' was not found."
+            f"There is no location called '{input_address}', so it cannot be watched for new data."
         )
     if not detail.connection:
         raise PipelineError(
-            f"watch triggers require a connection-shape input_address; "
-            f"'{input_address}' is a legacy address with no storage account."
+            f"'{input_address}' is a location in the old format, without a storage account, "
+            "so it cannot be watched for new data. Choose another input."
         )
     response = storage_browse_svc.browse_storage(detail.connection)
     if not response.supported:
         raise PipelineError(
-            f"watch triggers require an input storage account whose driver "
-            f"can list directories; connection '{detail.connection}' cannot."
+            f"Ovid2 cannot list the folders of '{detail.connection}', so it cannot be watched "
+            "for new data. Choose another input, or start the pipeline another way."
         )
 
 
@@ -484,6 +481,8 @@ def list_pipelines() -> list[PipelineConfigSummary]:
                 engine_type=resolve_engine_type(str(doc.get("engine") or "")),
                 description=str(doc.get("description") or ""),
                 trigger_type=str(trigger.get("type", "manual")),
+                cron=(str(trigger["cron"]) if trigger.get("cron") else None),
+                interval_minutes=trigger.get("interval_minutes") or None,
                 enabled=bool(state.get("enabled", doc.get("enabled", True))),
                 last_fired_at=(str(state["last_fired_at"]) if state.get("last_fired_at") else None),
                 next_fire_at=(str(state["next_fire_at"]) if state.get("next_fire_at") else None),
@@ -535,7 +534,7 @@ def get_pipeline(name: str) -> PipelineConfigDetail | None:
 def _validate_write(payload: PipelineWrite) -> None:
     """Cheap pre-flight validation shared by create + update."""
     if not payload.pipeline.strip():
-        raise PipelineError("pipeline is required.")
+        raise PipelineError("Choose a package ('pipeline').")
     # Package-free kinds (health / copy / move) never import an
     # ``ovid2_pipelines.<name>`` package — ``pipeline`` is only a
     # name/label for address path scoping — so we must not require an
@@ -545,20 +544,18 @@ def _validate_write(payload: PipelineWrite) -> None:
     if normalize_kind(payload.kind) not in PACKAGE_FREE_KINDS and payload.pipeline not in set(
         pipelines_meta_svc.discover_pipelines()
     ):
-        raise PipelineError(
-            f"Pipeline '{payload.pipeline}' is not installed under ovid2_pipelines."
-        )
+        raise PipelineError(f"There is no pipeline package called '{payload.pipeline}'.")
     known_addresses = set(_addresses.list_available_addresses())
     if known_addresses:
         for label, value in (
-            ("input_address", payload.input_address),
-            ("output_address", payload.output_address),
+            ("input", payload.input_address),
+            ("output", payload.output_address),
         ):
             # An empty value is the "open" sentinel — the side is bound at
             # run time on the Submit form (which requires it there), so it
             # is not expected on the config search path.
             if value and value not in known_addresses:
-                raise PipelineError(f"{label} '{value}' is not on the config search path.")
+                raise PipelineError(f"There is no location called '{value}' for the {label}.")
     _validate_kind(payload)
     _validate_trigger(payload.trigger, input_address=payload.input_address)
 
@@ -605,10 +602,8 @@ def _validate_kind(payload: PipelineWrite) -> None:
 
         if not source_supports_expand_all(payload.input_address):
             raise PipelineError(
-                f"{kind} pipelines do not support `['all']` for this source; "
-                f"list the tables explicitly, or leave the list empty to "
-                f"choose them at run time (`ovid2 {spec.cli_subcommand}` has "
-                f"no `all`)."
+                'Ovid2 cannot list the tables of this input, so "all tables" does not work. '
+                "Name the tables, or leave the list empty to choose them for each run."
             )
     if spec.tables_mode == "explicit":
         payload.tables = list(payload.tables or [])
@@ -713,11 +708,13 @@ def write_pipeline(
     existing_raw: dict[str, Any] | None = None
     if existing_path is not None:
         if create_only:
-            raise PipelineError(f"Pipeline '{name}' already exists.")
+            raise PipelineError(f"A pipeline called '{name}' already exists.")
         try:
             existing_raw = _read_raw(existing_path)
         except (OSError, json.JSONDecodeError, PipelineError) as exc:
-            raise PipelineError(f"Existing pipeline is not readable: {exc}") from exc
+            raise PipelineError(
+                f"The settings saved for this pipeline cannot be read: {exc}"
+            ) from exc
 
     now_iso = _now_iso()
     doc: dict[str, Any] = {
@@ -792,7 +789,7 @@ def delete_pipeline(name: str, *, actor: str = "web") -> WriteResult:
     _validate_name(name)
     target = _writable_path(name)
     if not target.is_file():
-        raise PipelineError(f"Pipeline '{name}' not found under {_writable_dir()}.")
+        raise PipelineError(f"There is no pipeline called '{name}' in {_writable_dir()}.")
     before_hash: str | None = None
     try:
         before_hash = _hash(_read_raw(target))
@@ -872,7 +869,7 @@ def patch_pipeline(name: str, changes: dict[str, Any], *, actor: str = "web") ->
 
     detail = get_pipeline(name)
     if detail is None:
-        raise PipelineError(f"Pipeline '{name}' not found.")
+        raise PipelineError(f"There is no pipeline called '{name}'.")
     if not changes:
         raise PipelineError("Nothing to change: name at least one field.")
     payload = _detail_to_write(detail, **changes)
@@ -908,7 +905,7 @@ def set_enabled(name: str, enabled: bool, *, actor: str = "web") -> PipelineConf
     """Flip a pipeline's ``enabled`` flag (in state + on disk)."""
     detail = get_pipeline(name)
     if detail is None:
-        raise PipelineError(f"Pipeline '{name}' not found.")
+        raise PipelineError(f"There is no pipeline called '{name}'.")
     payload = _detail_to_write(detail, enabled=enabled)
     write_pipeline(name, payload, actor=actor)
     web_db.audit(
@@ -1031,16 +1028,16 @@ def run_now(
     """
     detail = get_pipeline(name)
     if detail is None:
-        raise PipelineError(f"Pipeline '{name}' not found.")
+        raise PipelineError(f"There is no pipeline called '{name}'.")
     resolved_input = input_address if input_address is not None else detail.input_address
     resolved_output = output_address if output_address is not None else detail.output_address
     if not (resolved_input or "").strip():
         raise PipelineError(
-            f"Pipeline '{name}' keeps its input open — choose a storage account for this run."
+            f"Choose the input for this run: pipeline '{name}' leaves it to be chosen at run time."
         )
     if not (resolved_output or "").strip():
         raise PipelineError(
-            f"Pipeline '{name}' keeps its output open — choose a storage account for this run."
+            f"Choose the output for this run: pipeline '{name}' leaves it to be chosen at run time."
         )
     request = _to_submit_request(
         detail,

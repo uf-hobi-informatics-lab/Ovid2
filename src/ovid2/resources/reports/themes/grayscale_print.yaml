@@ -15,4 +15,5 @@ palette: ["#1a1a1a", "#4d4d4d", "#808080", "#a6a6a6", "#c8c8c8", "#333333", "#66
 sequential: greys
 diverging: greys
 status: {passed: "#bfbfbf", exception: "#1a1a1a", error: "#595959", skipped: "#e0e0e0", not_applicable: "#efefef", warning: "#808080"}
+highlight: {required: "#000000", investigative: "#4d4d4d", obfuscated: "#808080"}
 sizes: {base: 11, title: 20, heading: 15, axis: 10}

@@ -285,6 +285,12 @@ class AlgorithmRegistry:
         )
         return selected
 
+    def health_characterization(self, specs: _List[Any]) -> str | None:
+        """Return the characterization a selection of checks saves, or ``None``."""
+        registry_mod, _ops = _checks()
+        found: str | None = registry_mod.characterization_of(specs)
+        return found
+
     def health_operator(self, name: str) -> Callable[..., Any] | None:
         """Return the health-check operator callable ``name`` (or ``None``)."""
         _registry_mod, ops = _checks()

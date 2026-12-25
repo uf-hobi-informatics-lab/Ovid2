@@ -35,39 +35,37 @@ waits until all of them have finished. Any link may carry a
 
 ## The workflows page
 
-Each workflow is a card showing a miniature of its graph, its trigger, and
-the status of its last run. Use the toolbar to filter by name, trigger or
-status. The card actions are:
+Each row shows a workflow's name over its steps in order, what starts it,
+how its last run ended, and whether it is enabled. Search by name, or open
+**Filters** to choose what starts it or its state. **Recent runs** below
+lists the latest runs of every workflow.
 
 | Action | What it does |
 | --- | --- |
-| ▶ **Run** | Starts a run now, whatever the trigger, and opens its live view. |
-| **Enable / disable** | Switches the trigger on or off. Manual runs still work while it is off. |
-| ✎ **Edit** | Opens the workflow on the canvas. |
-| ⧉ **Duplicate** | Copies the workflow under a new name. The copy starts **disabled**. |
-| 🗑 **Delete** | Removes the definition and keeps its run history. Deleting through the API needs a human [approval](../07-assistant/approvals.md). |
-
-**Recent runs** lists the latest runs of every workflow.
+| ▶ **Run** | starts a run now, whatever else starts the workflow, and opens it |
+| **⋯ → Enable / Disable** | switches its schedule on or off. You can still run it yourself while it is off |
+| **⋯ → Duplicate** | copies it under a new name. The copy starts **disabled** |
+| **⋯ → Delete** | removes the workflow and keeps its run history. Deleting through the API needs a human [approval](../07-assistant/approvals.md) |
 
 ## The canvas
 
-**New workflow**, or a workflow's name, opens the canvas editor. It has
-three panes.
+**New workflow**, or a click on a row, opens the workflow on its canvas. The
+title row holds **Check**, **Duplicate**, **Run** and **Save**.
 
 **Pipelines (left)**
 - Lists every saved pipeline config.
-- Search the list, then drag a pipeline onto the canvas or press **+**.
+- Drag a pipeline onto the canvas or press **+**.
 - With a step selected, **+** appends the new step after it, linked by a
   data link.
 
 **Canvas (centre)**
-- The **trigger** pill sits in front of the first step(s).
+- What **starts** the workflow sits in front of the first step(s).
 - Each **step** shows:
   - its run kind (colour-coded);
   - its name;
   - its resolved input (`in`) and output (`out`), one line each (`⇢ step` when the input comes from a data link);
   - a shield when it will be rolled back on failure;
-  - a warning mark after **Validate** if something is wrong.
+  - a warning mark after **Check** if something is wrong.
 - Drag a step's right-hand port onto another step to link them. A green
   outline accepts the link; red means the link would create a loop.
 - Click a link to change its type, its outcome (success / failure / always /
@@ -75,23 +73,23 @@ three panes.
   *if* chip, *else* links dash-dotted, *on fail* links red.
 - A workflow larger than the page scrolls: use the scroll bars, the mouse
   wheel (Shift + wheel goes sideways) or drag the background. Ctrl / ⌘ +
-  wheel zooms. Drag steps to arrange them. **Tidy** lays the graph out left
-  to right; **Fit** shrinks the whole workflow into view.
+  wheel zooms. Drag steps to arrange them. **Tidy up** arranges them left to
+  right; **Show all steps** shrinks the whole workflow into view.
 - Every step, trigger and link label is shown in full: a component grows
   to hold its whole name, input and output.
 
-**Inspector (right)**
-- **Nothing selected** — the workflow: name, description and trigger.
-- **A step** — its pipeline, label, input and output (selects of saved
-  addresses) and, for copy / move steps, its tables. With two or more
-  incoming links, **Run when** (*all* / *any* incoming link is taken).
+**Settings (right)**
+- **Workflow** — its name, description, what starts it, and its recent runs.
+- **Step** — its pipeline, label, input and output (saved locations) and,
+  for copy / move steps, its tables. With two or more incoming links, **Runs
+  when** (every link, or any link, is taken).
   **Data probes** lists its probes.
-- **A link** — *data* or *after*, **Follow when** (the outcome), a branch
-  label and the **Condition** builder.
+- **Link** — *Data* or *After*, **Taken when** (the outcome), a label, and
+  **Only under a condition**.
 - Fields that do not apply are hidden. For example, the input is read-only
   when a data link feeds the step, and *Tables* appears only for copy /
   move steps.
-- **Safety** holds *Overwrite existing data* and *Roll back if the
+- **Safety** holds *Replace what is in the output* and *Undo it if the
   workflow fails*.
 
 | Keys | Action |
@@ -102,11 +100,11 @@ three panes.
 | <kbd>Ctrl</kbd> + <kbd>S</kbd> | save |
 | <kbd>Esc</kbd> | clear the selection |
 
-**Validate** checks the graph without saving. **Save** validates first and
-refuses to save until every error is fixed. Validation catches:
+**Check** looks for mistakes without saving. **Save** checks first and
+refuses to save until every mistake is fixed. It finds:
 
 - loops;
-- a step with two data inputs (allowed only when its *Run when* is *any*);
+- a step with two data inputs (allowed only when it runs when *any* link is taken);
 - an unknown condition field, an operator that does not fit the field
   (e.g. *starts with* on a number), a bad regex, a `between` without two
   values, a `query.<name>` with no matching probe;
@@ -123,7 +121,7 @@ refuses to save until every error is fixed. Validation catches:
 Each link has an **outcome** and an optional **condition**. When a step
 finishes, every link leaving it is either *taken* or *not taken*:
 
-| Follow when | The link is taken when… |
+| Taken when | The link is taken when… |
 | --- | --- |
 | *the step succeeded* (default) | the step succeeded **and** its condition (if any) holds |
 | *the step failed* | the step failed and its condition (if any) holds. This is a **recovery path**: the failure no longer stops the workflow |
@@ -136,7 +134,7 @@ The run still ends `succeeded`.
 
 ### Where branches meet
 
-A step with several incoming links has a **Run when** setting:
+A step with several incoming links has a **Runs when** setting:
 
 - **all incoming links are taken** (default). Every upstream step must
   finish and every link must be taken. If one branch was not taken, the
@@ -193,7 +191,7 @@ false and `health.blockers is unknown` is true.
 ### Data probes
 
 When a condition must look at the data itself, add a **data probe** to the
-upstream step (step inspector → *Data probes*). A probe is a number
+upstream step (**Step** → *Data probes*). A probe is a number
 computed on the step's output after it succeeds:
 
 - *row count* of a table, optionally **where** a row filter holds
@@ -219,7 +217,7 @@ Links leaving the step test it as `query.<name>`, e.g.
 ## Triggers
 
 A workflow owns its trigger. A new workflow starts with the trigger of its
-first pipeline; change it in the inspector.
+first pipeline; change it under **Workflow → Starts**.
 
 | Trigger | Starts a run |
 | --- | --- |
@@ -237,7 +235,7 @@ Points to note:
 - **One run at a time.** A workflow has at most one active run. A new
   scheduled run, or a new watched batch, waits until the current run has
   finished.
-- *Settings → Worker → route dispatch* pauses workflow triggers as well as
+- *Settings → Worker → Start pipelines automatically* pauses workflow triggers as well as
   pipeline triggers. See [Scheduling](../04-running-jobs/scheduling.md).
 
 ## Runs, failures and rollback
@@ -252,8 +250,8 @@ which link was not taken.
 
 **Before a step runs**, the worker looks at its output:
 
-- **Occupied, and the step may not overwrite** (*Overwrite existing data*
-  → *Refuse*, or the pipeline's own setting) — the step fails before
+- **Occupied, and the step may not overwrite** (*Replace what is in the
+  output* is off there, or in the pipeline) — the step fails before
   anything is written.
 - **Occupied, and rollback is on** — the existing tables are backed up
   first:
@@ -285,8 +283,8 @@ steps are skipped, running jobs are cancelled, and every finished step is
 | `rollback_failed` | undoing a step failed. The backups are kept; fix the cause (permissions, connectivity), then press **Retry rollback** |
 
 Rollback is supported on `disc`, `s3`, `azure_blob` and `snowflake`
-outputs. For a step that writes to any other storage type, turn **Roll
-back if the workflow fails** off.
+outputs. For a step that writes to any other storage type, turn **Undo it
+if the workflow fails** off.
 
 ## Creating workflows with the assistant
 
@@ -300,7 +298,7 @@ the workflow:
 
 Nothing runs until you do. Agent Ovid over [MCP](../07-assistant/mcp.md)
 has `create_workflow`, `update_workflow`, `run_workflow` and related tools.
-An agent that grants a step *Overwrite existing data* needs a human
+An agent that lets a step *replace what is in the output* needs a human
 `run.overwrite` approval.
 
 ## Where workflows live

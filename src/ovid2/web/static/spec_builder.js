@@ -1,6 +1,7 @@
 /*
- * Ovid2 spec builder — the pipeline builder (/pipeline-packages/{p}/builder)
- * and the transform library (/transforms).
+ * Ovid2 spec builder — the package builder (/pipeline-packages/{p}/builder),
+ * the form of one transform (/transforms?name=…, /transforms/new) and the
+ * editor inside the Navigator.
  *
  * Every document has two synchronised views:
  *
@@ -26,8 +27,7 @@
  *   settings     pipeline_settings.py        literal constants (PATCH)
  */
 
-import { FlowGraph } from "/static/flow_graph.js";
-
+const words = window.Ovid2Words;
 const root = document.getElementById("spec-builder");
 const MODE = root ? root.dataset.mode || "pipeline" : "";
 // Mutable so the navigator (/navigator) can re-target the shared editor at
@@ -56,7 +56,7 @@ async function api(method, path, body) {
   if (!r.ok) {
     const d = data && data.detail;
     const msg = typeof d === "string" ? d : d && d.status === "awaiting_approval"
-      ? "Awaiting human approval (approval " + d.approval_id + ") — approve it on the Approvals page, then retry."
+      ? window.Ovid2Words.waiting(d.approval_id)
       : JSON.stringify(d || data || r.statusText);
     const err = new Error(msg);
     err.status = r.status;
@@ -147,7 +147,7 @@ function choiceWidget(choices, cur, multiple, required, onPick) {
   const curSet = new Set(multiple ? (Array.isArray(cur) ? cur.map(String) : []) : [cur == null ? "" : String(cur)]);
   const extra = [...curSet].filter((v) => v && !choices.includes(v));
   if (multiple) { sel.multiple = true; sel.size = Math.min(8, Math.max(3, choices.length + extra.length)); }
-  sel.innerHTML = (multiple || required ? "" : '<option value="">(not set)</option>') +
+  sel.innerHTML = (multiple || required ? "" : '<option value="">Not set</option>') +
     [...choices, ...extra].map((c) => '<option value="' + esc(c) + '"' + (curSet.has(String(c)) ? " selected" : "") + ">" +
       esc(c) + (extra.includes(c) ? " (not in CDM)" : "") + "</option>").join("");
   sel.addEventListener("change", () => {
@@ -159,13 +159,51 @@ function choiceWidget(choices, cur, multiple, required, onPick) {
 
 /* ---------------------------------------------------- parameter widgets */
 
+let fieldIds = 0;
+
+/* One field of the page kit (_form.html ``field``): its name in words, a "?"
+ * with ``help``, then ``input``. */
+function kitField(name, input, { help = "", required = false, wide = false } = {}) {
+  const id = "spec-f" + (fieldIds += 1);
+  const field = document.createElement("div");
+  field.className = "pg-field" + (wide ? " pg-field--wide" : "");
+  const head = document.createElement("div");
+  head.className = "pg-field-label";
+  const label = document.createElement("label");
+  label.htmlFor = id;
+  label.textContent = name;
+  head.appendChild(label);
+  if (required) head.insertAdjacentHTML("beforeend", '<span class="pg-required" aria-hidden="true" title="Needed">*</span>');
+  if (help && window.Ovid2HelpTip) head.append(" ", window.Ovid2HelpTip.tip(help));
+  input.id = id;
+  field.append(head, input);
+  return field;
+}
+
+/* A titled group of fields (_form.html ``section``). */
+function kitGroup(title) {
+  const group = document.createElement("fieldset");
+  group.className = "form-section";
+  const legend = document.createElement("legend");
+  legend.textContent = title;
+  group.appendChild(legend);
+  return group;
+}
+
+const quiet = (text) => {
+  const p = document.createElement("p");
+  p.className = "pg-none";
+  p.textContent = text;
+  return p;
+};
+
 /*
  * Render one JSON-schema object's properties as form fields. ``onChange``
  * receives the full new params object. Returns a DOM node.
  */
 function paramsForm(schema, params, onChange, opts = {}) {
   const wrap = document.createElement("div");
-  wrap.className = "pb-params";
+  wrap.className = "pg-fields";
   const props = (schema && schema.properties) || {};
   const required = new Set((schema && schema.required) || []);
   const value = { ...(params || {}) };
@@ -175,11 +213,7 @@ function paramsForm(schema, params, onChange, opts = {}) {
   const extra = Object.keys(value).filter((k) => !props[k]);
   for (const key of keys) {
     const p = props[key] || {};
-    const label = document.createElement("label");
-    label.className = "pb-param" + (p.type === "array" || p.type === "object" || key === "expr" ? " is-wide" : "");
-    const title = document.createElement("span");
-    title.innerHTML = esc(key) + (required.has(key) ? " <em>*</em>" : "");
-    label.appendChild(title);
+    let field = null;
     let input;
     const cur = value[key];
     const picks = !p.enum && (p.type === "string" || (p.type === "array" && (!p.items || p.items.type === "string")))
@@ -188,19 +222,19 @@ function paramsForm(schema, params, onChange, opts = {}) {
       input = choiceWidget(picks, cur, p.type === "array", required.has(key), (v) => { value[key] = v; emit(); });
     } else if (p.enum) {
       input = document.createElement("select");
-      input.innerHTML = (required.has(key) ? "" : '<option value="">(default' + (p.default != null ? ": " + esc(p.default) : "") + ")</option>") +
-        p.enum.map((e) => '<option value="' + esc(e) + '"' + (cur === e ? " selected" : "") + ">" + esc(e) + "</option>").join("");
+      input.innerHTML = (required.has(key) ? "" : '<option value="">' + (p.default != null ? esc(words.label(p.default)) + " (default)" : "Not set") + "</option>") +
+        p.enum.map((e) => '<option value="' + esc(e) + '"' + (cur === e ? " selected" : "") + ">" + esc(words.label(e)) + "</option>").join("");
       input.addEventListener("change", () => { value[key] = input.value === "" ? undefined : parseScalar(input.value, p); emit(); });
     } else if (p.type === "boolean") {
       input = document.createElement("select");
-      input.innerHTML = '<option value="">(default' + (p.default != null ? ": " + p.default : "") + ')</option><option value="true"' +
-        (cur === true ? " selected" : "") + '>true</option><option value="false"' + (cur === false ? " selected" : "") + ">false</option>";
+      input.innerHTML = '<option value="">' + (p.default != null ? (p.default ? "Yes" : "No") + " (default)" : "Not set") + '</option><option value="true"' +
+        (cur === true ? " selected" : "") + '>Yes</option><option value="false"' + (cur === false ? " selected" : "") + ">No</option>";
       input.addEventListener("change", () => { value[key] = input.value === "" ? undefined : input.value === "true"; emit(); });
     } else if (p.type === "array" && (!p.items || p.items.type === "string" || p.items.type === "integer")) {
       input = document.createElement("input");
       input.type = "text";
       input.value = Array.isArray(cur) ? cur.join(", ") : cur == null ? "" : String(cur);
-      input.placeholder = "comma-separated";
+      input.placeholder = "Separated by commas";
       input.addEventListener("input", () => {
         const parts = input.value.split(",").map((x) => x.trim()).filter(Boolean);
         value[key] = parts.length ? parts.map((x) => (p.items && p.items.type === "integer" ? Number(x) : x)) : undefined;
@@ -216,37 +250,35 @@ function paramsForm(schema, params, onChange, opts = {}) {
         const m = await yamlMod();
         try {
           value[key] = input.value.trim() ? m.yamlParse(input.value) : undefined;
-          label.classList.remove("is-invalid");
+          field.classList.remove("is-invalid");
           emit();
-        } catch (_e) { label.classList.add("is-invalid"); }
+        } catch (_e) { field.classList.add("is-invalid"); }
       }, 300));
     } else {
       input = document.createElement(key === "expr" ? "textarea" : "input");
       if (key === "expr") { input.rows = 2; input.className = "mono"; input.spellcheck = false; }
       else input.type = p.type === "integer" || p.type === "number" ? "number" : "text";
       input.value = cur == null ? "" : String(cur);
-      if (p.default != null) input.placeholder = "default: " + p.default;
+      if (p.default != null) input.placeholder = p.default + " (default)";
       input.addEventListener("input", () => { value[key] = parseScalar(input.value, p); emit(); });
     }
-    input.setAttribute("aria-label", key);
-    label.appendChild(input);
-    // UI rule U3: the parameter's description hangs off a "?" tip.
-    if (p.description && window.Ovid2HelpTip) title.appendChild(window.Ovid2HelpTip.tip(p.description));
+    field = kitField(words.label(key), input, {
+      help: p.description, required: required.has(key),
+      wide: p.type === "array" || p.type === "object" || key === "expr",
+    });
     if (key === "expr" && opts.exprCheck) {
-      const msg = document.createElement("small");
-      msg.className = "pb-expr-msg";
-      label.appendChild(msg);
-      const check = debounce(() => opts.exprCheck(input.value, msg, label), 400);
+      const msg = document.createElement("p");
+      msg.className = "pg-field-error";
+      field.appendChild(msg);
+      const check = debounce(() => opts.exprCheck(input.value, msg, field), 400);
       input.addEventListener("input", check);
       if (input.value) check();
     }
-    wrap.appendChild(label);
+    wrap.appendChild(field);
   }
   if (extra.length) {
-    const label = document.createElement("label");
-    label.className = "pb-param is-wide";
-    label.innerHTML = "<span>other keys</span>";
     const ta = document.createElement("textarea");
+    const field = kitField("Other settings", ta, { wide: true, help: "Settings this form does not know, as YAML." });
     ta.rows = 4; ta.className = "mono"; ta.spellcheck = false;
     yamlMod().then((m) => { ta.value = m.yamlStringify(Object.fromEntries(extra.map((k) => [k, value[k]]))).trimEnd(); });
     ta.addEventListener("input", debounce(async () => {
@@ -255,66 +287,69 @@ function paramsForm(schema, params, onChange, opts = {}) {
         const obj = ta.value.trim() ? m.yamlParse(ta.value) : {};
         for (const k of extra) delete value[k];
         Object.assign(value, obj || {});
-        label.classList.remove("is-invalid");
+        field.classList.remove("is-invalid");
         emit();
-      } catch (_e) { label.classList.add("is-invalid"); }
+      } catch (_e) { field.classList.add("is-invalid"); }
     }, 300));
-    label.appendChild(ta);
-    wrap.appendChild(label);
-  }
-  if (!keys.length && !extra.length) {
-    const n = document.createElement("p");
-    n.className = "nw-muted small";
-    n.textContent = "No parameters.";
-    wrap.appendChild(n);
+    wrap.appendChild(field);
   }
   return wrap;
 }
 
 /* Expression check through the validator (derive_column / filter_expr). */
-async function checkExpr(op, column, text, msg, label) {
+async function checkExpr(op, column, text, msg, field) {
   if (!text.trim()) { msg.textContent = ""; return; }
   const doc = "v: 1\nsteps:\n  - op: " + op + "\n" + (op === "derive_column" ? "    column: " + JSON.stringify(column || "X") + "\n" : "") +
     "    expr: " + JSON.stringify(text) + "\n";
   try {
     const r = await api("POST", "/pipeline-packages/" + enc(PIPELINE || "_") + "/builder:validate", { doc_type: "transform", raw_text: doc });
     const errs = (r.errors || []).filter((e) => /expr/.test(e.path || e.message));
-    msg.classList.toggle("is-ok", !errs.length);
-    label.classList.toggle("is-invalid", errs.length > 0);
-    msg.textContent = errs.length ? errs.map((e) => e.message.replace(/^.*?: /, "")).join("; ") : "✓ allowed row expression";
+    field.classList.toggle("is-invalid", errs.length > 0);
+    msg.textContent = errs.map((e) => e.message.replace(/^.*?: /, "")).join("; ");
   } catch (_e) { msg.textContent = ""; }
 }
 
 /* ------------------------------------------------------ step list editor */
 
+/* The three buttons of a step: a clone of the page's own (_spec_editor.html). */
+function stepTools() {
+  return $("template[data-step-tools]").content.firstElementChild.cloneNode(true);
+}
+
 /*
  * A list of ``{op, ...params}`` steps with add / reorder / remove. ``ops``
- * is the catalogue ``[{name, summary, params_schema, category?}]``.
+ * is the catalogue ``[{name, summary, params_schema, category?}]``;
+ * ``opts.start(op)`` is what a new step starts with.
  */
 function stepsEditor(steps, ops, onChange, opts = {}) {
   // Freeze the column-picker table for every later redraw of this list.
   const pickTable = opts.table != null ? opts.table : pickContext.table;
   const box = document.createElement("div");
-  box.className = "pb-form";
   const list = document.createElement("ol");
   list.className = "pb-steps";
   box.appendChild(list);
   const byName = Object.fromEntries(ops.map((o) => [o.name, o]));
+  const optionsOf = (picked) => {
+    const kinds = {};
+    for (const o of ops) (kinds[o.category || ""] = kinds[o.category || ""] || []).push(o);
+    // A new step is chosen by what it does; a chosen one says that beside it.
+    const text = (o) => (picked === undefined && o.summary ? o.name + ": " + o.summary : o.name);
+    const options = (os) => os.map((o) => '<option value="' + esc(o.name) + '"' + (o.name === picked ? " selected" : "") + ">" + esc(text(o)) + "</option>").join("");
+    return Object.entries(kinds).map(([kind, os]) => (kind ? '<optgroup label="' + esc(words.label(kind)) + '">' + options(os) + "</optgroup>" : options(os))).join("");
+  };
   const state = (steps || []).map((s) => ({ ...s }));
   const emit = () => onChange(state.map((s) => ({ ...s })));
   const draw = () => {
     list.replaceChildren();
     state.forEach((step, i) => {
       const li = document.createElement("li");
-      li.className = "pb-step";
+      li.className = "card card--lite pb-step";
       const head = document.createElement("div");
       head.className = "pb-step-head";
+      head.innerHTML = '<span class="pb-step-n" aria-hidden="true">' + (i + 1) + "</span>";
       const sel = document.createElement("select");
-      sel.setAttribute("aria-label", "op");
-      const cats = {};
-      for (const o of ops) (cats[o.category || "ops"] = cats[o.category || "ops"] || []).push(o);
-      sel.innerHTML = Object.entries(cats).map(([c, os]) => '<optgroup label="' + esc(c) + '">' +
-        os.map((o) => '<option value="' + esc(o.name) + '"' + (o.name === step.op ? " selected" : "") + ">" + esc(o.name) + "</option>").join("") + "</optgroup>").join("") +
+      sel.setAttribute("aria-label", "Operation of step " + (i + 1));
+      sel.innerHTML = optionsOf(step.op) +
         (byName[step.op] ? "" : '<option value="' + esc(step.op) + '" selected>' + esc(step.op) + " (unknown)</option>");
       sel.addEventListener("change", () => { state[i] = { op: sel.value }; emit(); draw(); });
       head.appendChild(sel);
@@ -323,19 +358,15 @@ function stepsEditor(steps, ops, onChange, opts = {}) {
       const meta = byName[step.op];
       sum.textContent = meta ? meta.summary : "";
       head.appendChild(sum);
-      const tools = document.createElement("span");
-      tools.className = "pb-step-tools";
-      const btn = (label, title, fn, disabled) => {
-        const b = document.createElement("button");
-        b.type = "button"; b.className = "icon-button"; b.textContent = label; b.title = title;
-        b.setAttribute("data-assistant-control", "off");
+      const tools = stepTools();
+      const on = (name, fn, disabled) => {
+        const b = $("[data-step-" + name + "]", tools);
         b.disabled = !!disabled;
         b.addEventListener("click", fn);
-        tools.appendChild(b);
       };
-      btn("↑", "Move up", () => { [state[i - 1], state[i]] = [state[i], state[i - 1]]; emit(); draw(); }, i === 0);
-      btn("↓", "Move down", () => { [state[i + 1], state[i]] = [state[i], state[i + 1]]; emit(); draw(); }, i === state.length - 1);
-      btn("✕", "Remove step", () => { state.splice(i, 1); emit(); draw(); });
+      on("up", () => { [state[i - 1], state[i]] = [state[i], state[i - 1]]; emit(); draw(); }, i === 0);
+      on("down", () => { [state[i + 1], state[i]] = [state[i], state[i + 1]]; emit(); draw(); }, i === state.length - 1);
+      on("remove", () => { state.splice(i, 1); emit(); draw(); });
       head.appendChild(tools);
       li.appendChild(head);
       const params = Object.fromEntries(Object.entries(step).filter(([k]) => k !== "op"));
@@ -345,25 +376,25 @@ function stepsEditor(steps, ops, onChange, opts = {}) {
         emit();
       }, {
         exprCheck: (step.op === "derive_column" || step.op === "filter_expr")
-          ? (text, msg, label) => checkExpr(step.op, state[i].column, text, msg, label) : null,
+          ? (text, msg, field) => checkExpr(step.op, state[i].column, text, msg, field) : null,
       }));
       list.appendChild(li);
     });
     if (!state.length) {
       const li = document.createElement("li");
-      li.className = "nw-muted small";
-      li.textContent = opts.emptyText || "No steps yet — add one below.";
+      li.className = "pg-none";
+      li.textContent = opts.emptyText || "No steps yet.";
       list.appendChild(li);
     }
   };
   const add = document.createElement("div");
-  add.className = "pb-add-row";
+  add.className = "pb-add";
   const addSel = document.createElement("select");
-  addSel.setAttribute("aria-label", "op to add");
-  addSel.innerHTML = '<option value="">+ add a step…</option>' + ops.map((o) => '<option value="' + esc(o.name) + '">' + esc(o.name) + " — " + esc(o.summary) + "</option>").join("");
+  addSel.setAttribute("aria-label", "Add a step");
+  addSel.innerHTML = '<option value="">Add a step…</option>' + optionsOf();
   addSel.addEventListener("change", () => {
     if (!addSel.value) return;
-    state.push({ op: addSel.value });
+    state.push({ op: addSel.value, ...(opts.start ? opts.start(byName[addSel.value]) : {}) });
     addSel.value = "";
     emit(); draw();
   });
@@ -403,21 +434,19 @@ const DOCS = {
     async form(data, onChange) {
       const ops = await catalogue("transforms");
       const box = document.createElement("div");
-      box.className = "pb-form";
-      const desc = document.createElement("label");
-      desc.className = "pb-param is-wide";
-      desc.innerHTML = "<span>description</span>";
+      const about = document.createElement("div");
+      about.className = "pg-fields";
       const di = document.createElement("input");
       di.type = "text"; di.value = data.description || "";
       di.addEventListener("input", () => { data.description = di.value || undefined; onChange(data); });
-      desc.appendChild(di);
-      box.appendChild(desc);
-      const en = document.createElement("label");
-      en.className = "wz-switch";
-      en.innerHTML = '<input type="checkbox"' + (data.enabled === false ? "" : " checked") + "> <span>enabled</span>";
-      en.querySelector("input").addEventListener("change", (e) => { data.enabled = e.target.checked ? undefined : false; onChange(data); });
-      box.appendChild(en);
-      box.appendChild(stepsEditor(data.steps || [], ops, (steps) => { data.steps = steps; onChange(data); }));
+      about.appendChild(kitField("Description", di, { wide: true }));
+      const on = document.createElement("p");
+      on.className = "pg-check";
+      on.innerHTML = '<label><input type="checkbox"' + (data.enabled === false ? "" : " checked") + "> Use this transform when a pipeline runs</label>";
+      on.querySelector("input").addEventListener("change", (e) => { data.enabled = e.target.checked ? undefined : false; onChange(data); });
+      const steps = kitGroup("Steps");
+      steps.appendChild(stepsEditor(data.steps || [], ops, (list) => { data.steps = list; onChange(data); }));
+      box.append(about, on, steps);
       return box;
     },
     validateType: "transform",
@@ -438,41 +467,39 @@ const DOCS = {
         catalogue("transforms"),
       ]);
       const chains = [...priv.map((c) => ({ ...c, scope: "pipeline" })), ...lib];
+      const whose = { pipeline: "of this package", user: "yours", shipped: "shipped" };
+      const chainOptions = (picked) => chains.map((c) => '<option value="' + esc(c.name) + '"' + (c.name === picked ? " selected" : "") + ">" +
+        esc(c.name) + " (" + esc(whose[c.scope] || c.scope) + ")</option>").join("");
       data.tables = data.tables || {};
       const box = document.createElement("div");
-      box.className = "pb-form";
-      const tables = ref && ref.table ? [ref.table] : Object.keys(data.tables);
       const drawTable = (t) => {
-        const sec = document.createElement("fieldset");
-        sec.className = "nw-id-group";
-        sec.innerHTML = "<legend>" + esc(t === "*" ? "* (every table)" : t) + "</legend>";
+        const sec = kitGroup(t === "*" ? "Every table" : t);
         pickContext.table = t === "*" ? "" : t;
         const entries = data.tables[t] || [];
         const list = document.createElement("ol");
         list.className = "pb-steps";
         entries.forEach((e, i) => {
           const li = document.createElement("li");
-          li.className = "pb-step";
+          li.className = "card card--lite pb-step";
           const head = document.createElement("div");
           head.className = "pb-step-head";
+          head.innerHTML = '<span class="pb-step-n" aria-hidden="true">' + (i + 1) + "</span>";
           if (e.spec !== undefined) {
             const sel = document.createElement("select");
-            sel.innerHTML = chains.map((c) => '<option value="' + esc(c.name) + '"' + (c.name === e.spec ? " selected" : "") + ">" +
-              esc(c.name) + " (" + esc(c.scope) + ")</option>").join("") + (chains.some((c) => c.name === e.spec) ? "" : '<option selected value="' + esc(e.spec) + '">' + esc(e.spec) + " (missing)</option>");
+            sel.setAttribute("aria-label", "Transform " + (i + 1));
+            sel.innerHTML = chainOptions(e.spec) + (chains.some((c) => c.name === e.spec) ? "" : '<option selected value="' + esc(e.spec) + '">' + esc(e.spec) + " (missing)</option>");
             sel.addEventListener("change", () => { entries[i] = { spec: sel.value }; onChange(data); });
             head.appendChild(sel);
             const link = document.createElement("a");
             link.href = "/transforms?name=" + enc(e.spec);
-            link.className = "small";
-            link.textContent = "open";
+            link.textContent = "Open it";
             head.appendChild(link);
           } else {
-            head.innerHTML = '<span class="pb-step-summary">inline chain</span>';
+            head.insertAdjacentHTML("beforeend", '<span class="pb-step-summary">Steps written here</span>');
           }
-          const tools = document.createElement("span");
-          tools.className = "pb-step-tools";
-          tools.innerHTML = '<button type="button" class="icon-button" title="Remove" data-assistant-control="off">✕</button>';
-          tools.querySelector("button").addEventListener("click", () => {
+          const tools = stepTools();
+          for (const name of ["up", "down"]) $("[data-step-" + name + "]", tools).remove();
+          $("[data-step-remove]", tools).addEventListener("click", () => {
             entries.splice(i, 1);
             if (!entries.length) delete data.tables[t]; else data.tables[t] = entries;
             onChange(data); redraw();
@@ -486,10 +513,9 @@ const DOCS = {
         });
         sec.appendChild(list);
         const add = document.createElement("div");
-        add.className = "pb-add-row";
-        add.innerHTML = '<select aria-label="chain"><option value="">+ assign a chain…</option>' +
-          chains.map((c) => '<option value="' + esc(c.name) + '">' + esc(c.name) + " (" + esc(c.scope) + ")</option>").join("") +
-          '<option value="__inline__">+ inline steps</option></select>';
+        add.className = "pb-add";
+        add.innerHTML = '<select aria-label="Add a transform"><option value="">Add a transform…</option>' +
+          chainOptions() + '<option value="__inline__">Write the steps here</option></select>';
         add.querySelector("select").addEventListener("change", (ev) => {
           const v = ev.target.value;
           if (!v) return;
@@ -502,20 +528,14 @@ const DOCS = {
       const redraw = () => {
         box.replaceChildren();
         const keys = ref && ref.table ? [ref.table] : Object.keys(data.tables);
-        if (!keys.length) {
-          const p = document.createElement("p");
-          p.className = "note";
-          p.textContent = "No transforms assigned yet. ";
-          if (window.Ovid2HelpTip) p.appendChild(window.Ovid2HelpTip.tip("Pick a table on the left, or add a table below."));
-          box.appendChild(p);
-        }
+        if (!keys.length) box.appendChild(quiet("No table uses a transform yet."));
         for (const t of keys) box.appendChild(drawTable(t));
         if (!(ref && ref.table)) {
           const add = document.createElement("div");
-          add.className = "pb-add-row";
-          const opts = ['<option value="">+ add a table…</option>', '<option value="*">* (every table)</option>',
+          add.className = "pb-add";
+          const opts = ['<option value="">Add a table…</option>', '<option value="*">Every table</option>',
             ...(window.__pbTables || []).filter((x) => !data.tables[x]).map((x) => '<option value="' + esc(x) + '">' + esc(x) + "</option>")];
-          add.innerHTML = '<select aria-label="table">' + opts.join("") + "</select>";
+          add.innerHTML = '<select aria-label="Add a table">' + opts.join("") + "</select>";
           add.querySelector("select").addEventListener("change", (ev) => {
             if (!ev.target.value) return;
             data.tables[ev.target.value] = data.tables[ev.target.value] || [];
@@ -524,7 +544,6 @@ const DOCS = {
           box.appendChild(add);
         }
       };
-      void tables;
       redraw();
       return box;
     },
@@ -538,8 +557,8 @@ const DOCS = {
       const legacy = root.dataset.profile === "legacy_ovid";
       return {
         text: d.raw_text, path: d.path, readonly: legacy,
-        note: legacy ? "legacy_ovid ports run their vendored legacy fixer scripts; native fix chains are disabled."
-          : d.source === "python" ? "Converted from fixer_configs.py — saving writes fixer_configs.yaml, which then takes precedence." : d.error,
+        note: legacy ? "This package runs the fixers of the old Ovid; it has no fix chains of its own."
+          : d.source === "python" ? "Read from fixer_configs.py. Saving writes fixer_configs.yaml, which is used from then on." : d.error,
       };
     },
     save(_ref, text) { return api("PUT", "/pipeline-packages/" + enc(PIPELINE) + "/fixers", { raw_text: text }); },
@@ -550,7 +569,7 @@ const DOCS = {
       const ops = fixers.map((f) => {
         const props = {};
         const pos = Object.entries(f.aliases || {});
-        for (const [alias, slot] of pos) props[alias] = { type: "string", description: slot + " — " + alias.replace(/_/g, " ") };
+        for (const [alias, slot] of pos) props[alias] = { type: "string", description: "Stored as " + slot + "." };
         if (!pos.length) { props.src1 = { type: "string" }; props.src2 = { type: "string" }; }
         props.version = { type: "string" };
         return { name: f.name, summary: f.summary, category: f.scope, params_schema: { type: "object", properties: props } };
@@ -567,12 +586,9 @@ const DOCS = {
       });
       const fromSteps = (steps) => steps.map(({ op, ...rest }) => ({ fix: op, ...rest }));
       const box = document.createElement("div");
-      box.className = "pb-form";
       const keys = ref && ref.table ? [ref.table] : Object.keys(data.fixer_chains);
       for (const t of keys) {
-        const sec = document.createElement("fieldset");
-        sec.className = "nw-id-group";
-        sec.innerHTML = "<legend>" + esc(t) + "</legend>";
+        const sec = kitGroup(t);
         pickContext.table = t;
         sec.appendChild(stepsEditor(toSteps(data.fixer_chains[t]), ops, (steps) => {
           if (steps.length) data.fixer_chains[t] = fromSteps(steps); else delete data.fixer_chains[t];
@@ -581,12 +597,10 @@ const DOCS = {
         box.appendChild(sec);
       }
       if (!(ref && ref.table)) {
-        const sec = document.createElement("fieldset");
-        sec.className = "nw-id-group";
-        sec.innerHTML = "<legend>multi-table fixes (after every table)</legend>";
+        const sec = kitGroup("Fixes across tables, after every table");
         sec.appendChild(stepsEditor(toSteps(data.multi_table_fixes), ops, (steps) => {
           data.multi_table_fixes = fromSteps(steps); onChange(data);
-        }, { emptyText: "None." }));
+        }, { emptyText: "None yet." }));
         box.appendChild(sec);
       }
       return box;
@@ -603,8 +617,8 @@ const DOCS = {
       } catch (err) {
         if (err.status !== 404) throw err;
         const t = window.__pbInspect && window.__pbInspect.tables.find((x) => x.name === ref.table);
-        const note = t && t.mapper === "cdm_default" ? "This table uses the CDM-default (legacy) mapper; saving creates a package-specific mapper that replaces it."
-          : t && t.mapper === "legacy_class" ? "This table uses a legacy mapper class; saving a YAML mapper overrides it." : "No mapper yet — the map stage passes rows through.";
+        const note = t && t.mapper === "cdm_default" ? "This table uses the CDM's own mapper. Saving creates one for this package that replaces it."
+          : t && t.mapper === "legacy_class" ? "This table uses a mapper written in Python. Saving this one replaces it." : "No mapper yet: the rows pass through as they are.";
         return { text: "v: 1\ntable: " + ref.table + "\nops: []\n", path: "mappers/" + ref.table + ".yaml", isNew: true, note };
       }
     },
@@ -613,10 +627,8 @@ const DOCS = {
     async form(data, onChange) {
       const ops = await catalogue("mapper_ops");
       if (data.class) {
-        const p = document.createElement("p");
-        p.className = "note";
-        p.innerHTML = "Custom class <code>" + esc(data.class) + "</code> ";
-        if (window.Ovid2HelpTip) p.appendChild(window.Ovid2HelpTip.tip("This mapper delegates to a custom class — edit it in the YAML tab."));
+        const p = quiet("");
+        p.innerHTML = "This mapper is the Python class <code>" + esc(data.class) + "</code>. Change it in the YAML.";
         return p;
       }
       return stepsEditor(data.ops || [], ops, (steps) => { data.ops = steps; onChange(data); });
@@ -632,7 +644,7 @@ const DOCS = {
         const generated = /Do not hand-edit|ovid2: legacy-port/.test(d.raw_text || "");
         return { text: d.raw_text, path: d.path, readonly: d.source_kind !== "yaml" || generated,
           deletable: d.source_kind === "yaml" && !generated,
-          note: generated ? "Generated by the legacy migrator — regenerate instead of editing (AGENTS.md)." : "" };
+          note: generated ? "This file is generated from the old Ovid, so it cannot be edited here." : "" };
       } catch (err) {
         if (err.status !== 404) throw err;
         const t = window.__pbInspect && window.__pbInspect.tables.find((x) => x.name === ref.table);
@@ -640,17 +652,17 @@ const DOCS = {
           const rel = "formatters_custom/" + ref.table + "_formatter.py";
           const f = await api("GET", "/pipeline-packages/" + enc(PIPELINE) + "/file?relative_path=" + enc(rel));
           return { text: f.content, path: f.absolute_path || rel, readonly: true, code: true,
-            note: "Hand-written custom formatter (Python) — read-only here. Replace it with a YAML spec to edit declaratively." };
+            note: "This formatter is written in Python, so it cannot be edited here." };
         }
         return { text: "v: 1\nformatter: " + ref.table + "\nadapter: source_passthrough\ninput_file_name: \"*" + ref.table + "*\"\n",
-          path: "formatters/" + ref.table + ".yaml", isNew: true, note: "No formatter yet — this table is skipped by --tables all until you save one." };
+          path: "formatters/" + ref.table + ".yaml", isNew: true, note: "No formatter yet: a run skips this table until you save one." };
       }
     },
     save(ref, text) { return api("PUT", "/pipeline-packages/" + enc(PIPELINE) + "/formatters/" + enc(ref.table), { raw_text: text }); },
     del(ref) { return api("DELETE", "/pipeline-packages/" + enc(PIPELINE) + "/formatters/" + enc(ref.table)); },
     async form(data, onChange, ref) {
       const box = document.createElement("div");
-      box.className = "pb-form";
+      box.className = "pb-form";  // the fields, then the columns
       const schema = {
         type: "object",
         required: ["adapter"],
@@ -660,7 +672,7 @@ const DOCS = {
           input_file_name: { type: "string", description: "Glob of the primary source file(s) in the input address." },
           auxiliary_tables: { type: "array", items: { type: "string" }, description: "Tables registered as views before this formatter runs." },
           class: { type: "string", description: "Dotted class path (adapter: custom)." },
-          enabled: { type: "boolean" },
+          enabled: { type: "boolean", default: true },
         },
       };
       const head = Object.fromEntries(Object.entries(data).filter(([k]) => k in schema.properties));
@@ -671,14 +683,12 @@ const DOCS = {
       }));
       // Projections: OUT_COL → SQL expression, as a key/value grid.
       if (data.adapter !== "custom" && data.adapter !== "union_of_specs") {
-        const sec = document.createElement("fieldset");
-        sec.className = "nw-id-group";
-        sec.innerHTML = "<legend>projections (output column → SQL expression)</legend>";
+        const sec = kitGroup("Columns");
         const grid = document.createElement("div");
         grid.className = "pb-kv";
         const proj = { ...(data.projections || {}) };
         const draw = () => {
-          grid.innerHTML = '<span class="pb-kv-head">column</span><span class="pb-kv-head">expression</span><span></span>';
+          grid.innerHTML = '<span class="pg-field-label">Output column</span><span class="pg-field-label">SQL expression</span><span></span>';
           // UI rule U2: an output column is one of the CDM table's columns.
           const cols = (inspectTable(ref && ref.table) || {}).columns || [];
           for (const [k, v] of Object.entries(proj)) {
@@ -687,11 +697,10 @@ const DOCS = {
               ki = document.createElement("select");
               ki.innerHTML = [...cols, ...(cols.includes(k) ? [] : [k])].map((c) =>
                 '<option value="' + esc(c) + '"' + (c === k ? " selected" : "") + ">" + esc(c) + (cols.includes(c) ? "" : " (not in CDM)") + "</option>").join("");
-            } else { ki = document.createElement("input"); ki.value = k; }
-            ki.className = "mono"; ki.setAttribute("aria-label", "column");
-            const vi = document.createElement("input"); vi.value = v; vi.className = "mono"; vi.setAttribute("aria-label", "expression for " + k);
-            const rm = document.createElement("button"); rm.type = "button"; rm.className = "icon-button"; rm.textContent = "✕";
-            rm.setAttribute("data-assistant-control", "off");
+            } else { ki = document.createElement("input"); ki.type = "text"; ki.value = k; }
+            ki.className = "mono"; ki.setAttribute("aria-label", "Output column");
+            const vi = document.createElement("input"); vi.type = "text"; vi.value = v; vi.className = "mono"; vi.setAttribute("aria-label", "SQL expression for " + k);
+            const rm = $("[data-step-remove]", stepTools());
             let key = k;
             ki.addEventListener("change", () => { const val = proj[key]; delete proj[key]; key = ki.value.toUpperCase(); proj[key] = val; data.projections = { ...proj }; onChange(data); draw(); });
             vi.addEventListener("input", () => { proj[key] = vi.value; data.projections = { ...proj }; onChange(data); });
@@ -699,7 +708,7 @@ const DOCS = {
             grid.append(ki, vi, rm);
           }
           const add = document.createElement("button");
-          add.type = "button"; add.className = "button small"; add.textContent = "+ column";
+          add.type = "button"; add.className = "button small"; add.textContent = "Add a column";
           add.setAttribute("data-assistant-control", "off");
           add.addEventListener("click", () => {
             const free = cols.find((c) => !(c in proj));
@@ -716,10 +725,8 @@ const DOCS = {
       const more = Object.keys(data).filter((k) => !["v", "formatter", "projections", ...Object.keys(schema.properties)].includes(k));
       if (more.length) {
         // Status (which keys this form cannot edit) + a "?" for the why.
-        const n = document.createElement("p");
-        n.className = "small";
-        n.innerHTML = "More keys: <code>" + more.map(esc).join("</code>, <code>") + "</code> ";
-        if (window.Ovid2HelpTip) n.appendChild(window.Ovid2HelpTip.tip("These keys are not editable in the form — edit them in the YAML tab."));
+        const n = quiet("");
+        n.innerHTML = "Also set, in the YAML: <code>" + more.map(esc).join("</code>, <code>") + "</code>";
         box.appendChild(n);
       }
       return box;
@@ -735,33 +742,28 @@ const DOCS = {
     },
     async form(_data, onChange, _ref, loaded) {
       const box = document.createElement("div");
-      box.className = "pb-form";
       const groups = {};
       for (const c of loaded.settings.constants) (groups[c.category] = groups[c.category] || []).push(c);
       const changes = {};
-      const names = { cdm: "CDM", harvest: "HARVEST network / datamart", warehouse: "Warehouse", datavant: "Datavant", omop_source: "OMOP cdm_source", other: "Other constants" };
+      const names = { cdm: "CDM", harvest: "Network and datamart", warehouse: "Warehouse", datavant: "Datavant", omop_source: "OMOP source", other: "Other settings" };
       for (const [cat, rows] of Object.entries(groups)) {
-        const fs = document.createElement("fieldset");
-        fs.className = "nw-id-group";
-        fs.innerHTML = "<legend>" + esc(names[cat] || cat) + "</legend>";
+        const group = kitGroup(names[cat] || words.label(cat));
+        const fields = document.createElement("div");
+        fields.className = "pg-fields";
         for (const c of rows) {
-          const row = document.createElement("label");
-          row.className = "pb-param";
-          row.innerHTML = "<span>" + esc(c.label || c.key) + ' <code class="nw-id-key">' + esc(c.key) + "</code></span>";
           let input;
           if (c.choices && c.choices.length) {
             input = document.createElement("select");
-            input.innerHTML = c.choices.map((x) => '<option' + (x === c.value ? " selected" : "") + ">" + esc(x) + "</option>").join("");
+            input.innerHTML = c.choices.map((x) => '<option value="' + esc(x) + '"' + (x === c.value ? " selected" : "") + ">" + esc(words.label(x)) + "</option>").join("");
           } else if (c.type === "bool") {
             input = document.createElement("select");
-            input.innerHTML = '<option value="true"' + (c.value ? " selected" : "") + '>true</option><option value="false"' + (!c.value ? " selected" : "") + ">false</option>";
+            input.innerHTML = '<option value="true"' + (c.value ? " selected" : "") + '>Yes</option><option value="false"' + (!c.value ? " selected" : "") + ">No</option>";
           } else {
             input = document.createElement("input");
             input.type = c.type === "int" || c.type === "float" ? "number" : "text";
             input.value = c.value == null ? "" : (typeof c.value === "object" ? JSON.stringify(c.value) : String(c.value));
           }
           input.disabled = !c.editable || !CAN_WRITE;
-          if (!c.editable) input.title = c.alias_of ? "= " + c.alias_of + " (edit " + c.alias_of + ")" : "Computed in Python — edit on disk";
           const handler = () => {
             const v = c.type === "bool" ? input.value === "true" : input.value;
             if (String(v) === String(c.value)) delete changes[c.key]; else changes[c.key] = v;
@@ -769,13 +771,12 @@ const DOCS = {
           };
           input.addEventListener("input", handler);
           input.addEventListener("change", handler);
-          row.appendChild(input);
-          const small = document.createElement("small");
-          small.textContent = c.must_match ? "must match: " + c.must_match : !c.editable ? (c.alias_of ? "alias of " + c.alias_of : "computed — read-only") : "";
-          if (small.textContent) row.appendChild(small);
-          fs.appendChild(row);
+          const why = c.must_match ? c.must_match + "."
+            : !c.editable ? (c.alias_of ? "Follows " + c.alias_of + "." : "Worked out by the package's code.") : "";
+          fields.appendChild(kitField(c.label || words.label(c.key), input, { help: [why, "Stored as " + c.key + "."].filter(Boolean).join(" ") }));
         }
-        box.appendChild(fs);
+        group.appendChild(fields);
+        box.appendChild(group);
       }
       return box;
     },
@@ -787,6 +788,9 @@ const DOCS = {
 
 /* ------------------------------------------------------------- editor */
 
+/* The parts of templates/_spec_editor.html inside ``panel``. A page of its
+ * own (one transform) has its name in its title and Cancel in its save bar,
+ * so the title, the path, "Undo changes" and "Delete" may be missing. */
 class Editor {
   constructor(panel) {
     this.panel = panel;
@@ -808,15 +812,16 @@ class Editor {
       const b = e.target.closest("[data-tab]");
       if (b && !b.disabled) this.showTab(b.dataset.tab);
     });
-    this.saveBtn.addEventListener("click", () => this.save());
-    this.revertBtn.addEventListener("click", () => this.open(this.type, this.ref, { force: true }));
-    this.delBtn.addEventListener("click", () => this.remove());
+    if (this.saveBtn && this.saveBtn.type === "button") this.saveBtn.addEventListener("click", () => this.save());
+    if (this.revertBtn) this.revertBtn.addEventListener("click", () => this.open(this.type, this.ref, { force: true }));
+    if (this.delBtn) this.delBtn.addEventListener("click", () => this.remove());
     window.addEventListener("beforeunload", (e) => { if (this.dirty) { e.preventDefault(); e.returnValue = ""; } });
   }
 
   setStatus(text, cls) {
+    if (!this.status) return;
     this.status.textContent = text || "";
-    this.status.className = "pb-status small" + (cls ? " " + cls : "");
+    this.status.className = "pg-status" + (cls ? " " + cls : "");
   }
 
   showErrors(list) {
@@ -849,9 +854,9 @@ class Editor {
     this.commentsLost = false;
     this.showErrors([]);
     this.setStatus("Loading…");
-    this.title.textContent = ref && ref.label ? ref.label : type;
+    if (this.title) this.title.textContent = ref && ref.label ? ref.label : type;
     this.tabs.hidden = false;
-    this.actions.hidden = false;
+    if (this.actions) this.actions.hidden = false;
     let loaded;
     try {
       loaded = opts.loaded || await this.def.load(this.ref);
@@ -862,11 +867,10 @@ class Editor {
     }
     this.loaded = loaded;
     this.readonly = !!loaded.readonly || !CAN_WRITE;
-    this.pathEl.textContent = loaded.path || "";
-    this.delBtn.hidden = !(loaded.deletable && CAN_WRITE && this.def.del);
-    this.saveBtn.disabled = this.readonly;
-    this.saveBtn.hidden = !!loaded.readonly;
-    this.revertBtn.hidden = !!loaded.readonly;
+    if (this.pathEl) this.pathEl.textContent = loaded.path || "";
+    if (this.delBtn) this.delBtn.hidden = !(loaded.deletable && CAN_WRITE && this.def.del);
+    if (this.saveBtn) { this.saveBtn.disabled = this.readonly; this.saveBtn.hidden = !!loaded.readonly; }
+    if (this.revertBtn) this.revertBtn.hidden = !!loaded.readonly;
     $('[data-tab="yaml"]', this.tabs).disabled = !!loaded.formOnly;
     $('[data-tab="form"]', this.tabs).disabled = !!loaded.code;
     if (loaded.formOnly) {
@@ -884,7 +888,7 @@ class Editor {
       await this.renderForm();
       this.showTab(loaded.code || !this.data ? "yaml" : opts.tab || this.tab || "form");
     }
-    const notes = [loaded.note, this.readonly && !loaded.readonly ? "Read-only — requires the manage-config capability." : ""].filter(Boolean);
+    const notes = [loaded.note, this.readonly && !loaded.readonly ? "You may look at this, not change it." : ""].filter(Boolean);
     this.setStatus(notes.join(" "), "");
     return true;
   }
@@ -902,7 +906,7 @@ class Editor {
     this.formStale = false;
     if (!this.def.form) { this.body.innerHTML = ""; return; }
     if (this.data == null) {
-      this.body.innerHTML = '<p class="note">The YAML does not parse — fix it in the YAML tab.</p>';
+      this.body.replaceChildren(quiet("The YAML has a syntax error. Fix it there first."));
       return;
     }
     // Column pickers resolve against the table this spec belongs to.
@@ -917,7 +921,7 @@ class Editor {
     this.dirty = true;
     if (this.loaded.formOnly) {
       this.formChanges = data;
-      this.setStatus(Object.keys(data).length ? Object.keys(data).length + " change(s) — Save to write pipeline_settings.py" : "", "");
+      this.setStatus(Object.keys(data).length ? words.plural(Object.keys(data).length, "change") + " not saved" : "", "");
       return;
     }
     this.data = data;
@@ -926,8 +930,8 @@ class Editor {
     this.cm.setValue(text);
     if (this.hasComments && !this.commentsLost) {
       this.commentsLost = true;
-      this.setStatus("Editing in the form re-serialises the YAML — comments will be dropped on save. Use the YAML tab to keep them.", "is-err");
-    } else this.setStatus("Unsaved changes", "");
+      this.setStatus("Not saved yet. Saving from the form drops the comments in the YAML.", "is-err");
+    } else this.setStatus("Not saved yet", "");
   }
 
   async fromYaml(text) {
@@ -937,7 +941,7 @@ class Editor {
       this.data = m.yamlParse(text);
       this.formStale = true;
       if (this.tab === "form") this.renderForm();
-      this.setStatus("Unsaved changes", "");
+      this.setStatus("Not saved yet", "");
     } catch (_e) { this.data = null; this.formStale = true; }
   }
 
@@ -947,14 +951,14 @@ class Editor {
     this.setStatus("Saving…");
     this.showErrors([]);
     try {
-      let res;
+      let res = null;
       if (this.loaded.formOnly) res = await this.def.saveForm(this.formChanges || {});
       else res = await this.def.save(this.ref, this.cm.getValue(), this.data);
       this.dirty = false;
-      this.setStatus("Saved (" + (res && res.action || "ok") + ") " + new Date().toLocaleTimeString(), "is-ok");
+      if (this.onSaved) { this.onSaved(res); return; }
       document.dispatchEvent(new CustomEvent("ovid2:spec-saved", { detail: { type: this.type, ref: this.ref } }));
       if (this.loaded.formOnly || this.loaded.isNew) await this.open(this.type, this.ref, { force: true, tab: this.tab });
-      this.setStatus("Saved " + new Date().toLocaleTimeString(), "is-ok");
+      this.setStatus("Saved", "is-ok");
     } catch (err) {
       this.setStatus("Not saved", "is-err");
       this.showErrors(String(err.message).split("; "));
@@ -977,16 +981,28 @@ class Editor {
   }
 }
 
-/* ------------------------------------------------------- pipeline page */
+/* ------------------------------------------------------- package builder */
+
+/* The document behind a box of the flow, where the name differs. */
+const STAGE_DOCS = { transform: "assignments" };
 
 async function bootPipeline() {
   let ins = JSON.parse($("#pb-inspection").textContent);
   window.__pbInspect = ins;
   window.__pbTables = ins.tables.map((t) => t.name);
   const editor = new Editor($("#pb-editor-panel"));
-  const flowPanel = $("#pb-flow-panel");
-  const flow = new FlowGraph($("#pb-flow"), { name: "table", nodeW: 118 });
+  const flow = $("[data-table-flow]");
   let currentTable = "";
+
+  /* What the fact boxes say changes with every save. */
+  const drawFacts = () => {
+    const s = ins.summary;
+    const say = (name, text) => { $("[data-stat-" + name + "] dd").textContent = text; };
+    say("transforms", words.plural(s.with_transforms, "table"));
+    say("fixes", words.plural(s.with_fixers, "table"));
+    say("checks", [s.errors ? words.plural(s.errors, "problem") : "", s.warnings ? s.warnings + " to check" : ""]
+      .filter(Boolean).join(", ") || "All match");
+  };
 
   const refresh = async () => {
     ins = await api("GET", "/pipeline-packages/" + enc(PIPELINE) + "/inspect");
@@ -998,38 +1014,31 @@ async function bootPipeline() {
       [t.formatter, t.transforms.length, t.mapper, t.fixers.length].forEach((on, i) => dots[i].className = on ? "on" : "");
       item.classList.toggle("is-unconfigured", !t.configured);
     }
-    const st = $("[data-stat-transforms]");
-    if (st) st.textContent = ins.summary.with_transforms;
-    const sc = $("[data-stat-checks]");
-    if (sc) sc.textContent = ins.summary.errors + " / " + ins.summary.warnings;
+    drawFacts();
     if (currentTable) drawFlow(currentTable);
   };
 
   const drawFlow = (name) => {
     const t = ins.tables.find((x) => x.name === name);
     if (!t) return;
-    flowPanel.hidden = false;
-    $("[data-flow-title]", flowPanel).textContent = name;
-    $("[data-flow-sub]", flowPanel).textContent = t.is_reference ? "reference table" : "";
-    const errs = ins.bindings.filter((b) => b.status === "error" && (b.where || "").includes(name));
-    flow.render({
-      caption: ins.cdm + " · " + name,
-      nodes: [
-        { id: "source", title: "Source", logo: "file", value: t.inputs[0] || (t.formatter ? "computed" : "—"),
-          sub: t.auxiliary_tables.length ? "+" + t.auxiliary_tables.length + " aux" : "", state: t.inputs.length || t.formatter ? "done" : "todo",
-          tip: t.inputs.join("\n") },
-        { id: "formatter", title: "Format", logo: "etl", value: t.formatter === "yaml" ? t.adapter : t.formatter || "none",
-          state: t.formatter ? "done" : "todo", active: editor.type === "formatter" },
-        { id: "transform", title: "Transform", logo: "pipeline", value: t.transforms.length ? t.transforms.join(", ") : "none",
-          state: t.transforms.length ? "done" : "off", badge: t.transforms.length || "", active: editor.type === "assignments" },
-        { id: "mapper", title: "Map", logo: "table", value: t.mapper === "yaml" ? t.mapper_ops.length + " ops" : t.mapper || "none",
-          sub: t.dictionaries.length ? t.dictionaries.length + " dicts" : "", state: t.mapper ? "done" : "off", active: editor.type === "mapper" },
-        { id: "fixers", title: "Fix", logo: "check", value: t.fixers.length ? t.fixers.length + " fixes" : "none",
-          state: errs.length ? "error" : t.fixers.length ? "done" : "off", badge: t.fixers.length || "", active: editor.type === "fixers",
-          tip: t.fixers.join("\n") },
-        { id: "output", title: name, logo: "table", value: t.configured ? "configured" : "skipped", state: t.configured ? "done" : "todo" },
-      ],
-    });
+    flow.hidden = false;
+    // ``open`` is a stage that does nothing yet, as a side chosen later is.
+    const box = (stage, value, { open = false, title = "" } = {}) => {
+      const node = $('[data-stage="' + stage + '"]', flow);
+      $(".pg-box-value", node).textContent = value;
+      node.classList.toggle("is-open", open);
+      node.title = title;
+      if (node.hasAttribute("aria-pressed")) node.setAttribute("aria-pressed", String((STAGE_DOCS[stage] || stage) === editor.type));
+    };
+    const files = [...t.inputs, ...t.auxiliary_tables];
+    box("source", t.inputs[0] ? t.inputs[0] + (files.length > 1 ? " and " + (files.length - 1) + " more" : "") : t.formatter ? "Made by the format" : "None",
+      { open: !t.inputs.length && !t.formatter, title: files.join("\n") });
+    box("formatter", t.formatter === "yaml" ? words.label(t.adapter) : t.formatter ? "Own code" : "None", { open: !t.formatter });
+    box("transform", t.transforms.join(", ") || "None", { open: !t.transforms.length });
+    box("mapper", t.mapper === "yaml" ? words.plural(t.mapper_ops.length, "change") : t.mapper === "cdm_default" ? "Default" : t.mapper ? "Own code" : "None",
+      { open: !t.mapper, title: t.mapper === "yaml" ? t.mapper_ops.join("\n") : "" });
+    box("fixers", t.fixers.length ? words.plural(t.fixers.length, "fix", "fixes") : "None", { open: !t.fixers.length, title: t.fixers.join("\n") });
+    box("output", name, { open: !t.configured, title: t.configured ? "" : "A run skips this table until it has a format" });
   };
 
   const selectTree = (sel) => {
@@ -1042,64 +1051,86 @@ async function bootPipeline() {
     currentTable = name;
     selectTree('[data-table="' + CSS.escape(name) + '"]');
     drawFlow(name);
-    const label = name + " · " + stage;
-    if (stage === "formatter") await editor.open("formatter", { table: name, label });
-    else if (stage === "mapper") await editor.open("mapper", { table: name, label });
-    else if (stage === "transform") await editor.open("assignments", { table: name, label: name + " · transforms" });
-    else if (stage === "fixers") await editor.open("fixers", { table: name, label: name + " · fix chain" });
+    const label = { formatter: "Format of ", transform: "Transforms of ", mapper: "Map of ", fixers: "Fixes of " }[stage];
+    if (label) await editor.open(STAGE_DOCS[stage] || stage, { table: name, label: label + name });
     drawFlow(name);
     history.replaceState(null, "", "?table=" + enc(name) + "&doc=" + enc(stage));
   };
 
   const showChecks = () => {
     selectTree('[data-doc="checks"]');
-    flowPanel.hidden = true;
+    flow.hidden = true;
     editor.tabs.hidden = true;
     editor.actions.hidden = true;
     editor.yamlPane.hidden = true;
     editor.body.hidden = false;
-    editor.title.textContent = "Names that must match other configuration";
+    editor.title.textContent = "Names that have to match";
     editor.pathEl.textContent = "";
     const order = { error: 0, warn: 1, info: 2, ok: 3 };
+    const said = { error: "Problem", warn: "Check this", info: "Not checked", ok: "Matches" };
     const rows = [...ins.bindings].sort((a, b) => order[a.status] - order[b.status]);
     editor.body.innerHTML = '<ul class="nw-bindings">' + rows.map((b) =>
-      '<li class="nw-binding is-' + esc(b.status) + '"><span class="nw-binding-dot"></span><span class="nw-binding-body">' +
+      '<li class="nw-binding is-' + esc(b.status) + '"><span class="nw-binding-dot" role="img" aria-label="' + (said[b.status] || "") + '"></span><span class="nw-binding-body">' +
       '<span class="nw-binding-label">' + esc(b.label) + " <code>" + esc(b.value) + "</code></span>" +
-      '<span class="nw-binding-meta small">' + esc(b.must_match) + (b.detail ? " — <strong>" + esc(b.detail) + "</strong>" : "") +
-      (b.where ? ' <span class="nw-muted">(' + esc(b.where) + ")</span>" : "") + "</span></span></li>").join("") + "</ul>";
+      '<span class="nw-binding-meta">' + esc(b.must_match) + (b.detail ? ". " + esc(b.detail) : "") +
+      (b.where ? " (" + esc(b.where) + ")" : "") + "</span></span></li>").join("") + "</ul>";
+  };
+
+  const openPrivate = async (name) => {
+    if (await editor.open("transform", { scope: "pipeline", name, label: name })) {
+      history.replaceState(null, "", "?doc=transforms&name=" + enc(name));
+    }
   };
 
   const showPrivateTransforms = async () => {
     selectTree('[data-doc="transforms"]');
-    flowPanel.hidden = true;
+    flow.hidden = true;
     const list = await api("GET", "/pipeline-packages/" + enc(PIPELINE) + "/transforms");
     editor.tabs.hidden = true; editor.actions.hidden = true; editor.yamlPane.hidden = true; editor.body.hidden = false;
-    editor.title.textContent = "Private transform chains";
-    editor.pathEl.textContent = "transforms/*.yaml";
-    editor.body.innerHTML = '<div class="pb-lib-grid">' + list.map((c) =>
-      '<div class="pb-lib-card pl-card" data-scope="pipeline" data-open-private="' + esc(c.name) + '" tabindex="0">' +
-      '<div class="pl-card-head"><span class="pl-card-badge">⚡</span><span class="pl-card-title"><span class="pl-card-name mono">' + esc(c.name) + "</span>" +
-      '<span class="pl-card-sub">' + c.steps + " steps</span></span></div><p class=\"pb-lib-desc small\">" + esc(c.description) + '</p>' +
-      '<div class="pb-lib-ops">' + c.ops.map((o) => '<span class="nw-chip is-tx">' + esc(o) + "</span>").join("") + "</div></div>").join("") +
-      "</div>" + (CAN_WRITE ? '<div class="pb-add-row" style="margin-top:.7rem"><input type="text" placeholder="new_chain_name" data-new-private aria-label="New chain name"><button type="button" class="button" data-create-private data-assistant-control="off">+ New private chain</button></div>' : "") +
-      '<p class="small"><a href="/transforms">Transform library</a> ' +
-      (window.Ovid2HelpTip ? window.Ovid2HelpTip.html("Private chains override library chains of the same name for this pipeline only. Shared chains live in the transform library.") : "") + "</p>";
-    $$("[data-open-private]", editor.body).forEach((c) => c.addEventListener("click", () =>
-      editor.open("transform", { scope: "pipeline", name: c.dataset.openPrivate, label: c.dataset.openPrivate + " (private)" })));
-    const btn = $("[data-create-private]", editor.body);
-    if (btn) btn.addEventListener("click", () => {
-      const name = $("[data-new-private]", editor.body).value.trim();
-      if (!/^[a-z][a-z0-9_]*$/.test(name)) { window.alert("Use lower-case letters, digits and _."); return; }
-      editor.open("transform", { scope: "pipeline", name, label: name + " (private, new)" },
-        { loaded: { text: "v: 1\ndescription: \"\"\nsteps:\n  - op: trim\n    columns: []\n", path: "transforms/" + name + ".yaml", isNew: true } });
+    editor.title.textContent = "Transforms of this package";
+    editor.pathEl.textContent = "";
+    // The page's own row (cards.row), one per transform.
+    const row = $("template[data-row=\"transform\"]").content.firstElementChild;
+    const rows = document.createElement("ul");
+    rows.className = "pg-rows";
+    for (const c of list) {
+      const li = row.cloneNode(true);
+      const name = $(".pg-row-name", li);
+      name.textContent = c.name;
+      name.href = "?doc=transforms&name=" + enc(c.name);
+      name.addEventListener("click", (e) => { e.preventDefault(); openPrivate(c.name); });
+      $(".pg-row-sub", li).textContent = c.description || c.ops.join(", ");
+      $(".pg-row-meta", li).textContent = words.plural(c.steps, "step");
+      rows.appendChild(li);
+    }
+    editor.body.replaceChildren(list.length ? rows
+      : quiet("None yet. A transform of this package replaces the one of the same name under Transforms, for this package only."));
+    if (!CAN_WRITE) return;
+    const name = document.createElement("input");
+    name.type = "text"; name.pattern = "[a-z][a-z0-9_]*"; name.required = true; name.autocomplete = "off"; name.spellcheck = false;
+    const form = document.createElement("form");
+    form.className = "pb-new";
+    form.setAttribute("data-assistant-form", "off");
+    const create = document.createElement("button");
+    create.type = "submit"; create.className = "button"; create.textContent = "New transform";
+    create.setAttribute("data-assistant-control", "off");
+    form.append(kitField("Name", name, { help: "Lower-case letters, digits and underscores. It starts with a letter." }), create);
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const wanted = name.value.trim();
+      editor.open("transform", { scope: "pipeline", name: wanted, label: wanted },
+        { loaded: { text: "v: 1\ndescription: \"\"\nsteps:\n  - op: trim\n    columns: []\n", path: "transforms/" + wanted + ".yaml", isNew: true } });
     });
+    editor.body.appendChild(form);
   };
 
   $("#pb-tree").addEventListener("click", async (e) => {
     const t = e.target.closest("[data-table]");
     if (t) {
+      // Going through the tables stays at the same stage.
       const row = ins.tables.find((x) => x.name === t.dataset.table);
-      await openTableStage(t.dataset.table, row && row.formatter ? (editor.type && ["formatter", "mapper", "fixers"].includes(editor.type) ? (editor.type === "fixers" ? "fixers" : editor.type) : "formatter") : "formatter");
+      const stay = row && row.formatter && { mapper: "mapper", fixers: "fixers", assignments: "transform" }[editor.type];
+      await openTableStage(t.dataset.table, stay || "formatter");
       return;
     }
     const d = e.target.closest("[data-doc]");
@@ -1110,8 +1141,8 @@ async function bootPipeline() {
     if (doc === "checks") return showChecks();
     if (doc === "transforms") return showPrivateTransforms();
     selectTree('[data-doc="' + doc + '"]');
-    flowPanel.hidden = true;
-    const labels = { assignments: "Transform assignments", fixers: "Fixer chains", settings: "Settings (pipeline_settings.py)" };
+    flow.hidden = true;
+    const labels = { assignments: "Transforms per table", fixers: "Fixes per table", settings: "Settings" };
     editor.body.hidden = false;
     await editor.open(doc, { label: labels[doc] || doc });
   });
@@ -1120,157 +1151,83 @@ async function bootPipeline() {
     const q = filter.value.toLowerCase();
     $$("[data-table]").forEach((b) => { b.hidden = q && !b.dataset.table.includes(q); });
   });
-  document.addEventListener("ovid2:flow-focus", (e) => {
-    if (e.detail.graph !== "table" || !currentTable) return;
-    const id = e.detail.id;
-    if (["formatter", "mapper", "fixers"].includes(id)) openTableStage(currentTable, id);
-    else if (id === "transform") openTableStage(currentTable, "transform");
-    else if (id === "source") openTableStage(currentTable, "formatter");
+  flow.addEventListener("click", (e) => {
+    const stage = e.target.closest("button[data-stage]");
+    if (stage && currentTable) openTableStage(currentTable, stage.dataset.stage);
   });
   document.addEventListener("ovid2:spec-saved", () => refresh().catch(() => {}));
 
+  drawFacts();
   const it = root.dataset.initialTable;
   const idoc = root.dataset.initialDoc;
+  const named = new URLSearchParams(location.search).get("name");
   if (it) await openTableStage(it, idoc || "formatter");
-  else if (idoc && idoc !== "transforms" && idoc !== "checks") $('[data-doc="' + CSS.escape(idoc) + '"]').click();
-  else if (idoc) $('[data-doc="' + CSS.escape(idoc) + '"]').click();
+  else if (idoc === "transforms" && named) { selectTree('[data-doc="transforms"]'); await openPrivate(named); }
+  else if (idoc && $('[data-doc="' + CSS.escape(idoc) + '"]')) $('[data-doc="' + CSS.escape(idoc) + '"]').click();
   else showChecks();
 }
 
-/* ------------------------------------------------------- library page */
+/* ------------------------------------------- the form of one transform */
 
-async function bootLibrary() {
-  const editor = new Editor($("#pb-editor-panel"));
-  const tree = $("[data-lib-tree]");
-  const assign = $("#pb-assign-panel");
-  let lib = [];
+const NEW_TRANSFORM = "v: 1\ndescription: \"\"\nsteps:\n  - op: trim\n    columns: []\n";
 
-  const drawTree = () => {
-    const q = ($("[data-tree-filter]").value || "").toLowerCase();
-    const groups = { user: "My transforms", shipped: "Shipped (read-only)" };
-    tree.innerHTML = Object.entries(groups).map(([scope, label]) => {
-      const items = lib.filter((c) => c.scope === scope && (!q || c.name.includes(q)));
-      return '<p class="pb-tree-group">' + esc(label) + "</p>" + (items.length ? items.map((c) =>
-        '<button type="button" class="pb-tree-item" data-lib="' + esc(c.name) + '" data-scope="' + esc(c.scope) + '" data-assistant-control="open-transform" data-assistant-item="' + esc(c.name) + '">⚡<span class="pb-tree-name">' +
-        esc(c.name) + '</span><span class="nw-muted small">' + c.steps + "</span></button>").join("") : '<p class="nw-muted small" style="padding:0 .45rem">none</p>');
-    }).join("");
-  };
+async function bootTransform() {
+  const { name, scope, from } = root.dataset;
+  const editor = new Editor(root);
+  const typed = $("[data-editor-name]");
+  const url = (which) => "/transforms?name=" + enc(which);
 
-  const grid = () => {
-    editor.tabs.hidden = true; editor.actions.hidden = true; editor.yamlPane.hidden = true; editor.body.hidden = false;
-    editor.title.textContent = "Transforms";
-    editor.pathEl.textContent = "";
-    assign.hidden = true;
-    editor.body.innerHTML = '<div class="pb-lib-grid">' + (lib.length ? lib.map((c) =>
-      '<div class="pb-lib-card pl-card" data-scope="' + esc(c.scope) + '" data-open-lib="' + esc(c.name) + '" tabindex="0">' +
-      '<div class="pl-card-head"><span class="pl-card-badge">⚡</span><span class="pl-card-title"><span class="pl-card-name mono">' + esc(c.name) +
-      '</span><span class="pl-card-sub"><span class="pl-kind-label">' + esc(c.scope) + "</span> · " + c.steps + " steps</span></span></div>" +
-      '<p class="pb-lib-desc small">' + esc(c.description || "") + '</p><div class="pb-lib-ops">' +
-      c.ops.map((o) => '<span class="nw-chip is-tx">' + esc(o) + "</span>").join("") + "</div></div>").join("")
-      : '<div class="pl-empty"><h2>No transforms yet ' + (window.Ovid2HelpTip ? window.Ovid2HelpTip.html("Create a reusable chain and assign it to your pipelines.") : "") + "</h2></div>") + "</div>";
-    $$("[data-open-lib]", editor.body).forEach((c) => c.addEventListener("click", () => openLib(c.dataset.openLib)));
-  };
-
-  const reload = async () => {
-    cache.library = null;
-    lib = await catalogue("library");
-    drawTree();
-  };
-
-  const openLib = async (name, loaded) => {
-    $$("[data-dup-button]", editor.actions).forEach((b) => b.remove());
-    $$(".pb-tree-item").forEach((b) => b.classList.toggle("is-current", b.dataset.lib === name));
-    const c = lib.find((x) => x.name === name);
-    const ok = await editor.open("transform", { scope: c ? c.scope : "user", name, label: name }, loaded ? { loaded } : {});
-    if (!ok) return;
-    assign.hidden = !c;
-    $("[data-assign-status]", assign).textContent = c && c.scope === "shipped"
-      ? "Shipped chains can be assigned as-is, or duplicated (save under a new name) to customise." : "";
-    history.replaceState(null, "", "?name=" + enc(name));
-    const usage = $("[data-usage]", assign);
-    if (usage && c) {
-      api("GET", "/transform-library/" + enc(name) + "/usage").then((rows) => {
-        usage.innerHTML = rows.length ? "Used by: " + rows.map((r) => '<a href="/navigator?p=' + enc(r.pipeline) +
-          (r.table !== "*" ? "&t=" + enc(r.table) : "") + '">' + esc(r.pipeline) + " · " + esc(r.table) + "</a>" +
-          (r.fields.length ? " (" + r.fields.map(esc).join(", ") + ")" : "")).join(", ") : "Not assigned to any pipeline yet.";
-      }).catch(() => { usage.textContent = ""; });
+  if (name) await editor.open("transform", { scope, name });
+  else {
+    // A copy leaves out the name it may state: the server takes the new one.
+    const text = from ? (await api("GET", "/transform-library/" + enc(from))).raw_text.replace(/^name:.*\n/m, "") : NEW_TRANSFORM;
+    await editor.open("transform", { scope: "user", name: "" }, { loaded: { text, isNew: true } });
+    editor.onSaved = () => window.location.assign(url(editor.ref.name));
+    typed.addEventListener("input", () => editor.showErrors([]));
+  }
+  $("[data-editor-form]").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (typed) {
+      const wanted = typed.value.trim();
+      // Saving under a name that exists would replace that transform.
+      if ((await catalogue("library")).some((t) => t.name === wanted)) {
+        editor.showErrors(["There already is a transform named " + wanted + "."]);
+        typed.focus();
+        return;
+      }
+      editor.ref.name = wanted;
     }
-    if (c && c.scope === "shipped" && CAN_WRITE) {
-      editor.setStatus("Shipped chain — read-only. Duplicate it to customise.", "");
-      const dup = document.createElement("button");
-      dup.type = "button"; dup.className = "button"; dup.textContent = "Duplicate…";
-      dup.setAttribute("data-assistant-control", "off");
-      dup.addEventListener("click", () => {
-        const nn = window.prompt("Name for the copy", name + "_copy");
-        if (nn) openLib(nn, { text: editor.cm.getValue(), path: "(new) " + nn + ".yaml", isNew: true });
-      });
-      dup.dataset.dupButton = "1";
-      editor.actions.hidden = false;
-      editor.actions.prepend(dup);
-    }
-  };
+    editor.save();
+  });
+  bootUse(name, editor);
+}
 
-  const showCatalogue = async () => {
-    $$(".pb-tree-item").forEach((b) => b.classList.toggle("is-current", b.dataset.doc === "catalogue"));
-    const ops = await catalogue("transforms");
-    editor.tabs.hidden = true; editor.actions.hidden = true; editor.yamlPane.hidden = true; editor.body.hidden = false;
-    assign.hidden = true;
-    editor.title.textContent = "Op catalogue";
-    editor.pathEl.textContent = ops.length + " ops";
-    editor.body.innerHTML = '<div class="pb-op-catalogue">' + ops.map((o) =>
-      '<div class="pb-op"><strong>' + esc(o.name) + "</strong><span>" + esc(o.summary) + '</span><span class="nw-chip">' + esc(o.category) +
-      "</span></div>").join("") + "</div>";
-  };
-
-  $("#pb-tree").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-lib]");
-    if (b) return openLib(b.dataset.lib);
-    if (e.target.closest('[data-doc="catalogue"]')) return showCatalogue();
+/* "Used in": use the transform for tables of a package (UI rule U2: the
+ * tables come from the package's data model). */
+function bootUse(name, editor) {
+  const form = $("[data-use-form]");
+  if (!form) return;
+  const tablesOf = JSON.parse($("#pipeline-tables").textContent);
+  const pick = $("[data-use-package]", form);
+  const box = $("[data-use-tables]", form);
+  const wrong = $("[data-use-error]", form);
+  const say = (text) => { wrong.textContent = text; wrong.hidden = !text; };
+  pick.addEventListener("change", () => {
+    say("");
+    $("[data-use-tables-field]", form).hidden = !pick.value;
+    box.innerHTML = [["*", "Every table"], ...(tablesOf[pick.value] || []).map((t) => [t, t])].map(([value, text]) =>
+      '<label><input type="checkbox" value="' + esc(value) + '" data-assistant-control="off"> ' + esc(text) + "</label>").join("");
   });
-  $("[data-tree-filter]").addEventListener("input", drawTree);
-  const newBtn = $("[data-lib-new]");
-  if (newBtn) newBtn.addEventListener("click", () => {
-    const name = window.prompt("Name for the new transform (lower-case, digits, _)", "my_transform");
-    if (!name) return;
-    if (!/^[a-z][a-z0-9_]*$/.test(name)) { window.alert("Use lower-case letters, digits and _ (start with a letter)."); return; }
-    openLib(name, {
-      text: "v: 1\ndescription: \"\"\nsteps:\n  - op: derive_column\n    column: SEX\n    expr: \"coalesce(nullif(upper(trim(SEX)), ''), 'UN')\"\n",
-      path: "(new) " + name + ".yaml", isNew: true, deletable: false,
-    });
-  });
-  // UI rule U2: tables are picked from the chosen package's CDM roster.
-  let pipelineTables = {};
-  try { pipelineTables = JSON.parse((document.getElementById("pipeline-tables") || {}).textContent || "{}"); } catch (_e) { /* keep empty */ }
-  const tableSel = $("[data-assign-tables]", assign);
-  $("[data-assign-pipeline]", assign).addEventListener("change", (e) => {
-    const names = pipelineTables[e.target.value] || [];
-    tableSel.innerHTML = '<option value="*">* (every table)</option>' +
-      names.map((t) => '<option value="' + esc(t) + '">' + esc(t) + "</option>").join("");
-    tableSel.disabled = !e.target.value;
-  });
-  $("[data-assign-go]", assign).addEventListener("click", async () => {
-    const pipeline = $("[data-assign-pipeline]", assign).value;
-    const tables = Array.from(tableSel.selectedOptions).map((o) => o.value);
-    const status = $("[data-assign-status]", assign);
-    if (!pipeline || !tables.length) { status.textContent = "Pick a pipeline and at least one table (or *)."; return; }
-    if (editor.dirty) { status.textContent = "Save the transform first."; return; }
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const tables = $$("input:checked", box).map((i) => i.value);
+    if (!tables.length) { say("Choose at least one table."); return; }
+    if (editor.dirty) { say("Save the transform first."); return; }
     try {
-      await api("POST", "/transform-library/" + enc(editor.ref.name) + "/assign", { pipeline, tables });
-      status.className = "pb-status small is-ok";
-      status.innerHTML = "Assigned to " + esc(pipeline) + " (" + tables.map(esc).join(", ") + ") — <a href=\"/pipeline-packages/" + enc(pipeline) + "/builder?doc=assignments\">open in the builder</a>.";
-    } catch (err) {
-      status.className = "pb-status small is-err";
-      status.textContent = err.message;
-    }
+      await api("POST", "/transform-library/" + enc(name) + "/assign", { pipeline: pick.value, tables });
+      window.location.reload();
+    } catch (err) { say(err.message); }
   });
-  document.addEventListener("ovid2:spec-saved", async (e) => {
-    await reload();
-    if (e.detail.deleted) grid();
-  });
-
-  await reload();
-  const initial = root.dataset.initialName;
-  if (initial) openLib(initial); else grid();
 }
 
 /* ------------------------------------------------------- embedding API */
@@ -1285,11 +1242,11 @@ function setContext({ pipeline, canWrite, inspection }) {
   if (inspection !== undefined) window.__pbInspect = inspection;
 }
 
-export { Editor, DOCS, api, setContext, yamlMod };
+export { Editor, DOCS, api, setContext, stepsEditor, yamlMod };
 
 if (root) {
-  (MODE === "library" ? bootLibrary() : bootPipeline()).catch((err) => {
-    const panel = $("#pb-editor-panel [data-editor-body]");
-    if (panel) panel.innerHTML = '<p class="flash error">Builder failed to start: ' + esc(err.message) + "</p>";
+  (MODE === "transform" ? bootTransform() : bootPipeline()).catch((err) => {
+    const panel = $("[data-editor-body]");
+    if (panel) panel.innerHTML = '<p class="flash error">The editor could not start: ' + esc(err.message) + "</p>";
   });
 }

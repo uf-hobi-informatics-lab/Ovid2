@@ -1,0 +1,131 @@
+{#
+  The fields every pipeline form shares (New pipeline, Edit pipeline, Run a
+  pipeline), so they read the same everywhere. static/pipeline_form.js is
+  their script.
+
+      {% import "_run_fields.html" as run_fields with context %}
+#}
+{% import "_help.html" as help %}
+{% import "_form.html" as form with context %}
+
+{#- The "?" of a side's panel. ``may_wait``: the side may stay open. -#}
+{%- macro side_help(role, may_wait=True) -%}
+{%- if role == "input" -%}
+The exact folder that holds the tables, or <code>DATABASE/SCHEMA</code> in a warehouse.
+{%- else -%}
+The exact folder, or <code>DATABASE/SCHEMA</code> in a warehouse, the results are written to.
+{%- endif -%}
+{%- if may_wait %} &ldquo;Choose at run time&rdquo; asks for it on every run.{%- endif -%}
+{%- endmacro -%}
+
+{#- What each pipeline type does, for the "?" of the Type field. -#}
+{%- macro type_help(kind_choices) -%}
+<span class="help-tip-list">
+  {%- for k in kind_choices %}
+  <span><strong>{{ k.label }}</strong> &mdash; {{ k.description }}</span>
+  {%- endfor %}
+</span>
+{%- endmacro -%}
+
+{#- The options of an engine select: the engines that are set up, then each
+    engine type with its default settings. ``data-type`` / ``data-family``
+    are what the page's scripts and field_visibility.js read. -#}
+{%- macro engine_options(engines, engine_types, engine_families, chosen="") -%}
+{%- set names = engines | map(attribute="name") | list -%}
+{%- set types = engine_types if "pyspark" in engine_types else engine_types + ["pyspark"] -%}
+{%- for e in engines %}
+<option value="{{ e.name }}" data-type="{{ e.type }}" data-family="{{ engine_families.get(e.type, '') }}"{{ " selected" if e.name == chosen }}>{{ e.name }} ({{ e.type | type_name }})</option>
+{%- endfor %}
+{%- for t in types if t not in names %}
+<option value="{{ t }}" data-type="{{ t }}" data-family="{{ engine_families.get(t, '') }}"{{ " selected" if t == chosen }}>{{ t | type_name }}</option>
+{%- endfor %}
+{%- if chosen and chosen not in names and chosen not in types %}
+<option value="{{ chosen }}" data-type="{{ chosen }}" selected>{{ chosen }} (not set up)</option>
+{%- endif %}
+{%- endmacro -%}
+
+{#- What starts the pipeline. The words are those of words.starts_text, so a
+    list row, the pipeline's page and this form say the same. ``enabled`` and
+    ``allow_overwrite`` are whether the boxes are ticked. -#}
+{%- macro schedule(trigger_type="watch", cron="", interval_minutes="", watch_min_wait_minutes="", enabled=True, allow_overwrite=False) -%}
+{%- set about -%}
+<strong>When new data arrives</strong> runs the pipeline for each new folder in the input.
+<strong>On a schedule</strong> and <strong>At a fixed interval</strong> run it by the clock.
+<strong>On demand</strong> runs it only when somebody presses Run.
+{%- endset -%}
+{%- set replace_help -%}
+The output is one exact place, so every run but the first finds data there. With this on, a run replaces the tables it makes.
+With this off, a run that somebody starts asks first, and a run that starts by itself does not happen.
+{%- endset -%}
+{%- call form.section("Schedule") -%}
+{%- call form.fields() -%}
+  {%- call form.field("Starts", for_id="trigger_type", help_text=about) -%}
+  <select id="trigger_type" name="trigger_type">
+    {%- for key, text in [("watch", "When new data arrives"), ("manual", "On demand"),
+                          ("cron", "On a schedule"), ("interval", "At a fixed interval")] %}
+    <option value="{{ key }}"{{ " selected" if key == trigger_type }}>{{ text }}</option>
+    {%- endfor %}
+  </select>
+  {%- endcall -%}
+  {%- call form.field("Time (cron)", for_id="cron", attrs={"id": "trigger-cron-row", "data-show-when": "trigger_type=cron"},
+                      help_text="Five parts: minute, hour, day, month, weekday. 0 3 * * * is every day at 3:00. The time is UTC; the pipeline's page shows the next start in your time.") -%}
+  <input type="text" id="cron" name="cron" class="mono" value="{{ cron }}" placeholder="0 3 * * *" autocomplete="off">
+  {%- endcall -%}
+  {%- call form.field("Minutes between starts", for_id="interval_minutes", attrs={"id": "trigger-interval-row", "data-show-when": "trigger_type=interval"}) -%}
+  <input type="number" id="interval_minutes" name="interval_minutes" min="1" value="{{ interval_minutes }}">
+  {%- endcall -%}
+  {%- call form.field("Minutes between checks", for_id="watch_min_wait_minutes", attrs={"id": "trigger-watch-row", "data-show-when": "trigger_type=watch"},
+                      help_text="The shortest time between two looks at the input. Leave it empty to look as often as possible.") -%}
+  <input type="number" id="watch_min_wait_minutes" name="watch_min_wait_minutes" min="0" value="{{ watch_min_wait_minutes }}" placeholder="0">
+  {%- endcall -%}
+{%- endcall -%}
+<p class="pg-note" data-watch-note hidden>&ldquo;When new data arrives&rdquo; needs an input that is chosen now.</p>
+<p class="pg-check"><label><input type="checkbox" name="enabled"{{ " checked" if enabled }}> Enabled</label> {{ help.tip("A disabled pipeline never starts by itself. You can still run it.") }}</p>
+<p class="pg-check"><label><input type="checkbox" name="allow_overwrite"{{ " checked" if allow_overwrite }}> Replace what is in the output</label> {{ help.tip(replace_help) }}</p>
+{%- endcall -%}
+{%- endmacro -%}
+
+{#- What is done to each table. ``chosen`` are the stored stages; the caller may
+    add what they do in detail. -#}
+{%- macro stages(names, chosen=("all",)) -%}
+{%- set more = caller() if caller is defined else "" -%}
+{%- set about -%}
+<span class="help-tip-list">
+  <span>What is done to each table, in this order. Untick a stage to leave it out.</span>
+  <span><strong>Format</strong> &mdash; read the input files into the tables of the data model.</span>
+  <span><strong>Deduplicate</strong> &mdash; keep one of several equal rows.</span>
+  <span><strong>Transform</strong> &mdash; the package's own changes.</span>
+  <span><strong>Map</strong> &mdash; translate values and make ids.</span>
+  <span><strong>Fix</strong> &mdash; repair what the data model does not allow.</span>
+</span>
+{%- endset -%}
+{%- call form.section("Stages", help_text=about, attrs='id="stages-block" data-show-kind-flag="uses_transformations"') -%}
+<div class="pg-checks" role="group" aria-label="Stages">
+  {%- for name in names %}
+  <label><input type="checkbox" name="transformations" value="{{ name }}"{{ " checked" if "all" in chosen or name in chosen }}> {{ name | label }}</label>
+  {%- endfor %}
+</div>
+{{ more }}
+{%- endcall -%}
+{%- endmacro -%}
+
+{#- What only some engines have. The section is gone for the others. -#}
+{%- macro engine_settings(workers, sf_account="") -%}
+{%- call form.section("Engine settings", attrs='id="engine-settings" data-show-kind-flag="uses_engine_overrides" data-show-engine-family="spark snowpark"') -%}
+{%- call form.fields() -%}
+  {%- call form.field("Workers", for_id="workers", attrs={"id": "workers-row", "data-show-engine-family": "spark"},
+                      help_text="How many containers share the work. The tables still run one after the other.") -%}
+  <input type="number" id="workers" name="workers" min="1" max="200" value="{{ workers }}">
+  {%- endcall -%}
+  {%- call form.field("Snowflake account", for_id="sf_account", attrs={"id": "sf-row", "data-show-engine-family": "snowpark"},
+                      help_text="Leave it empty to use the account of the engine.") -%}
+  <input type="text" id="sf_account" name="sf_account" value="{{ sf_account }}" autocomplete="off" spellcheck="false">
+  {%- endcall -%}
+{%- endcall -%}
+{%- endcall -%}
+{%- endmacro -%}
+
+{#- For looking into a run from outside the panel. -#}
+{%- macro stderr_log(checked=False) -%}
+<p class="pg-check" id="stderr-log-row" data-show-kind-flag="uses_engine_overrides"><label><input type="checkbox" name="stderr_log" value="true"{{ " checked" if checked }}> Write every event as text too</label> {{ help.tip("Into the log of the run (stderr). The run's page shows the events either way.") }}</p>
+{%- endmacro -%}

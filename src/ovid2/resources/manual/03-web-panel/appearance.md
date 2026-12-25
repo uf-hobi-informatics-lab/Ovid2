@@ -15,8 +15,8 @@ colours, fonts and small effects:
 
 | Theme | Mode | Feel |
 | --- | --- | --- |
-| *Clinical* | light | calm hospital teal, IBM Plex |
-| *Data Factory* (default) | light | a working factory floor: concrete, a safety-yellow gantry, conveyor belts that move while a job runs, stencilled titles, hazard tape, QC stamps |
+| *Clinical* (default) | light | calm hospital teal, IBM Plex |
+| *Data Factory* | light | a working factory floor: concrete, a safety-yellow gantry, conveyor belts that move while a job runs, stencilled titles, hazard tape, QC stamps |
 | *Dune* | light | the deep desert at noon: bleached sand, basalt menu, electric-blue accent, carved capitals, wind ripples and thumper pulses |
 | *Financial* | dark | amber trading terminal, dense tables, prompt-marked menu |
 | *LEGO* | light | toy bricks |
@@ -24,7 +24,7 @@ colours, fonts and small effects:
 | *Spaceship* | dark | sci-fi console, teal glow |
 | *Super Mario World* | light | 16-bit sky and bricks |
 
-Until you pick a theme, the panel uses **Data Factory**. A look saved with
+Until you pick a theme, the panel uses **Clinical**. A look saved with
 the retired *Star Wars / Tatooine* theme now opens in *Dune*.
 
 ## Customise

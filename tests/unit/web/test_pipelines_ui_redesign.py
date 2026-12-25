@@ -1,9 +1,11 @@
-"""Pipelines UI redesign tests: card grid, stepper wizard, "?" help tips.
+"""The pipeline pages on the page kit (rule U4), and the "?" help tips.
 
-Locks the 2026-10 refresh of ``/pipelines`` (stat strip + card grid),
-``/pipelines/new`` (five-step wizard with kind tiles driving a hidden,
-still-posted ``<select name="kind">``), the reusable ``_help.html`` "?"
-tooltip, and the removal of the spaceship theme's numbered nav items.
+``/pipelines`` is a list of rows; ``/pipelines/new`` is one form page with
+the flow (Input → Engine → Output) on top and a save bar that says what is
+missing. Also covers the reusable ``_help.html`` "?" tooltip and the
+removal of the spaceship theme's numbered nav items.
+
+ADR: the adr-ui-page-kit design note.
 """
 
 from __future__ import annotations
@@ -30,6 +32,11 @@ def _write_disc_connection(xdg: Path, name: str, host_path: str) -> None:
             }
         )
     )
+
+
+def _main(body: str) -> str:
+    """Return the page itself: no menu, no side panels."""
+    return body[body.index("<main") : body.index("</main>")]
 
 
 # --------------------------------------------------------------------------- #
@@ -89,7 +96,7 @@ def test_spaceship_nav_items_are_not_numbered() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# pipelines card grid
+# the Pipelines list
 # --------------------------------------------------------------------------- #
 
 
@@ -132,89 +139,102 @@ def one_pipeline(
 
 
 @pytest.mark.unit
-def test_pipelines_page_renders_cards_and_stats(web_client: object, one_pipeline: str) -> None:
+def test_pipelines_page_is_a_list_of_rows(web_client: object, one_pipeline: str) -> None:
     body = web_client.get("/pipelines").text  # type: ignore[attr-defined]
-    assert 'class="pl-stats"' in body
-    assert 'data-kind-tile="etl"' in body
-    card = re.search(r'<article class="pl-card pipeline-row".*?</article>', body, re.DOTALL)
-    assert card is not None
-    html = card.group(0)
+    row = re.search(r'<li class="card card--lite pg-row pipeline-row".*?</li>', body, re.DOTALL)
+    assert row is not None
+    html = row.group(0)
     assert 'data-name="cardme"' in html
-    assert 'class="pl-flow"' in html
-    # open input renders as a dashed "open" node
-    assert "pl-node is-open" in html
-    assert 'data-run-pipeline="cardme"' in html
-    # the old table and intro paragraph are gone
-    assert "<th>Next fire</th>" not in body
-    assert "persisted, named job template" in body  # moved into the "?" tip
-    assert '<p class="note">\n    A <strong>pipeline</strong>' not in body
+    assert 'class="pg-flowline"' in html
+    # An open input reads "choose at run time" in the flow, and Run asks for it.
+    assert '<em class="pg-flowline-side">choose at run time</em>' in html
+    assert 'data-run-pipeline="cardme" data-run-asks="input"' in html
+    # No number boxes, no table; what a pipeline is stands behind the "?".
+    assert "pl-stats" not in body and "<th" not in body
+    assert "persisted, named job template" in body
+    # One primary button: "New pipeline" (the Run window has its own).
+    assert _main(body).split("<dialog", 1)[0].count("button primary") == 1
 
 
 @pytest.mark.unit
 def test_pipelines_empty_state_has_cta(web_client: object, isolated_xdg: Path) -> None:
     body = web_client.get("/pipelines").text  # type: ignore[attr-defined]
-    assert 'class="pl-empty"' in body
+    assert "No pipelines yet" in body
+    assert '<a href="/pipelines/new" class="button primary">' in body
     assert "Create your first pipeline" in body
 
 
 # --------------------------------------------------------------------------- #
-# new-pipeline stepper wizard
+# the New pipeline form
 # --------------------------------------------------------------------------- #
 
 
 @pytest.mark.unit
-def test_new_pipeline_wizard_structure(web_client: object) -> None:
+def test_new_pipeline_is_one_form_with_the_flow_on_top(web_client: object) -> None:
+    """Three boxes, their panels, then groups of fields, then the save bar."""
     body = web_client.get("/pipelines/new").text  # type: ignore[attr-defined]
-    steps = re.findall(r'class="wz-step builder-card" id="wz-step-(\w+)"', body)
-    assert steps == [
-        "type",
-        "template",
-        "identity",
-        "source",
-        "engine",
-        "destination",
-        "automation",
-        "review",
+    order = [
+        'data-flow-box="input"',
+        '<select id="engine" name="engine"',
+        'data-flow-box="output"',
+        'data-flow-panel="input"',
+        'data-flow-panel="output"',
+        "<legend>Basics",
+        "<legend>Schedule",
+        "<legend>Tables",
+        "<legend>Names to match",
+        'class="form-actions"',
     ]
-    for key in steps:
-        assert f'data-rail="{key}"' in body
-    # kind tiles drive the still-posted native select
+    places = [body.find(part) for part in order]
+    assert -1 not in places, order[places.index(-1)]
+    assert places == sorted(places)
+    # Each box opens its own panel, by id.
+    for role in ("input", "output"):
+        assert f'data-flow-open="{role}"' in body
+        assert f'aria-controls="{role}-panel"' in body and f'id="{role}-panel"' in body
+    # Every type is a choice of one posted select.
+    select = re.search(r'<select id="kind" name="kind".*?</select>', body, re.DOTALL)
+    assert select
     for kind in ("etl", "analysis", "dq_checks", "copy", "move"):
-        assert f'data-kind-tile="{kind}"' in body
-    assert '<select id="kind" name="kind"' in body
-    assert "data-wz-next" in body and "data-wz-prev" in body
-    # the canvas checklist + save chip survive
-    assert 'id="builder-req-list"' in body
-    assert 'id="builder-save"' in body
+        assert f'<option value="{kind}"' in select.group(0)
+    # One save bar: what is missing at the left, one primary button.
+    assert body.count('class="form-actions"') == 1 and "data-form-todo" in body
+    assert re.search(r'<button type="submit" class="button primary" id="builder-save">Create', body)
+    assert _main(body).count("button primary") == 1
 
 
 @pytest.mark.unit
-def test_wizard_js_tags_requirements_by_step() -> None:
+def test_new_pipeline_says_what_is_missing() -> None:
     js = (_STATIC / "pipeline_builder.js").read_text(encoding="utf-8")
-    for step in ("type", "template", "identity", "source", "engine", "destination", "automation"):
-        assert f'add("{step}"' in js
-    assert "setupWizard" in js
-    assert 'classList.add("wz-js")' in js
+    shared = (_STATIC / "pipeline_form.js").read_text(encoding="utf-8")
+    assert "extends PipelineForm" in js and "new FlowForm(root)" in shared
+    for label in ("Template", "Tables", "Engine", "Package", "Report cycles"):
+        assert f'add("{label}"' in js, label
+    # The three pipeline forms ask for these in the same words.
+    for ask in ("needName", "needSide", "needStart"):
+        assert f"this.{ask}(add" in js and f"{ask}(add" in shared, ask
+    # What a type needs comes from its registry flags, never from its name.
+    assert 'this.value("kind") ==' not in js and "create_flow ===" in js
 
 
 @pytest.mark.unit
-def test_new_pipeline_wizard_v2_surfaces(web_client: object) -> None:
-    """Template tables grid, identity, checks, flow graph, engine families."""
+def test_new_pipeline_shows_what_the_template_brings(web_client: object) -> None:
+    """The template's tables, the names to match, the files it reads."""
     body = web_client.get("/pipelines/new").text  # type: ignore[attr-defined]
-    assert "data-provides-tables" in body  # tables the template provides
+    assert "data-provides-tables" in body
     assert 'name="etl_tables_mode"' in body
     assert 'id="identity-fields"' in body and 'id="identity-bindings"' in body
-    # identity step applies only to scaffolding kinds (registry flag, UI rule U1)
-    assert 'data-only-flag="create_flow=scaffold_package"' in body
-    assert 'id="flow-graph"' in body and "flow-graph-svg" in body
-    assert "data-engine-families=" in body and '"duckdb": "duckdb"' in body
     assert 'id="source-match"' in body
-    # the dark, hard-coded canvas is gone
-    assert "builder-svg" not in body and "mat-spark" not in body
+    # Only types that copy a template show these parts (registry flag, U1).
+    for part in ("template-provides", "template-names", "template-block"):
+        tag = re.search(rf'<[^>]*id="{part}"[^>]*>', body)
+        assert tag, part
+        assert 'data-show-kind-flag="create_flow=scaffold_package"' in tag.group(0), part
+    # An engine option says which engine it is; the page never guesses.
+    assert re.search(r'<option value="duckdb" data-type="duckdb" data-family="duckdb"', body)
     js = (_STATIC / "pipeline_builder.js").read_text(encoding="utf-8")
     assert "/api/v1/pipeline-templates/" in js
     assert "identity__" in js
-    assert 'import { FlowGraph } from "/static/flow_graph.js"' in js
 
 
 @pytest.mark.unit

@@ -43,13 +43,14 @@
   function pageForm() { return window.Ovid2PageForm || null; }
 
   function markMissing(form, name) {
-    var hit = null;
+    var hit = null, pf = pageForm();
     Array.prototype.forEach.call(form.elements, function (el) {
       if (el.name !== name) return;
       el.setAttribute("data-assistant-missing", "");
-      var row = el.closest(".form-row, tr, label, .field");
+      var row = (pf && pf.rowOf(el)) || el.closest("label");
       if (row) row.setAttribute("data-assistant-missing", "");
-      if (!hit) hit = el;
+      // A location is a hidden input: its box in the flow is what to look at.
+      if (!hit) hit = (el.type === "hidden" && row && row.querySelector("[data-flow-open]")) || el;
     });
     return hit;
   }

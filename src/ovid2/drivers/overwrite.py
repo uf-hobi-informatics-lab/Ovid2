@@ -117,7 +117,7 @@ def assert_output_writable(
         only_tables: When given, only these table names (case-insensitive)
             count as "would be overwritten" — used by runs that write a
             single known table into a shared location (``health`` writes
-            ``dcq_results`` next to the CDM tables it reads).
+            its results tables next to the CDM tables it reads).
         sf_overrides: Legacy ``--sf_*`` overrides, applied when the
             driver is built here so ``--sf_schema`` is honoured.
 

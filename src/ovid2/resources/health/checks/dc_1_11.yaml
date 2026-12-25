@@ -1,0 +1,44 @@
+id: "1.11"
+name: DC 1.11
+part: part1
+edc_table: Table IIE
+description: >-
+  More than 5% of encounters are assigned to more than one patient
+operator: edc_ratio
+source_tables:
+  - ENCOUNTER
+  - DIAGNOSIS
+  - PROCEDURES
+  - VITAL
+  - LAB_RESULT_CM
+  - PRESCRIBING
+  - CONDITION
+  - PRO_CM
+  - MED_ADMIN
+  - OBS_CLIN
+  - OBS_GEN
+  - IMMUNIZATION
+params:
+  decimals: 1
+  each:
+    rows: {d: XTBL_L3_NON_UNIQUE, s: DISTINCT_N}
+    over: {ids: ENCOUNTERID}
+metrics:
+  - SHARED_ENCOUNTER_PCT
+exception_metrics:
+  - SHARED_ENCOUNTER_PCT
+thresholds:
+  shared_encounter_pct_gt: 5.0
+enabled: true
+severity: blocker
+applies_to_cdms: [pcornet_7_0]
+remediation:
+  hint: >-
+    The same ENCOUNTERID is used for several patients. Build it from a source
+    key that is unique across patients.
+doc_summary: >-
+  DC 1.11 (Table IIE): at most 5% of the distinct ENCOUNTERIDs of a table
+  belong to more than one patient.
+doc_interpretation: >-
+  SHARED_ENCOUNTER_PCT above 5% (EXCEPTION) means encounter ids are not unique
+  to a patient.

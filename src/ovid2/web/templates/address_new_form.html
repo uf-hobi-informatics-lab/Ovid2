@@ -1,62 +1,52 @@
 {% extends "base.html" %}
-{% block title %}{{ 'New location' if mode == 'new' else 'Edit location ' + name }} &mdash; Ovid2{% endblock %}
-{% block content %}
-{% import "_help.html" as help %}
-{% import "_field.html" as fld %}
 {% import "_form.html" as form with context %}
+{% import "_field.html" as fld with context %}
+{% set new = mode == "new" %}
+{% set shown = "New location" if new else "Edit " ~ (name | location) %}
+{% block title %}{{ shown }} &mdash; Ovid2{% endblock %}
+{% block content %}
+{#
+  A location — a form page (rule U4): a storage account plus one exact place
+  in it. A new one starts with the account (/addresses/new); its type decides
+  which fields the place has (/addresses/new/step2?connection=…). A location
+  in the old format has a form of its own (address_edit.html).
+#}
 <section class="page form-page">
-  {% if mode == 'new' %}
-    {{ form.page_head("New location", back_url="/addresses/new", back_label="choose another storage account",
-                      help_text="A location is a storage account plus the exact folder, or DATABASE/SCHEMA, a run reads its input from or writes its output to.",
-                      error=error) }}
+  {{ form.page_head(shown, item=not new, parent="Locations", back_url="/addresses", error=error,
+                    help_text="A storage account and one exact place in it: a folder, or DATABASE/SCHEMA in a warehouse. Pipelines read their input from a location and write their output to one.") }}
+  {% if new and not accounts %}
+  <div class="empty pg-empty">
+    <p>There is no storage account yet.</p>
+    <a class="button primary" href="/connections/new">New storage account</a>
+  </div>
   {% else %}
-    {{ form.page_head("Edit location: " ~ name, back_url="/addresses/" ~ name, back_label="back to " ~ name, error=error) }}
-  {% endif %}
+  {% if new %}<form method="get" action="/addresses/new/step2" id="account-form" hidden></form>{% endif %}
+  <form method="post" action="/addresses{{ "" if new else "/" ~ name }}" class="edit-form" data-assistant-form data-keep-typed>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if connection %}<input type="hidden" name="connection" value="{{ connection.name }}">{% endif %}
 
-  {% if connection is none %}
-    <div class="flash error">
-      Storage account not found. Return to the
-      <a href="/addresses/new">storage account picker</a>.
-    </div>
-  {% else %}
-    <form method="post"
-          action="{% if mode == 'new' %}/addresses{% else %}/addresses/{{ name }}{% endif %}"
-          data-assistant-form class="edit-form">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="connection" value="{{ connection.name }}">
-
-      {% call form.section("Storage account", icon="database") %}
-        <div class="pl-flow">
-          <a class="pl-node pl-node-engine" href="/connections/{{ connection.name }}"><span class="pl-node-text mono">{{ connection.name }}</span></a>
-          <span class="pl-link" aria-hidden="true"></span>
-          <div class="pl-node"><span class="pl-node-text">{{ connection.type }}</span></div>
-          {% if connection.auth_mode %}
-            <span class="pl-link" aria-hidden="true"></span>
-            <div class="pl-node"><span class="pl-node-text">auth {{ connection.auth_mode }}</span></div>
-          {% endif %}
-        </div>
-        {% if mode == 'new' %}
-          <div class="form-row">
-            <label for="name">Location name</label>
-            <input type="text" id="name" name="name" required
-                   pattern="[A-Za-z0-9._-]+"
-                   placeholder="e.g. sf_prod_ohdsi, disc_input_demo"
-                   class="mono">
-          </div>
+    {% call form.section("Basics") %}
+      {% call form.fields() %}
+        {{ form.name_field(name, refs="the pipelines and workflow steps that read or write it", example="clinic-raw") }}
+        {% if new %}
+        {% call form.reload_field("Storage account", "connection", "account-form", required=True) %}
+          <option value="">Choose…</option>
+          {% for a in accounts %}<option value="{{ a.name }}"{{ " selected" if connection and a.name == connection.name }}>{{ a.name }} ({{ a.type | type_name }})</option>{% endfor %}
+        {% endcall %}
         {% else %}
-          {{ form.rename_row(name, "the pipelines and workflow steps that read or write it") }}
+        {{ form.fixed_field("Storage account", connection.name if connection else "Deleted", help_text="The storage account cannot be changed. Make a new location instead.") }}
         {% endif %}
       {% endcall %}
+    {% endcall %}
 
-      {% call form.section("Location", icon="folder-open",
-                           help_text=("The exact place: the folder that holds the tables, or DATABASE/SCHEMA. Only credentials-free fields here — keys, passwords and tokens live on the storage account." if location_spec else "This storage type has no location fields. The location simply views the storage account as-is.")) %}
-        {% if location_spec %}
-          {{ fld.table(location_spec, location or {}, "loc_", mode=mode) }}
-        {% endif %}
-      {% endcall %}
+    {% if location_spec %}
+    {% call form.section("Place", help_text="The folder that holds the tables, or DATABASE/SCHEMA in a warehouse.") %}
+      {% call form.fields() %}{{ fld.all(location_spec, location, "loc_", mode=mode) }}{% endcall %}
+    {% endcall %}
+    {% endif %}
 
-      {% call form.actions("Save", cancel_url=("/addresses/" ~ name) if mode == 'edit' else "/addresses") %}{% endcall %}
-    </form>
+    {{ form.actions("Create" if new else "Save", cancel_url="/addresses" if new else "/addresses/" ~ name) }}
+  </form>
   {% endif %}
 </section>
 {% endblock %}

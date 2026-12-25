@@ -66,7 +66,16 @@ _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 _SLUG_STRIP = re.compile(r"[^a-z0-9]+")
 
 _REPORT_KEYS = {"title", "subtitle", "description", "theme", "page", "options"}
-_SECTION_KEYS = {"title", "description", "visible", "page_break_before", "kind", "style"}
+_SECTION_KEYS = {
+    "title",
+    "description",
+    "visible",
+    "page_break_before",
+    "hide_when_empty",
+    "repeat_title",
+    "kind",
+    "style",
+}
 _BLOCK_KEYS = {
     "type",
     "title",
@@ -232,6 +241,32 @@ def _columns(source: Mapping[str, Any] | None, dataset: str) -> dict[str, str] |
     return {str(c["name"]): str(c["type"]) for c in ds.get("columns") or []}
 
 
+def _check_nested_fields(
+    schema: Mapping[str, Any],
+    params: Mapping[str, Any],
+    cols: Mapping[str, str],
+    where: str,
+    dataset: str,
+) -> list[str]:
+    """Check the columns named inside a list of settings (``column_options``)."""
+    errs: list[str] = []
+    for pname, spec in (schema.get("properties") or {}).items():
+        inner = (spec.get("items") or {}).get("properties") or {}
+        for index, item in enumerate(params.get(pname) or [] if inner else []):
+            for key, prop in inner.items():
+                allowed = prop.get("x-field", prop.get("x-fields"))
+                if allowed is None or not isinstance(item, Mapping) or key not in item:
+                    continue
+                names = item[key] if isinstance(item[key], list) else [item[key]]
+                for name in names:
+                    at = f"{where}.params.{pname}/{index}/{key}"
+                    if name not in cols:
+                        errs.append(f"{at}: no column {name!r} in dataset {dataset!r}")
+                    elif allowed and cols[name] not in allowed:
+                        errs.append(f"{at}: column {name!r} is {cols[name]}, not one of {allowed}")
+    return errs
+
+
 def _check_chart_block(
     block: Mapping[str, Any], where: str, source: Mapping[str, Any] | None
 ) -> list[str]:
@@ -268,6 +303,7 @@ def _check_chart_block(
                     f"{where}.params.{pname}: column {name!r} is {cols[name]}, "
                     f"{kind.name} needs one of {allowed}"
                 )
+    errs.extend(_check_nested_fields(kind.params, params, cols, where, str(dataset)))
     for f in block.get("filters") or []:
         if f.get("field") not in cols:
             errs.append(f"{where}.filters: no column {f.get('field')!r}")

@@ -149,7 +149,7 @@ def test_run_now_open_side_requires_override(
         actor="test",
         create_only=True,
     )
-    with pytest.raises(pipelines_svc.PipelineError, match="input open"):
+    with pytest.raises(pipelines_svc.PipelineError, match="Choose the input for this run"):
         pipelines_svc.run_now("r_open_in", actor="test")
 
 
@@ -341,7 +341,9 @@ def test_unknown_pipeline_rejected(isolated_xdg: Path, monkeypatch: pytest.Monke
 @pytest.mark.unit
 def test_unknown_address_rejected(isolated_xdg: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _prepare_pipeline_and_address(isolated_xdg, monkeypatch)
-    with pytest.raises(pipelines_svc.PipelineError, match="input_address"):
+    with pytest.raises(
+        pipelines_svc.PipelineError, match=r"There is no location called .* for the input"
+    ):
         pipelines_svc.write_pipeline(
             "r_bad",
             PipelineWrite(pipeline="ptr", input_address="nope", output_address="out"),
@@ -399,7 +401,7 @@ def test_copy_route_rejects_all_sentinel(
         '{"src_name": "postgres", "src_args": {"host": "db.example.org"}}',
         encoding="utf-8",
     )
-    with pytest.raises(pipelines_svc.PipelineError, match="do not support"):
+    with pytest.raises(pipelines_svc.PipelineError, match="cannot list the tables"):
         pipelines_svc.write_pipeline(
             "r_copy_all",
             _base_payload(kind="copy", tables=["all"], input_address="in_pg"),
@@ -522,7 +524,7 @@ def test_move_route_rejects_all_sentinel(
         '{"src_name": "postgres", "src_args": {"host": "db.example.org"}}',
         encoding="utf-8",
     )
-    with pytest.raises(pipelines_svc.PipelineError, match="do not support"):
+    with pytest.raises(pipelines_svc.PipelineError, match="cannot list the tables"):
         pipelines_svc.write_pipeline(
             "r_move_all",
             _base_payload(kind="move", tables=["all"], input_address="in_pg"),
@@ -606,7 +608,7 @@ def test_health_pipeline_requires_nonempty_pipeline(
 ) -> None:
     """Even package-free kinds still need a non-empty pipeline name."""
     _prepare_pipeline_and_address(isolated_xdg, monkeypatch)
-    with pytest.raises(pipelines_svc.PipelineError, match="pipeline is required"):
+    with pytest.raises(pipelines_svc.PipelineError, match="Choose a package"):
         pipelines_svc.write_pipeline(
             "blank",
             _base_payload(pipeline="   ", kind="health"),
@@ -622,7 +624,7 @@ def test_package_required_kinds_still_gated(
 ) -> None:
     """etl / analysis still require an installed package."""
     _prepare_pipeline_and_address(isolated_xdg, monkeypatch)
-    with pytest.raises(pipelines_svc.PipelineError, match="is not installed under ovid2_pipelines"):
+    with pytest.raises(pipelines_svc.PipelineError, match="no pipeline package called"):
         pipelines_svc.write_pipeline(
             "gated",
             _base_payload(pipeline="not-a-pipeline", kind=kind),

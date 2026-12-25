@@ -1,56 +1,49 @@
 {#
-  Run console — full-width console styled like a terminal.
+  Run console — the dark part of a run's page, styled like a terminal.
 
-  Renders:
-    * A job-details header block (ovid `print_pipeline_summary` style)
-      built server-side from the run tracker row and/or the web-tier
-      job record: pipeline, folder/batch, path, tables, engine, input
-      and output addresses, submitted-by, job id, instance id, plus a
-      link row (worker log / raw log). The leading prompt glyph doubles
-      as the transport control — a ▶ Play cursor (posts /rerun) once
-      terminal, or a ■ Stop cursor (posts /cancel) while queued/running.
-      The instance id and status pill sit at the right edge of the row.
-    * A status pill (queued / running / done / failed / cancelled)
-      updated client-side from the job-status nudge glue.
-    * A split lower region: left = per-table running summary — the full
-      run manifest is shown up front (every table the run will touch
-      appears as ``queued`` before its first event, seeded from
-      ``data-planned-tables`` or the pipeline plan endpoint), each row
-      clickable (the list controls the right pane; the newest running
-      table is auto-followed until the operator pins one) and carrying a
-      colour-coded status *dot* (queued / running / done / failed) that
-      pulses while running instead of a status word — right (slightly
-      larger) = a free, continuously-populating list of *every* table's
-      detail (status + duration + stages + fixes + errors, filtered from
-      the live event stream client-side; clicking a left row scrolls the
-      matching section into view and highlights it). Event times are
-      rendered in the operator's configured display timezone.
-    * A footer line `Total Elapsed Time: MM:SS.s` (ovid parity).
-    * A <noscript> fallback pointing at the raw JSONL log endpoint.
+    * Header: the prompt line and the run's details. The glyph is the run's
+      one button: play for a draft (posts /launch) or a finished run (/rerun),
+      stop while it is queued or running (/cancel). The "ovid2" label beside
+      it wears the state as a colour, and says it to a pointer or a screen
+      reader. ``#run-job-status`` holds what to know right now (a draft
+      waits, a queued run waits its turn, a failed run says why).
+    * Left: every table (or check) of the run, listed as *queued* before its
+      first event (seeded from ``data-planned-tables``, or from the pipeline's
+      plan) with a status dot and a clock. The list follows the running table
+      until the operator picks one.
+    * Right: the detail of every table — status, duration, stages, fixes,
+      errors — filled from the event stream; picking a row scrolls to it. Its
+      head carries the report, the exported file and the logs.
+    * Footer: ``Total Elapsed Time: MM:SS.s``.
+    * A <noscript> fallback with the raw event log.
 
-  The event reader still runs (see mount.js) to drive the status pill,
-  the total-elapsed clock, and the per-table summary/detail panel — the
-  scrolling terminal body and the live meta strip were removed, so the
-  reader now feeds those consumers without rendering a `<pre>`.
+  Hooks the scripts keep in step (mount.js, live.js):
+    [data-run-status]    the label; its ``data-status`` is the state
+    [data-run-button]    the button; its form posts without scripts too
+    [data-run-elapsed]   the footer clock
+    [data-run-report], [data-run-artifact]  shown once they exist
+
+  Times are shown in the operator's display time zone.
 #}
 {% import "_icons.html" as icons %}
-{#
-  Output artifacts strip — icon-only links (worker log / raw log /
-  report) surfaced in the right-pane header. Rendered as small, tooltip-
-  bearing icon buttons instead of the old plain "→" text links.
-#}
-{% macro output_links(job, instance_id, report_available) %}
-<div class="term-output-links" role="group" aria-label="Run outputs">
-  {% if report_available %}
-  <a class="term-output-link" href="/runs/{{ instance_id }}/report"
-     title="View report" aria-label="View report">{{ icons.icon("check-square", size=15) }}</a>
+{% import "_page.html" as page with context %}
+{% set state = job.status if job else (run.status if run else "unknown") %}
+{% set word = (state | run_status).label %}
+{#- What the run leaves behind, as icons in the head of the right pane. -#}
+{% macro output_links() %}
+<div class="term-output-links" role="group" aria-label="Report and logs">
+  <a class="term-output-link" href="/runs/{{ instance_id }}/report" data-run-report{% if not report_available %} hidden{% endif %}
+     title="Report" aria-label="Report">{{ icons.icon("report", size=16) }}</a>
+  {% if job and run_kind == "export" %}
+  <a class="term-output-link" href="/api/v1/jobs/{{ job.job_id }}/artifact" download data-run-artifact{% if state != "done" %} hidden{% endif %}
+     title="Download the export" aria-label="Download the export">{{ icons.icon("download", size=16) }}</a>
   {% endif %}
   {% if job %}
   <a class="term-output-link" href="/api/v1/jobs/{{ job.job_id }}/log"
-     title="Worker log" aria-label="Worker log">{{ icons.icon("file", size=15) }}</a>
+     title="Worker log" aria-label="Worker log">{{ icons.icon("file", size=16) }}</a>
   {% endif %}
   <a class="term-output-link" href="/api/v1/runs/{{ instance_id }}/events.log"
-     title="Raw event log" aria-label="Raw event log">{{ icons.icon("external", size=15) }}</a>
+     title="Raw event log" aria-label="Raw event log">{{ icons.icon("external", size=16) }}</a>
 </div>
 {% endmacro %}
 {#
@@ -88,136 +81,84 @@
        {% if check_checks %}data-check-checks='{{ check_checks | tojson }}'{% endif %}
        aria-label="Live run console">
 
-  {# ---- Job-details header block (ovid pipeline-summary style) ---- #}
   <section class="term-summary" aria-label="Run details">
-    {#
-      The prompt glyph IS the transport control — and *only* the glyph
-      is clickable. While the job is queued/running it is a ■ Stop
-      square (posts /cancel); once terminal it is a ▶ Play triangle
-      (posts /rerun). The glyph is always a soft green and never
-      animates — the shape simply switches. The "ovid2" label sits
-      *beside* the button and is the run-status indicator: dim/idle green
-      while queued, full green while running, dimmed while a stop is
-      pending, and a solid per-status colour when terminal (green done /
-      red failed / purple cancelled) — driven by ``data-status``, set
-      server-side on first render and flipped live by mount.js. Clicking
-      the label does nothing. Clicking ■ Stop POSTs /cancel in the
-      background (no page reload, no confirm); the run stays in-flight
-      until the worker tears it down, during which the ■ glyph is inert.
-    #}
     <div class="term-summary-title">
-      {% if job and job.status == "draft" %}
-      {#
-        Draft (e.g. prepared by the assistant): fully specified, not yet
-        queued. The ▶ is the human approval gate — it POSTs /launch,
-        which promotes the draft to ``queued``. This is the ONE place the
-        transport glyph animates (``.run-ready`` breathing glow) to
-        signal "ready to execute"; disabled under prefers-reduced-motion.
-      #}
-      <form class="term-prompt-form" method="post"
-            action="/jobs/{{ job.job_id }}/launch">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit"
-                class="term-prompt-btn term-btn-primary run-ready"
-                data-action="launch"
-                data-run-state="draft"
-                aria-label="Run this job"
-                title="Ready — run this job">
-          <span class="term-prompt-glyph" aria-hidden="true">{{ icons.icon("play", size=15) }}</span>
-        </button>
-      </form>
-      <span class="term-prompt-label" data-status="draft">ovid2</span>
-      <span class="term-draft-note small muted">draft — ready to run</span>
-      <form class="term-draft-discard" method="post"
-            action="/jobs/{{ job.job_id }}/discard">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="link small" data-action="discard"
-                title="Discard this draft">discard</button>
-      </form>
-      {% elif job and job.status in ["queued", "running"] %}
-      <form class="term-prompt-form" method="post"
-            action="/jobs/{{ job.job_id }}/cancel">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit"
-                class="term-prompt-btn term-btn-primary"
-                data-action="cancel"
-                data-run-state="running"
-                aria-label="Cancel"
-                title="Cancel">
-          <span class="term-prompt-glyph" aria-hidden="true">{{ icons.icon("stop", size=15) }}</span>
-        </button>
-      </form>
-      <span class="term-prompt-label" data-status="{{ job.status }}">ovid2</span>
-      {#
-        Queue note: a launched job can wait in ``queued`` for the whole
-        duration of an earlier run (the worker runs WEB_MAX_PARALLEL_JOBS
-        at a time). Say so explicitly so it never looks like a draft.
-        live.js keeps it in sync from the status poll and clears it once
-        the job is running.
-      #}
-      <span class="term-queue-note small muted"
-            {% if job.status != "queued" %}hidden{% endif %}>{% if job.status == "queued" %}{% include "_run_queue_note.html" %}{% endif %}</span>
-      {% elif job %}
-      <form class="term-prompt-form" method="post" action="/jobs/{{ job.job_id }}/rerun">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit"
-                class="term-prompt-btn term-btn-primary"
-                data-action="rerun"
-                data-run-state="done"
-                aria-label="Rerun"
-                title="Rerun">
-          <span class="term-prompt-glyph" aria-hidden="true">{{ icons.icon("play", size=15) }}</span>
-        </button>
-      </form>
-      <span class="term-prompt-label" data-status="{{ job.status }}">ovid2</span>
-      {% else %}
-      <span class="term-prompt"><span class="term-prompt-glyph" aria-hidden="true">▮</span> <span class="term-prompt-label" data-status="unknown">ovid2</span></span>
+      {% if job %}
+        {% set over = state in ("done", "failed", "cancelled") %}
+        {% set action, label, glyph = ("launch", "Run", "play") if state == "draft"
+             else (("rerun", "Rerun", "play") if over else ("cancel", "Cancel run", "stop")) %}
+        <form class="term-prompt-form" method="post" action="/jobs/{{ job.job_id }}/{{ action }}" data-run-form
+              {%- if run_kind == "export" %} data-once{% if over %} hidden{% endif %}{% endif %}>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="term-prompt-btn{{ ' run-ready' if state == 'draft' }}" data-run-button
+                  data-action="{{ action }}" data-assistant-control="off"
+                  title="{{ label }}" aria-label="{{ label }}">{{ icons.icon(glyph, size=16) }}</button>
+        </form>
       {% endif %}
-      <span class="term-flex"></span>
-      <span class="term-summary-run mono">{{ identifier }}</span>
+      <span class="term-prompt-label" data-run-status data-status="{{ state | string | lower }}"
+            role="img" title="{{ word }}" aria-label="State: {{ word }}">ovid2</span>
+      {% if state == "draft" and job %}
+      <form class="term-draft-discard" method="post" action="/jobs/{{ job.job_id }}/discard">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" data-assistant-control="off">Discard the draft</button>
+      </form>
+      {% endif %}
+      <span class="term-summary-run">{{ instance_id }}</span>
     </div>
-
+    {% set kind = kind_spec(run_kind) %}
+    {% set batch = (run.batch_id if run else "") or (job.batch_id if job else "") %}
     <dl class="term-summary-fields">
       <dt>Pipeline</dt>
-      <dd class="mono">{{ (run.pipeline if run and run.pipeline else (job.pipeline if job and job.pipeline else "—")) }}</dd>
-      {% if job and job.extra_args and job.extra_args.get("kind") %}
-      <dt>Kind</dt>
-      <dd class="mono">{{ job.extra_args.get("kind") }}</dd>
+      <dd>{% if saved_pipeline %}<a href="/pipelines/{{ saved_pipeline | urlencode }}">{{ run_name }}</a>{% else %}{{ run_name or "—" }}{% endif %}</dd>
+      {% if package and package != run_name %}
+      <dt>Package</dt>
+      <dd><a href="/pipeline-packages/{{ package }}">{{ package }}</a></dd>
       {% endif %}
+      <dt>Kind</dt>
+      <dd>{{ kind.label or run_kind }}</dd>
       <dt>Folder</dt>
-      <dd class="mono">{{ (run.batch_id if run and run.batch_id else (job.batch_id if job and job.batch_id else "—")) }}</dd>
-      {% if job and job.tables %}
+      <dd>{{ batch or "—" }}</dd>
+      {% if job and job.tables and not kind.health_selection %}
       <dt>Tables</dt>
-      <dd class="mono">{{ job.tables|join(", ") }}</dd>
+      <dd>{{ job.tables | join(", ") }}</dd>
       {% endif %}
       <dt>Engine</dt>
-      <dd class="mono">{{ engine or "—" }}</dd>
+      <dd>{{ engine or "—" }}</dd>
       <dt>Input</dt>
-      <dd class="mono small">{{ input_address or "—" }}</dd>
+      <dd>{{ (job.input_address | location if job else "") or "—" }}</dd>
       <dt>Output</dt>
-      <dd class="mono small">{{ output_address or "—" }}</dd>
+      <dd>{{ (job.output_address | location if job else "") or "—" }}</dd>
       {% if check_packages %}
       <dt>Packages</dt>
-      <dd class="mono small">{{ check_packages|join(", ") }}</dd>
+      <dd>{{ check_packages | join(", ") }}</dd>
       {% endif %}
       {% if check_checks %}
       <dt>Checks</dt>
-      <dd class="mono small">{{ check_checks|join(", ") }}</dd>
+      <dd>{{ check_checks | join(", ") }}</dd>
+      {% endif %}
+      {% if check_as_of %}
+      <dt>Query date</dt>
+      <dd>{{ check_as_of }}</dd>
+      {% endif %}
+      {% if check_previous %}
+      <dt>Previous refresh</dt>
+      <dd>{{ check_previous }}</dd>
       {% endif %}
       {% if job %}
       <dt>Submitted</dt>
-      <dd class="mono small">{{ job.submitted_at | localtime_pretty }}</dd>
+      <dd>{{ page.when(job.submitted_at) }}{% if job.submitted_by %} by {{ job.submitted_by }}{% endif %}</dd>
       {% endif %}
     </dl>
-    {% if job and job.status == "failed" and job.error %}
-    <div class="flash error" role="alert">
-      <strong>Failure reason:</strong>
-      <span class="mono small">{{ job.error }}</span>
+    <div id="run-job-status"
+         {% if job and job.status in ["queued", "running"] %}
+         hx-get="/partials/runs/{{ instance_id }}/status"
+         hx-trigger="every {{ poll_ms }}ms"
+         hx-swap="innerHTML"
+         {% endif %}>
+      {% include "_run_job_status.html" %}
     </div>
-    {% endif %}
   </section>
 
-  {# ---- Split lower region ---- #}
   {% if run_kind in ("health", "dq_checks") %}
   {# Health / dq_checks runs: left = checks, right = selected check's metric detail. #}
   <section class="term-split" aria-label="Data-health checks">
@@ -243,7 +184,7 @@
         <h3 class="term-split-title">
           Detail <span id="check-detail-name" class="mono small"></span>
         </h3>
-        {{ output_links(job, instance_id, report_available) }}
+        {{ output_links() }}
       </div>
       <div id="check-detail" class="check-detail" aria-live="polite">
         {{ data_waiting() }}
@@ -275,7 +216,7 @@
         <h3 class="term-split-title">
           Detail <span id="table-detail-name" class="mono small"></span>
         </h3>
-        {{ output_links(job, instance_id, report_available) }}
+        {{ output_links() }}
       </div>
       <div id="table-detail" class="table-detail" aria-live="polite">
         {{ data_waiting() }}
@@ -288,52 +229,10 @@
      starts from its real server-recorded start / end on page open. #}
   <script type="application/json" class="run-item-times">{{ (run_item_times or []) | tojson }}</script>
 
-  {# ---- Footer: total elapsed (ovid parity) ---- #}
-  <footer class="term-footer" aria-hidden="true">
+  <footer class="term-footer">
     <span class="term-total-label">Total Elapsed Time:</span>
-    <span class="term-total mono">—</span>
+    <span class="term-total" data-run-elapsed>—</span>
   </footer>
-
-  {% if job %}
-  {#
-    Overwrite-conflict popup (address = exact location). When ▶ launch /
-    ▶ rerun answers ``409 overwrite_required`` (the output already holds
-    tables), mount.js fills this in and shows it instead of navigating
-    to the full-page confirmation. "Overwrite and run" re-POSTs the same
-    action with ``confirm_overwrite=true``; Cancel sends nothing.
-  #}
-  <div class="modal-backdrop overwrite-modal" data-overwrite-modal hidden>
-    <div class="modal-panel" role="alertdialog" aria-modal="true"
-         aria-labelledby="overwrite-modal-title"
-         aria-describedby="overwrite-modal-body">
-      <div class="modal-header">
-        <h2 id="overwrite-modal-title" class="card-title">Overwrite existing data?</h2>
-        <button type="button" class="icon-button" data-overwrite-cancel data-assistant-control="off"
-                aria-label="Close">{{ icons.icon("close", size=18) }}</button>
-      </div>
-      <div id="overwrite-modal-body">
-        <p>
-          The output <strong class="mono" data-overwrite-address></strong>
-          already contains <strong data-overwrite-count></strong>.
-          Every address is the exact location its data is written to, so
-          this run will <strong>replace</strong> them.
-        </p>
-        <ul class="overwrite-table-list mono small" data-overwrite-tables></ul>
-        <p class="note small">
-          To keep the existing data, cancel and choose a different output
-          folder / schema.
-        </p>
-        <p class="flash-error small" data-overwrite-error hidden></p>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="button" data-overwrite-cancel data-assistant-control="off">Cancel</button>
-        <button type="button" class="button danger" data-overwrite-confirm data-assistant-control="off">
-          Overwrite and run
-        </button>
-      </div>
-    </div>
-  </div>
-  {% endif %}
 
   <noscript>
     <div class="term-noscript">

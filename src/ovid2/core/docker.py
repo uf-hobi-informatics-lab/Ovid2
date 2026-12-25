@@ -764,7 +764,8 @@ def _build_health_argv(args: Any) -> list[str]:
     the CLI parser accepts it and ``/data`` stays read-only. Health has no
     formatter/mapper/fixer chain, so it carries no ``--transformations``.
     It adds ``--packages`` / ``--parts`` / ``--checks`` (check selection)
-    and an optional ``--prev_input_address`` (freshness panel).
+    and the optional ``--prev_input_address`` (previous refresh) and
+    ``--as_of`` (query date).
     """
     tokens: list[str] = [
         getattr(args, "command", "health") or "health",
@@ -800,6 +801,8 @@ def _build_health_argv(args: Any) -> list[str]:
     prev = getattr(args, "prev_input_address", None)
     if prev:
         tokens.extend(["--prev_input_address", prev])
+    if getattr(args, "as_of", None):
+        tokens.extend(["--as_of", str(args.as_of)])
     cdm = getattr(args, "cdm", None)
     if cdm:
         tokens.extend(["--cdm", cdm])

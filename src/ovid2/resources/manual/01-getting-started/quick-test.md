@@ -73,7 +73,7 @@ To skip the questions:
 6. Offers the **true test** (below), then shows the
    [system report](../08-operations/system-check.md).
 
-Open the address it prints, choose the break-glass sign-in and enter the
+Open the address it prints, open **Emergency sign-in** and enter the
 password. From another computer, tunnel first:
 `ssh -L 8100:127.0.0.1:8100 <server>`.
 

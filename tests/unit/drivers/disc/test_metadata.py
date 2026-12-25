@@ -80,7 +80,7 @@ class TestConnectionFields:
     def test_note_mentions_managed_mount(self) -> None:
         spec = connection_fields()
         assert spec.note is not None
-        assert "auto-generate" in spec.note.lower() or "bind mount" in spec.note.lower()
+        assert "made available there" in spec.note
 
 
 class TestLocationFields:

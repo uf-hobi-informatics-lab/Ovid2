@@ -2,36 +2,67 @@ id: "1.07"
 name: DC 1.07
 part: part1
 edc_table: Table IIC
-description: A required field is NULL or missing in one or more records
-operator: null_rate
+description: >-
+  Required fields have non-permissible missing values
+operator: edc_missing
 source_tables:
   - DEMOGRAPHIC
   - ENROLLMENT
+  - DEATH
   - ENCOUNTER
   - DIAGNOSIS
   - PROCEDURES
   - VITAL
-  - LAB_RESULT_CM
   - PRESCRIBING
-  - DEATH
+  - DISPENSING
+  - LAB_RESULT_CM
+  - CONDITION
+  - DEATH_CAUSE
+  - PRO_CM
+  - PCORNET_TRIAL
+  - PROVIDER
+  - MED_ADMIN
+  - OBS_CLIN
+  - OBS_GEN
+  - HASH_TOKEN
+  - LDS_ADDRESS_HISTORY
+  - IMMUNIZATION
+  - LAB_HISTORY
+  - EXTERNAL_MEDS
+  - PAT_RELATIONSHIP
 params:
-  treat_flavour_of_null_as_missing: true
-  required_fields:
-    DEMOGRAPHIC: [PATID, BIRTH_DATE, SEX]
-    ENROLLMENT: [PATID, ENR_START_DATE, ENR_BASIS]
-    ENCOUNTER: [ENCOUNTERID, PATID, ADMIT_DATE, ENC_TYPE]
-    DIAGNOSIS: [DIAGNOSISID, PATID, ENCOUNTERID, DX, DX_TYPE, DX_SOURCE]
-    PROCEDURES: [PROCEDURESID, PATID, ENCOUNTERID, PX, PX_TYPE]
-    VITAL: [VITALID, PATID, MEASURE_DATE]
-    LAB_RESULT_CM: [LAB_RESULT_CM_ID, PATID, LAB_LOINC, RESULT_QUAL]
-    PRESCRIBING: [PRESCRIBINGID, PATID, RX_ORDER_DATE]
-    DEATH: [PATID, DEATH_DATE, DEATH_SOURCE]
+  percent: false
+  items:
+    - {table: DEMOGRAPHIC, fields: [PATID]}
+    - {table: ENROLLMENT, fields: [PATID, ENR_START_DATE, ENR_BASIS]}
+    - {table: DEATH, fields: [PATID, DEATH_SOURCE]}
+    - {table: ENCOUNTER, fields: [PATID, ENCOUNTERID, ADMIT_DATE, ENC_TYPE]}
+    - {table: DIAGNOSIS, fields: [DIAGNOSISID, PATID, DX, DX_TYPE, DX_SOURCE]}
+    - {table: PROCEDURES, fields: [PROCEDURESID, PATID, PX, PX_TYPE]}
+    - {table: VITAL, fields: [PATID, VITALID, MEASURE_DATE, VITAL_SOURCE]}
+    - {table: PRESCRIBING, fields: [PRESCRIBINGID, PATID]}
+    - {table: DISPENSING, fields: [DISPENSINGID, PATID, DISPENSE_DATE, NDC]}
+    - {table: LAB_RESULT_CM, fields: [LAB_RESULT_CM_ID, PATID, RESULT_DATE]}
+    - {table: CONDITION, fields: [PATID, CONDITIONID, CONDITION, CONDITION_TYPE, CONDITION_SOURCE]}
+    - {table: DEATH_CAUSE, fields: [PATID, DEATH_CAUSE, DEATH_CAUSE_CODE, DEATH_CAUSE_TYPE, DEATH_CAUSE_SOURCE]}
+    - {table: PRO_CM, fields: [PATID, PRO_CM_ID, PRO_DATE]}
+    - {table: PCORNET_TRIAL, fields: [PATID, TRIALID, PARTICIPANTID]}
+    - {table: PROVIDER, fields: [PROVIDERID]}
+    - {table: MED_ADMIN, fields: [PATID, MEDADMINID, MEDADMIN_START_DATE]}
+    - {table: OBS_CLIN, fields: [PATID, OBSCLINID, OBSCLIN_START_DATE]}
+    - {table: OBS_GEN, fields: [PATID, OBSGENID, OBSGEN_START_DATE]}
+    - {table: HASH_TOKEN, fields: [PATID, TOKEN_ENCRYPTION_KEY]}
+    - {table: LDS_ADDRESS_HISTORY, fields: [PATID, ADDRESSID, ADDRESS_USE, ADDRESS_TYPE, ADDRESS_PREFERRED]}
+    - {table: IMMUNIZATION, fields: [PATID, IMMUNIZATIONID, VX_CODE, VX_CODE_TYPE, VX_STATUS]}
+    - {table: LAB_HISTORY, fields: [LABHISTORYID, LAB_LOINC]}
+    - {table: EXTERNAL_MEDS, fields: [EXTMEDID, PATID]}
+    - {table: PAT_RELATIONSHIP, fields: [PATID_1, PATID_2, RELATIONSHIP_TYPE]}
 metrics:
-  - NULL_PCT
+  - MISSING_ROWS
 exception_metrics:
-  - NULL_PCT
+  - MISSING_ROWS
 thresholds:
-  null_pct_gt: 0.0
+  missing_rows_gt: 0
 enabled: true
 severity: blocker
 applies_to_cdms: [pcornet_7_0]
@@ -42,8 +73,8 @@ remediation:
     the encounter with copy_admit_date_or_delete.
   fixers: [delete_when_null_or_fon, copy_admit_date_or_delete]
 doc_summary: >-
-  DC 1.07 (Table IIC): required NOT-NULL CDM fields are populated in every
-  record. Any missing / flavour-of-null value in a required field flags.
+  DC 1.07 (Table IIC): the fields the CDM requires are filled in every record.
+  NI, UN and OT are permitted here; DC 3.03 counts those.
 doc_interpretation: >-
-  NULL_PCT > 0 (EXCEPTION) means a required field is NULL / missing in at
-  least one record.
+  MISSING_ROWS > 0 (EXCEPTION) means a required field is blank in that many
+  records.

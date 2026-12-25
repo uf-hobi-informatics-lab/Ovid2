@@ -214,18 +214,18 @@ def _rename_pipeline(old: str, new: str, actor: str, undo: _Undo) -> dict[str, A
         raise RenameError(str(exc)) from exc
     path = ps._locate(old)
     if path is None:
-        raise RenameError(f"Pipeline '{old}' not found.")
+        raise RenameError(f"There is no pipeline called '{old}'.")
     if ps._locate(new) is not None:
         raise RenameError(f"A pipeline called '{new}' already exists.")
     target = ps._writable_path(old)
     if path.resolve() != target.resolve():
         raise RenameError(
-            f"Pipeline '{old}' lives in a system directory; it cannot be renamed here."
+            f"Pipeline '{old}' belongs to the whole server, so it cannot be renamed here."
         )
     state = ps._read_state(old)
     if state and _job_active(state.get("last_job_id")):
         raise RenameError(
-            f"Pipeline '{old}' has a job queued or running; rename it when that ends."
+            f"Pipeline '{old}' is running or queued. Rename it when that run has ended."
         )
     _move_file(path, ps._writable_path(new), _read_json(path), undo)
     if state is not None:
@@ -259,16 +259,16 @@ def _rename_address(old: str, new: str, actor: str, undo: _Undo) -> dict[str, An
         raise RenameError(str(exc)) from exc
     path = ad._locate(old)
     if path is None:
-        raise RenameError(f"Location '{old}' not found.")
+        raise RenameError(f"There is no location called '{old}'.")
     if ad._locate(new) is not None:
         raise RenameError(f"A location called '{new}' already exists.")
     if path.resolve() != ad._writable_path(old).resolve():
         raise RenameError(
-            f"Location '{old}' lives in a system directory; it cannot be renamed here."
+            f"Location '{old}' belongs to the whole server, so it cannot be renamed here."
         )
     if _jobs_using("input_address", old) or _jobs_using("output_address", old):
         raise RenameError(
-            f"Location '{old}' is used by a queued or running job; rename it when that ends."
+            f"Location '{old}' is used by a run that is queued or running. Rename it when that run has ended."
         )
     _move_file(path, ad._writable_path(new), _read_json(path), undo)
     pipelines = sorted(
@@ -301,18 +301,18 @@ def _rename_connection(old: str, new: str, actor: str, undo: _Undo) -> dict[str,
         raise RenameError(str(exc)) from exc
     path = _connections.locate_connection(old)
     if path is None:
-        raise RenameError(f"Storage account '{old}' not found.")
+        raise RenameError(f"There is no storage account called '{old}'.")
     if _connections.locate_connection(new) is not None:
         raise RenameError(f"A storage account called '{new}' already exists.")
     if path.resolve() != cs._writable_path(old).resolve():
         raise RenameError(
-            f"Storage account '{old}' lives in a system directory; it cannot be renamed here."
+            f"Storage account '{old}' belongs to the whole server, so it cannot be renamed here."
         )
     users = [a.name for a in ad.list_addresses() if getattr(a, "connection", None) == old]
     for name in users:
         if _jobs_using("input_address", name) or _jobs_using("output_address", name):
             raise RenameError(
-                f"Storage account '{old}' is used by a queued or running job (location '{name}')."
+                f"Storage account '{old}' is used by a run that is queued or running (location '{name}'). Rename it when that run has ended."
             )
     _move_file(path, cs._writable_path(new), _read_json(path), undo)
     changed: list[str] = []
@@ -338,11 +338,13 @@ def _rename_engine(old: str, new: str, actor: str, undo: _Undo) -> dict[str, Any
         raise RenameError(str(exc)) from exc
     path = _engines.locate_engine(old)
     if path is None:
-        raise RenameError(f"Engine '{old}' not found.")
+        raise RenameError(f"There is no engine called '{old}'.")
     if _engines.locate_engine(new) is not None:
         raise RenameError(f"An engine called '{new}' already exists.")
     if path.resolve() != es._writable_path(old).resolve():
-        raise RenameError(f"Engine '{old}' lives in a system directory; it cannot be renamed here.")
+        raise RenameError(
+            f"Engine '{old}' belongs to the whole server, so it cannot be renamed here."
+        )
     _move_file(path, es._writable_path(new), _read_json(path), undo)
     pipelines = _rename_pipeline_field_refs("engine", old, new, actor, undo)
     from ovid2.web.services import settings_svc
@@ -369,9 +371,9 @@ def _rename_llm(old: str, new: str, actor: str, undo: _Undo) -> dict[str, Any]:
         raise RenameError(str(exc)) from exc
     path = _llms.llms_dir() / f"{old}.json"
     if not path.is_file():
-        raise RenameError(f"LLM connection '{old}' not found.")
+        raise RenameError(f"There is no LLM called '{old}'.")
     if (_llms.llms_dir() / f"{new}.json").exists():
-        raise RenameError(f"An LLM connection called '{new}' already exists.")
+        raise RenameError(f"An LLM called '{new}' already exists.")
     _move_file(path, _llms.llms_dir() / f"{new}.json", _read_json(path), undo)
     llm = settings_svc.get_settings().llm
     slots = [slot for slot in ("general", "system1") if getattr(llm, slot) == old]
@@ -412,7 +414,7 @@ def rename(kind: str, old: str, new: str, *, actor: str = "web") -> dict[str, An
         raise RenameError(f"'{kind}' cannot be renamed.")
     new = (new or "").strip()
     if not new:
-        raise RenameError("A name is required.")
+        raise RenameError("Enter the new name.")
     if new == old:
         return {"from": old, "to": new}
     undo = _Undo()

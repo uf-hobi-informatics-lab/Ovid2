@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from ovid2.transformations.quality.characterization import Characterization
     from ovid2.transformations.quality.results import CheckOutcome
 
 REPORT_VERSION = 1
@@ -38,10 +39,14 @@ def build_report(
     output_address: str,
     outcomes: list[CheckOutcome],
     results_uri: str | None = None,
-    datamart_id: str | None = None,
-    refresh_date: str | None = None,
+    characterization: Characterization | None = None,
 ) -> dict[str, Any]:
-    """Build the report dict from the check outcomes."""
+    """Build the report dict from the check outcomes.
+
+    A complete ``characterization`` is embedded: the EDC report of Report
+    Studio is built from it. Aggregates only, never a patient's row.
+    """
+    refreshed = characterization.refresh_max if characterization is not None else None
     parts: dict[str, dict[str, int]] = {}
     passed = exception = error = skipped = not_applicable = 0
     #: Failed (exception / error) checks per severity.
@@ -71,7 +76,7 @@ def build_report(
             bucket["not_applicable"] += 1
         else:
             skipped += 1
-    return {
+    report: dict[str, Any] = {
         "v": REPORT_VERSION,
         "instance_id": instance_id,
         "pipeline": pipeline,
@@ -79,8 +84,8 @@ def build_report(
         "cdm": cdm,
         "input_address": input_address,
         "output_address": output_address,
-        "datamart_id": datamart_id,
-        "refresh_date": refresh_date,
+        "datamart_id": characterization.datamart_id if characterization is not None else None,
+        "refresh_date": refreshed.isoformat() if refreshed else None,
         "generated_at": datetime.now(UTC).isoformat(),
         "results_uri": results_uri,
         "summary": {
@@ -97,6 +102,9 @@ def build_report(
         },
         "checks": [outcome.as_report_dict() for outcome in outcomes],
     }
+    if characterization is not None and characterization.complete:
+        report["characterization"] = characterization.as_report_dict()
+    return report
 
 
 def write_report(path: Path, report: dict[str, Any]) -> None:
@@ -104,7 +112,9 @@ def write_report(path: Path, report: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("w", encoding="utf-8") as fh:
-        json.dump(report, fh, indent=2, sort_keys=True)
+        # One value per line would make the characterization a huge file.
+        indent = None if "characterization" in report else 2
+        json.dump(report, fh, indent=indent, sort_keys=True)
     os.replace(tmp, path)
     os.chmod(path, 0o644)
 

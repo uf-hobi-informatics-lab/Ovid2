@@ -1,135 +1,60 @@
 {% extends "base.html" %}
-{% block title %}Storage accounts &mdash; Ovid2{% endblock %}
-{% block content %}
 {% import "_icons.html" as icons %}
-{% import "_help.html" as help %}
-{#
-  Storage accounts index — stacked component boxes (same visual language
-  as the Warehouses / LLMs / Pipelines pages), grouped by storage category
-  (filesystems / object stores / databases). Each box: head (badge + name
-  + type) | flow strip (type -> secret -> config file) | foot (test result
-  + actions). The data-connection-row / data-test-connection /
-  data-test-cell hooks drive the inline Test / Test-all script below.
-#}
-{% set type_labels = {"disc": "Filesystem", "s3": "Amazon S3", "gcs": "Google Cloud Storage",
-                      "azure_blob": "Azure Blob", "snowflake": "Snowflake", "databricks": "Databricks",
-                      "postgres": "PostgreSQL", "mssql": "SQL Server", "access": "MS Access"} %}
-{% set categories = [
-  ("filesystem", "Filesystems", "folder", ["disc"]),
-  ("object_store", "Object stores", "bucket", ["s3", "gcs", "azure_blob"]),
-  ("database", "Databases & warehouses", "database", ["snowflake", "databricks", "postgres", "mssql", "access"]),
-] %}
-{% set known_types = type_labels.keys() | list %}
-{% set type_icons = {"disc": "folder", "s3": "bucket", "gcs": "bucket", "azure_blob": "bucket"} %}
+{% import "_page.html" as page with context %}
 {% import "_cards.html" as cards with context %}
-<section class="page pl-page">
-  {% set storage_tip %}
-    <strong>Where data lives &mdash; filesystems, object stores and databases pipelines read from and write to.</strong>
-    A <strong>storage account</strong> holds the credentials and shared
-    endpoint metadata (host, region, account, bucket, container&hellip;)
-    for one reachable system. A run's <strong>input</strong> and
-    <strong>output</strong> are each an exact <strong>location</strong> in a
-    storage account &mdash; the folder that holds the tables, or a
-    <code>DATABASE/SCHEMA</code>. Saved locations are listed under the
-    <em>Locations</em> tab.
-  {% endset %}
+{% block title %}Storage &mdash; Ovid2{% endblock %}
+{% block content %}
+{#
+  Storage accounts — a list page (rule U4), the first of the two Storage tabs.
+
+  A row says where the account is and what it is. "Test" puts its answer into
+  the row (static/card_tests.js reads the ``data-*`` hooks).
+#}
+{% set what %}
+  <strong>Where data lives &mdash; the folders, buckets and databases pipelines read from and write to.</strong>
+  A <strong>storage account</strong> holds what is needed to reach one system:
+  its host, region or folder, and the name of its secret. A run's input and
+  output are each an exact <strong>location</strong> in an account: a folder,
+  or a <code>DATABASE/SCHEMA</code>. Saved locations have their own tab.
+{% endset %}
+{% set can_browse = has_cap(request, "view_pipeline_data") %}
+<section class="page">
   {% call cards.header("Storage", new_url="/connections/new", new_label="New storage account",
-                       help_text=storage_tip, help_label="What is a storage account?") %}
+                       help_text=what, help_label="What is a storage account?") %}
     {% if connections %}
-      <button type="button" id="test-all-btn" class="button small"
-              data-test-all="connections" data-assistant-control="test-all" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }} Test all</button>
+    <button type="button" class="button" id="test-all-btn" data-test-all="connections"
+            data-assistant-control="test-all" data-assistant-control-kind="probe">{{ icons.icon("activity", size=16) }} Test all</button>
     {% endif %}
   {% endcall %}
   {% include "_storage_tabs.html" %}
 
   {% if connections %}
-    {% set stat_items = [{"icon": "layers", "value": connections | length, "label": "storage accounts", "tone": "total"}] %}
-    {% for t, label in type_labels.items() %}
-      {% set n = connections | selectattr("type", "equalto", t) | list | length %}
-      {% if n %}
-        {% set _ = stat_items.append({"icon": type_icons.get(t, "database"), "value": n, "label": label,
-                                       "attrs": 'data-ctype="' ~ t ~ '" style="--sc: var(--pk);"'}) %}
-      {% endif %}
-    {% endfor %}
-    {{ cards.stats(stat_items, label="Storage account summary") }}
-    {{ cards.filter("Filter storage accounts…") }}
-
-    <div id="test-all-summary" class="flash" hidden></div>
-
-    {% set other = connections | rejectattr("type", "in", known_types) | list %}
-    {% set cat_list = categories + ([("other", "Other", "layers", [])] if other else []) %}
-    {% for key, title, cat_icon, types in cat_list %}
-      {% set rows = other if key == "other" else (connections | selectattr("type", "in", types) | list) %}
-      {% if rows %}
-        <details class="pipeline-group pl-group" data-storage-group="{{ key }}" open>
-          <summary data-assistant-control="storage-group" data-assistant-item="{{ key }}" data-assistant-label="{{ title }}">
-            <span class="pl-group-icon">{{ icons.icon(cat_icon, size=16) }}</span>
-            <span class="group-kind">{{ title }}</span>
-            <span class="group-count">{{ rows | length }}</span>
-            <span class="pl-group-rule" aria-hidden="true"></span>
-          </summary>
-          <div class="pl-grid">
-            {% for c in rows %}
-              <article class="pl-card" data-connection-row="{{ c.name }}" data-ctype="{{ c.type }}">
-                <header class="pl-card-head">
-                  <span class="pl-card-badge">{{ icons.icon(type_icons.get(c.type, "database"), size=16) }}</span>
-                  <div class="pl-card-title">
-                    <a href="/connections/{{ c.name }}" class="pl-card-name">{{ c.name }}</a>
-                    <span class="pl-card-sub">
-                      <span class="pl-kind-label">{{ type_labels.get(c.type, c.type) }}</span>
-                    </span>
-                  </div>
-                </header>
-
-                <div class="pl-flow" aria-label="Storage account {{ c.name }}: {{ c.type }}">
-                  <div class="pl-node pl-node-engine" title="Type: {{ c.type }}">
-                    <span class="pl-node-icon">{{ icons.icon(type_icons.get(c.type, "database"), size=14) }}</span>
-                    <span class="pl-node-text">{{ c.type }}</span>
-                  </div>
-                  <span class="pl-link" aria-hidden="true"></span>
-                  <div class="pl-node {{ 'is-open' if not c.secret_ref }}"
-                       title="{{ ('Secret: ' ~ c.secret_ref) if c.secret_ref else 'No secret file' }}">
-                    <span class="pl-node-icon">{{ icons.icon("secrets", size=14) }}</span>
-                    <span class="pl-node-text">{% if c.secret_ref %}{{ c.secret_ref }}{% else %}<span class="badge">no secret</span>{% endif %}</span>
-                  </div>
-                  <span class="pl-link" aria-hidden="true"></span>
-                  <div class="pl-node" title="{{ c.path }}">
-                    <span class="pl-node-icon">{{ icons.icon("file", size=14) }}</span>
-                    <span class="pl-node-text">{{ c.path }}</span>
-                  </div>
-                </div>
-
-                <footer class="pl-card-foot">
-                  <span class="pl-result test-result-cell" data-test-cell="{{ c.name }}">
-                    <span class="small muted">&mdash;</span>
-                  </span>
-                  <div class="row-actions pl-actions">
-                    <button type="button" class="icon-button pl-run" title="Test"
-                            aria-label="Test {{ c.name }}"
-                            data-test-connection="{{ c.name }}" data-assistant-control="test-connection" data-assistant-item="{{ c.name }}" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }}</button>
-                    <a href="/connections/{{ c.name }}/edit" class="icon-button"
-                       title="Edit" aria-label="Edit {{ c.name }}">{{ icons.icon("edit", size=15) }}</a>
-                    <form action="/connections/{{ c.name }}/delete" method="post" class="pl-inline-form"
-                          onsubmit="return confirm('Delete storage account {{ c.name }}?')">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                      <button type="submit" class="icon-button danger"
-                              title="Delete" aria-label="Delete {{ c.name }}">{{ icons.icon("trash", size=15) }}</button>
-                    </form>
-                  </div>
-                </footer>
-              </article>
-            {% endfor %}
-          </div>
-        </details>
-      {% endif %}
-    {% endfor %}
+    {{ cards.bar(connections | length | plural("storage account"), placeholder="Search storage accounts") }}
+    {% call cards.rows("Storage accounts") %}
+      {% for c in connections %}
+        {% call cards.row(c.name, href="/connections/" ~ c.name, sub=c.name | account_place,
+                          meta=c.type | type_name, badge=cards.test_result(c.name),
+                          attrs={"data-connection-row": c.name, "data-ctype": c.type}) %}
+          <button type="button" class="icon-button is-main" title="Test" aria-label="Test {{ c.name }}"
+                  data-test-connection="{{ c.name }}" data-assistant-control="test-connection"
+                  data-assistant-item="{{ c.name }}" data-assistant-control-kind="probe">{{ icons.icon("activity", size=18) }}</button>
+          <a href="/connections/{{ c.name }}/edit" class="icon-button" title="Edit"
+             aria-label="Edit {{ c.name }}">{{ icons.icon("edit", size=18) }}</a>
+          {% call page.menu("More for " ~ c.name, item=c.name) %}
+            {% if can_browse %}
+            {{ page.menu_link("Browse in Data Space", "/dataspace/" ~ (c.name | urlencode), "folder-open") }}
+            {% endif %}
+            {{ page.menu_post("Delete", "/connections/" ~ c.name ~ "/delete", "trash",
+                              confirm="Delete storage account " ~ c.name ~ "?", danger=True) }}
+          {% endcall %}
+        {% endcall %}
+      {% endfor %}
+    {% endcall %}
   {% else %}
-    {{ cards.empty("No storage accounts yet", art=("secrets", "folder", "database"),
-                   new_url="/connections/new", new_label="New storage account",
-                   help_text="Add a filesystem, object store or database so pipelines have somewhere to read from and write to.") }}
+    {{ cards.empty("No storage accounts yet", new_url="/connections/new", new_label="New storage account",
+                   help_text="Add a folder, a bucket or a database, so that pipelines have somewhere to read from and write to.") }}
   {% endif %}
 </section>
-
 {% if connections %}
 <script src="/static/card_tests.js" defer></script>
 {% endif %}

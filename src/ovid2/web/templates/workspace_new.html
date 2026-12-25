@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% import "_form.html" as form with context %}
+{% block title %}New workspace &mdash; Ovid2{% endblock %}
+{% block content %}
+{# New workspace — a form page (rule U4). Members are added on the next page. #}
+<section class="page form-page">
+  {{ form.page_head("New workspace", parent="Workspaces", back_url="/workspaces", error=error,
+                    help_text="A workspace is a team's own space: its pipelines, runs, storage and secrets are seen only by its members. You add them on the next page.",
+                    help_label="What is a workspace?") }}
+  <form method="post" action="/workspaces" class="edit-form" id="new-workspace" data-assistant-form="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% call form.section("Basics") %}
+      {% call form.fields() %}
+        {% call form.field("Name", for_id="ws-name", required=True, help_text="What people see in the workspace menu. You can change it later.") %}
+          <input id="ws-name" type="text" name="display_name" required maxlength="80" autocomplete="off">
+        {% endcall %}
+        {% call form.field("Short name", for_id="ws-slug", required=True,
+                           help_text="Names the workspace's folder and its web address, and API callers send it as X-Ovid2-Workspace. It cannot be changed later. Lower-case letters, digits, - and _, 2 to 40 characters.") %}
+          <input id="ws-slug" type="text" name="workspace_id" required minlength="2" maxlength="40" class="mono"
+                 pattern="[a-z0-9][a-z0-9_\-]{1,39}" title="Lower-case letters, digits, - and _" autocomplete="off" spellcheck="false">
+        {% endcall %}
+        {% call form.field("Description", for_id="ws-desc", wide=True) %}
+          <input id="ws-desc" type="text" name="description" maxlength="500" autocomplete="off">
+        {% endcall %}
+      {% endcall %}
+    {% endcall %}
+    {{ form.actions("Create", cancel_url="/workspaces") }}
+  </form>
+</section>
+{% endblock %}

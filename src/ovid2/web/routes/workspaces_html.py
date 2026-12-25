@@ -2,7 +2,7 @@
 
 - ``POST /workspaces/switch`` — the top-bar switcher (any signed-in user;
   only workspaces visible to the caller are accepted).
-- ``GET /workspaces`` — list + create (system admins).
+- ``GET /workspaces`` — list, ``GET /workspaces/new`` — create (system admins).
 - ``GET /workspaces/{workspace_id}`` — members (system admins and that
   workspace's ``admin`` members): add / change role / remove; rename,
   archive / restore (system admins).
@@ -25,8 +25,10 @@ from ovid2 import workspaces
 from ovid2.web.auth.csrf import require_csrf
 from ovid2.web.auth.deps import WORKSPACE_COOKIE, AuthContext, require_capability
 from ovid2.web.auth.roles import Capability, Role
+from ovid2.web.routes._say import go_to
 from ovid2.web.services import approvals_svc, users_svc, workspaces_svc
 from ovid2.web.templating import templates
+from ovid2.web.words import waiting_text
 
 router = APIRouter()
 
@@ -40,15 +42,6 @@ def _safe_next(raw: str | None) -> str:
     if not raw or not raw.startswith("/") or raw.startswith("//") or "\\" in raw:
         return "/"
     return raw
-
-
-def _back(path: str, *, error: str | None = None, notice: str | None = None) -> RedirectResponse:
-    query = ""
-    if error:
-        query = "?error=" + quote(error)
-    elif notice:
-        query = "?notice=" + quote(notice)
-    return RedirectResponse(url=path + query, status_code=303)
 
 
 @router.post("/workspaces/switch", include_in_schema=False)
@@ -98,7 +91,7 @@ def workspaces_index(
     show_archived: bool = False,
     ctx: AuthContext = Depends(require_capability(Capability.MANAGE_WORKSPACES)),
 ) -> HTMLResponse:
-    """List every workspace with a create form (system admins)."""
+    """List every workspace (system admins)."""
     rows = workspaces_svc.list_workspaces(include_archived=True)
     archived = sum(1 for r in rows if r["status"] != "active")
     if not show_archived:
@@ -115,6 +108,18 @@ def workspaces_index(
             "active_workspace": ctx.workspace_id,
         },
     )
+
+
+# ``new`` is a reserved slug (``ovid2.workspaces.validate_slug``), so this
+# address never hides a workspace. It is declared before ``/{workspace_id}``.
+@router.get("/workspaces/new", response_class=HTMLResponse, include_in_schema=False)
+def workspace_new_page(
+    request: Request,
+    error: str | None = None,
+    ctx: AuthContext = Depends(require_capability(Capability.MANAGE_WORKSPACES)),
+) -> HTMLResponse:
+    """The form that creates a workspace (system admins)."""
+    return templates.TemplateResponse(request, "workspace_new.html", {"error": error})
 
 
 @router.post("/workspaces", include_in_schema=False)
@@ -135,8 +140,8 @@ def workspaces_create_post(
             actor=ctx.email or ctx.user_id,
         )
     except workspaces_svc.WorkspaceError as exc:
-        return _back("/workspaces", error=str(exc))
-    return _back(f"/workspaces/{quote(workspace_id.strip())}", notice="Workspace created.")
+        return go_to("/workspaces/new", error=exc)
+    return go_to(f"/workspaces/{quote(workspace_id.strip())}", flash="Created.")
 
 
 def _detail_context(ctx: AuthContext, workspace_id: str) -> dict[str, Any]:
@@ -211,8 +216,8 @@ def workspace_member_add_post(
             workspace_id, user_id, ws_role=ws_role, actor=ctx.email or ctx.user_id
         )
     except workspaces_svc.WorkspaceError as exc:
-        return _back(path, error=str(exc))
-    return _back(path, notice="Member saved.")
+        return go_to(path, error=exc)
+    return go_to(path, flash="Saved.")
 
 
 @router.post("/workspaces/{workspace_id}/members/{user_id}/remove", include_in_schema=False)
@@ -229,8 +234,8 @@ def workspace_member_remove_post(
     try:
         workspaces_svc.remove_member(workspace_id, user_id, actor=ctx.email or ctx.user_id)
     except workspaces_svc.WorkspaceError as exc:
-        return _back(path, error=str(exc))
-    return _back(path, notice="Member removed.")
+        return go_to(path, error=exc)
+    return go_to(path, flash="Removed.")
 
 
 @router.post("/workspaces/{workspace_id}/edit", include_in_schema=False)
@@ -252,19 +257,16 @@ def workspace_edit_post(
             actor=ctx.email or ctx.user_id,
         )
     except workspaces_svc.WorkspaceError as exc:
-        return _back(path, error=str(exc))
-    return _back(path, notice="Workspace updated.")
+        return go_to(path, error=exc)
+    return go_to(path, flash="Saved.")
 
 
 def _gated(action: str, workspace_id: str, ctx: AuthContext) -> str | None:
-    """Return an approval notice when ``action`` still awaits approval, else ``None``."""
+    """Return what to say while ``action`` still waits for an approval, else ``None``."""
     try:
         approvals_svc.require_approval(action, workspace_id, requested_by=ctx.email or ctx.user_id)
     except approvals_svc.ApprovalRequired as exc:
-        return (
-            f"Approval {exc.approval_id} requested — another administrator must approve "
-            f"'{action}' before it takes effect."
-        )
+        return waiting_text(exc.approval_id)
     return None
 
 
@@ -278,15 +280,15 @@ def workspace_archive_post(
     """Archive a workspace (after a human approval)."""
     path = f"/workspaces/{quote(workspace_id)}"
     if workspace_id == workspaces.DEFAULT_WORKSPACE:
-        return _back(path, error="The default workspace cannot be archived.")
+        return go_to(path, error="The default workspace cannot be archived.")
     pending = _gated("workspace.archive", workspace_id, ctx)
     if pending:
-        return _back(path, notice=pending)
+        return go_to(path, flash=pending)
     try:
         workspaces_svc.archive_workspace(workspace_id, actor=ctx.email or ctx.user_id)
     except workspaces_svc.WorkspaceError as exc:
-        return _back(path, error=str(exc))
-    return _back("/workspaces", notice=f"Workspace '{workspace_id}' archived.")
+        return go_to(path, error=exc)
+    return go_to("/workspaces", flash=f"Archived {workspace_id}.")
 
 
 @router.post("/workspaces/{workspace_id}/restore", include_in_schema=False)
@@ -301,8 +303,8 @@ def workspace_restore_post(
     try:
         workspaces_svc.restore_workspace(workspace_id, actor=ctx.email or ctx.user_id)
     except workspaces_svc.WorkspaceError as exc:
-        return _back(path, error=str(exc))
-    return _back(path, notice="Workspace restored.")
+        return go_to(path, error=exc)
+    return go_to(path, flash="Restored.")
 
 
 @router.post("/workspaces/{workspace_id}/delete", include_in_schema=False)
@@ -322,15 +324,15 @@ def workspace_delete_post(
         or record["status"] != "archived"
         or not workspaces_svc.workspace_is_empty(workspace_id)
     ):
-        return _back(path, error="Only an archived, empty workspace can be deleted.")
+        return go_to(path, error="Only an archived, empty workspace can be deleted.")
     pending = _gated("workspace.delete", workspace_id, ctx)
     if pending:
-        return _back(path, notice=pending)
+        return go_to(path, flash=pending)
     try:
         workspaces_svc.delete_workspace(workspace_id, actor=ctx.email or ctx.user_id)
     except workspaces_svc.WorkspaceError as exc:
-        return _back(path, error=str(exc))
-    return _back("/workspaces", notice=f"Workspace '{workspace_id}' deleted.")
+        return go_to(path, error=exc)
+    return go_to("/workspaces", flash=f"Deleted {workspace_id}.")
 
 
 if __name__ == "__main__":

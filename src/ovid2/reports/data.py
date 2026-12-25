@@ -16,10 +16,12 @@ from typing import Any
 __all__ = [
     "MAX_DATASET_ROWS",
     "SUPPRESSED",
+    "SUPPRESSED_KEY",
     "aggregate",
     "apply_filters",
     "apply_top_n",
     "count_columns",
+    "derived_columns",
     "suppress_small_cells",
 ]
 
@@ -28,6 +30,9 @@ MAX_DATASET_ROWS = 5000
 
 #: Marker written in place of a suppressed small count (tables / exports).
 SUPPRESSED = "<suppressed>"
+
+#: Key under which :func:`suppress_small_cells` lists a row's hidden columns.
+SUPPRESSED_KEY = "_suppressed"
 
 
 def _num(value: Any) -> float | None:
@@ -98,10 +103,27 @@ def count_columns(columns: Iterable[Mapping[str, Any]]) -> set[str]:
     return {str(c["name"]) for c in columns if c.get("is_count")}
 
 
+def derived_columns(columns: Iterable[Mapping[str, Any]]) -> dict[str, list[str]]:
+    """Return the columns worked out from each count column (``derived_from``)."""
+    out: dict[str, list[str]] = {}
+    for c in columns:
+        if c.get("derived_from"):
+            out.setdefault(str(c["derived_from"]), []).append(str(c["name"]))
+    return out
+
+
 def suppress_small_cells(
-    rows: list[dict[str, Any]], count_cols: set[str], threshold: int
+    rows: list[dict[str, Any]],
+    count_cols: set[str],
+    threshold: int,
+    *,
+    derived: Mapping[str, list[str]] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Null out counts in ``(0, threshold)``; return ``(rows, cells_suppressed)``.
+
+    What is ``derived`` from a hidden count (its percentage) is hidden with
+    it, since it would give the count away. A changed row lists its hidden
+    columns under :data:`SUPPRESSED_KEY`.
 
     Applied *after* filtering and before any aggregation or rendering, so
     no chart, table, KPI or export can reveal a small cell.
@@ -115,7 +137,9 @@ def suppress_small_cells(
         for col in count_cols:
             v = _num(new.get(col))
             if v is not None and 0 < v < threshold:
-                new[col] = None
+                gone = [col, *(derived or {}).get(col, [])]
+                new.update(dict.fromkeys(gone))
+                new[SUPPRESSED_KEY] = [*new.get(SUPPRESSED_KEY, []), *gone]
                 hits += 1
         out.append(new)
     return out, hits

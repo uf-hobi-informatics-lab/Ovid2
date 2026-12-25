@@ -25,7 +25,7 @@ For any column of any table you can read, in the pipeline package:
 | What did the CDM require? | `resources/cdms/<cdm>/tables/<table>.yaml` and `valuesets/` |
 
 The web panel shows all of this. The quickest way is the
-[pipeline navigator](../03-web-panel/navigator.md) (**Operate →
+[pipeline navigator](../03-web-panel/navigator.md) (**Build →
 Navigator**). Pick a package, a table and a field to see every function
 applied to it, stage by stage (format → deduplicate → transform → map →
 fix). Click any step to open the YAML that defines it. The navigator reads
@@ -51,8 +51,8 @@ Every fixer emits a structured event for every table it touches:
 | `fix.skipped` | it was configured but didn't apply (e.g. a missing column) |
 | `fix.failed` | it raised. The table kept its **pre-fix** data, and the error is recorded. |
 
-Find them on the run page's timeline (**Fixes** column), or in the event
-log:
+Find them on the run's page: pick the table in the console. Or read the
+event log:
 
 ```bash
 jq -c 'select(.kind|startswith("fix.")) | {table, fix, kind, error}' events-<instance_id>.jsonl

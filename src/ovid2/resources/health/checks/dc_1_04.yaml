@@ -1,0 +1,57 @@
+id: "1.04"
+name: DC 1.04
+part: part1
+edc_table: Table IID
+description: >-
+  Required fields do not conform to data model specifications for data type,
+  length, or name
+operator: edc_structure
+source_tables:
+  - HARVEST
+  - DEMOGRAPHIC
+  - ENROLLMENT
+  - ENCOUNTER
+  - DIAGNOSIS
+  - PROCEDURES
+  - DEATH
+  - VITAL
+  - LAB_RESULT_CM
+  - PRESCRIBING
+  - DISPENSING
+  - CONDITION
+  - PRO_CM
+  - PCORNET_TRIAL
+  - DEATH_CAUSE
+  - PROVIDER
+  - MED_ADMIN
+  - OBS_CLIN
+  - OBS_GEN
+  - HASH_TOKEN
+  - LDS_ADDRESS_HISTORY
+  - IMMUNIZATION
+  - LAB_HISTORY
+  - EXTERNAL_MEDS
+  - PAT_RELATIONSHIP
+params:
+  problem: MISTYPED
+metrics:
+  - MISTYPED_FIELDS
+exception_metrics:
+  - MISTYPED_FIELDS
+thresholds:
+  mistyped_fields_gt: 0
+enabled: true
+severity: blocker
+applies_to_cdms: [pcornet_7_0]
+remediation:
+  hint: >-
+    A column is stored with another type than the CDM gives it. Cast it in the
+    formatter spec before writing.
+doc_summary: >-
+  DC 1.04 (Table IID): number, date and text fields are stored with the type
+  the CDM gives them. Storage that keeps every column as text (CSV files)
+  cannot be judged and is reported as not applicable. Field lengths are a
+  property of SAS files and are not checked.
+doc_interpretation: >-
+  MISTYPED_FIELDS above zero (EXCEPTION) means fields are stored with the
+  wrong type; the details name them.

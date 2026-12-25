@@ -52,6 +52,7 @@ from typing import Any
 
 from ovid2.config import engines as _engines
 from ovid2.web import db as web_db
+from ovid2.web import words
 from ovid2.web.models import (
     EngineDetail,
     EngineFieldSpec,
@@ -72,6 +73,7 @@ __all__ = [
     "get_engine",
     "list_engine_types",
     "list_engines",
+    "setup_text",
     "test_engine",
     "write_engine",
 ]
@@ -92,12 +94,8 @@ class EngineError(ValueError):
 
 def _validate_name(name: str) -> None:
     """Reject filename stems that would escape the engines directory."""
-    if not name:
-        raise EngineError("Engine name is required.")
-    if not all(c.isalnum() or c in "-_." for c in name):
-        raise EngineError(f"Invalid engine name '{name}'. Use letters, digits, '-', '_', '.' only.")
-    if name.startswith(".") or name.endswith(_SAMPLE_SUFFIX):
-        raise EngineError(f"Engine name '{name}' is reserved.")
+    if problem := words.name_problem(name, "engine", sample_suffix=_SAMPLE_SUFFIX):
+        raise EngineError(problem)
 
 
 def _writable_path(name: str) -> Path:
@@ -126,7 +124,7 @@ def _validate_args_against_spec(
     known_secrets = {f["name"] for f in spec["secrets"]}
     for f in spec["args"]:
         if f.get("required") and not args.get(f["name"]):
-            raise EngineError(f"'{type_name}' engines require the '{f['name']}' argument.")
+            raise EngineError(words.missing_text(f["name"]))
     misplaced = sorted(set(args) & known_secrets)
     if misplaced:
         raise EngineError(
@@ -207,6 +205,47 @@ def get_engine(name: str) -> EngineDetail | None:
     )
 
 
+def setup_text(name: str) -> str:
+    """Return what is set on an engine, in one line.
+
+    Args:
+        name: Engine config name.
+
+    Returns:
+        ``Driver 32g, executors 48g, 8 cores each`` or ``Warehouse
+        LOAD_WH``; *Default settings* when nothing about its size or place
+        is set.
+    """
+    path = _engines.locate_engine(name)
+    if path is None:
+        return ""
+    try:
+        payload = _read_raw(path)
+    except (OSError, json.JSONDecodeError, EngineError):
+        return ""
+    args = {k: str(v).strip() for k, v in dict(payload.get("args") or {}).items() if v}
+    parts: list[str] = []
+    for key, text in (
+        ("master_url", "runs on {}"),
+        ("workspace_url", "runs on {}"),
+        ("cluster_id", "cluster {}"),
+        ("connection", "storage account {}"),
+        ("account", "account {}"),
+        ("warehouse", "warehouse {}"),
+        ("spark.driver.memory", "driver {}"),
+        ("spark.executor.memory", "executors {}"),
+        ("spark.executor.cores", "{} cores each"),
+        ("threads", "{} threads"),
+        ("memory_limit", "{} of memory"),
+    ):
+        if args.get(key):
+            parts.append(text.format(args[key]))
+    if args.get("serverless", "").lower() == "true":
+        parts.append("serverless")
+    line = ", ".join(parts) or "default settings"
+    return line[0].upper() + line[1:]
+
+
 def list_engine_types() -> list[EngineTypeSpec]:
     """Return the field-spec catalogue for every registered engine.
 
@@ -252,8 +291,7 @@ def _merge_secret_updates(ref: str | None, incoming: dict[str, Any]) -> dict[str
             existing_value = existing.get(key)
             if existing_value in (None, ""):
                 raise EngineError(
-                    f"Secret field '{key}' is masked but has no value on disk. "
-                    "Enter the real value before saving."
+                    f"Enter the real value of {words.label(key)}: nothing is stored for it yet."
                 )
             merged[key] = existing_value
         else:
@@ -300,11 +338,11 @@ def write_engine(
     existing_raw: dict[str, Any] | None = None
     if existing_path is not None:
         if create_only:
-            raise EngineError(f"Engine '{name}' already exists.")
+            raise EngineError(f"An engine called '{name}' already exists.")
         try:
             existing_raw = _read_raw(existing_path)
         except (OSError, json.JSONDecodeError, EngineError) as exc:
-            raise EngineError(f"Existing config is not readable: {exc}") from exc
+            raise EngineError(f"The settings saved for this engine cannot be read: {exc}") from exc
 
     secret_ref: str | None = None
     if incoming_secrets:
@@ -323,7 +361,7 @@ def write_engine(
                 actor=actor,
             )
         except secrets_svc.SecretError as exc:
-            raise EngineError(f"Secret write failed: {exc}") from exc
+            raise EngineError(f"The secret was not saved. {exc}") from exc
     else:
         secret_ref = (
             str(payload.secret_ref)
@@ -386,7 +424,7 @@ def _find_references(name: str) -> list[str]:
 
         settings = settings_svc.get_settings()
         if settings.defaults.engine == name:
-            references.append("settings.defaults.engine")
+            references.append("the default engine in Settings")
 
     return references
 
@@ -402,13 +440,13 @@ def delete_engine(name: str, *, actor: str = "web") -> WriteResult:
     _validate_name(name)
     target = _writable_path(name)
     if not target.is_file():
-        raise EngineError(f"Engine '{name}' not found under {_engines.engines_dir()}.")
+        raise EngineError(f"There is no engine called '{name}' in {_engines.engines_dir()}.")
 
     refs = _find_references(name)
     if refs:
         raise EngineError(
-            f"Engine '{name}' is still in use by: {', '.join(refs)}. "
-            "Update or delete those references before deleting the engine."
+            f"Engine '{name}' is still in use: {', '.join(refs)}. "
+            "Choose another engine there first, then delete it."
         )
 
     before_hash: str | None = None

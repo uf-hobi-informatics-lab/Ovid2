@@ -1,20 +1,25 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
 {% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
+{% import "_form.html" as form with context %}
 {% block title %}{{ report.title }} &mdash; Report Studio &mdash; Ovid2{% endblock %}
 {% block content %}
 {#
-  Report Studio editor / viewer (adr-report-studio.md).
+  Report Studio — a tool page (rule U4) below the list of reports
+  (adr-report-studio.md, static/report_studio.js).
 
+  Top: one bar over the full width. Its middle ([data-format-bar], filled by
+  the script) holds the formatting of the selection, or the text buttons while
+  a longer text is typed; View, Zoom and Settings sit on its right.
   Left: outline. Drag (or ↑/↓) to change the stacking order of sections and
   blocks; the eye hides a section / block from the report and every export.
   Centre: the canvas, drawn by report_render.js in the *report* theme
   (independent of this page's theme), as one continuous sheet or as pages
   at the report's page size. Every text on it is edited in place; a
   floating toolbar moves / hides / duplicates / removes the selected block
-  and "+" points add blocks between blocks. Right: inspector tabs —
-  Content, Format (the component's effective formatting and colours, with
-  per-component overrides) and Data (charts).
+  and "+" points add blocks between blocks. Right, only when asked for: the
+  settings of the selection — Content, and Data for charts.
 
   Private notes live outside the layout (web_report_notes): only their
   author sees them, and they are exported only when asked.
@@ -24,202 +29,207 @@
   UI action (window.Ovid2ReportStudio.applyOps); the human still saves.
 #}
 <link rel="stylesheet" href="/static/report_render.css">
-<section class="page pl-page rs-page rs-studio" id="report-studio"
+{% set how %}
+  Click any text on the canvas to change it in place. Select a part to format
+  it with the bar on top, or press + between two parts to add one.
+  <em>Settings</em> opens what else you can set for the selection. The canvas
+  uses the theme of the report, not the theme of this page; <em>Pages</em>
+  (under <em>View</em>) shows it close to the PDF. Keys: <kbd>Alt</kbd>+<kbd>&uarr;</kbd> /
+  <kbd>&darr;</kbd> move, <kbd>H</kbd> hides, <kbd>Ctrl</kbd>+<kbd>D</kbd>
+  duplicates, <kbd>Del</kbd> removes, <kbd>Ctrl</kbd>+<kbd>S</kbd> saves.
+{% endset %}
+{% set state %}
+  {%- if not can_edit %}{{ page.badge("View only", "is-off") }}{% endif -%}
+  {%- if report.status == "draft" %}{{ page.badge("Draft", attrs={"data-draft-badge": ""}) }}{% endif -%}
+  {{ page.badge("Not saved", attrs={"data-dirty": "", "hidden": ""}) }}
+{% endset %}
+<section class="page rs-studio" id="report-studio"
          data-report-id="{{ report.report_id }}"
          data-can-edit="{{ 'true' if can_edit else 'false' }}"
          data-is-owner="{{ 'true' if is_owner else 'false' }}">
-  <header class="rs-studio-head">
-    <a class="rs-back" href="/reports" title="Back to the library">{{ icons.icon("chevron-left", size=16) }} Reports</a>
-    <div class="rs-studio-title">
-      <input type="text" class="rs-title-input" maxlength="160" value="{{ report.title }}" aria-label="Report title"
-             data-title {% if not can_edit %}readonly{% endif %}>
-      <span class="rs-meta note small" data-meta>
-        v{{ report.version }} · {{ report.permission }}{% if report.folder %} · {{ report.folder }}{% endif %}
-      </span>
-      <span class="badge status-draft" data-dirty hidden>unsaved</span>
-      {% if report.status == 'draft' %}<span class="badge status-draft" data-draft-badge>draft</span>{% endif %}
-    </div>
-    <div class="rs-studio-actions">
+  {% call page.header(report.title, parent="Reports", parent_url="/reports", item=True, badge=state,
+                      help_text=how, help_label="How does the Report Studio work?") %}
+    {% if can_edit %}
+    <span class="pg-check rs-autosave">
+      <span class="pg-quiet" data-save-state hidden aria-live="polite"></span>
+      <label><input type="checkbox" role="switch" data-autosave data-assistant-control="off"> Autosave</label>
+      {{ help.tip("Saves a few seconds after your last change, and when you leave the page. Each time is a version of its own in the history. It stops if somebody else saved in the meantime or if saving fails. Your browser remembers the choice.") }}
+    </span>
+    {% endif %}
+    <button type="button" class="button" data-versions data-assistant-control="history">{{ icons.icon("history", size=16) }} History</button>
+    {% if is_owner %}
+    <button type="button" class="button" data-share data-assistant-control="off">{{ icons.icon("share", size=16) }} Share</button>
+    {% endif %}
+    {% call page.menu("Export", text="Export", icon="download") %}<div data-export-menu></div>{% endcall %}
+    {% call page.menu("More for this report", item=report.title) %}
+      <button type="button" class="pg-menu-item" data-duplicate data-assistant-control="off">{{ icons.icon("copy", size=16) }} Duplicate</button>
       {% if can_edit %}
-      <button type="button" class="button small icon-button" data-undo data-assistant-control="off" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>{{ icons.icon("undo", size=15) }}</button>
-      <button type="button" class="button small icon-button" data-redo data-assistant-control="off" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>{{ icons.icon("redo", size=15) }}</button>
+      <button type="button" class="pg-menu-item" data-dialog-open="rs-template" data-assistant-control="off">{{ icons.icon("layers", size=16) }} Save as template</button>
       {% endif %}
-      <button type="button" class="button small" data-versions data-assistant-control="history">{{ icons.icon("clock", size=14) }} History</button>
       {% if is_owner %}
-      <button type="button" class="button small" data-share data-assistant-control="off">{{ icons.icon("share", size=14) }} Share</button>
+      <button type="button" class="pg-menu-item" data-dialog-open="rs-organise" data-assistant-control="off">{{ icons.icon("folder", size=16) }} Folder and tags</button>
+      <button type="button" class="pg-menu-item danger" data-archive data-assistant-control="off">{{ icons.icon("trash", size=16) }} Archive</button>
       {% endif %}
-      <div class="rs-menu">
-        <button type="button" class="button small" data-export-toggle data-assistant-control="off" aria-haspopup="true" aria-expanded="false">{{ icons.icon("download", size=14) }} Export {{ icons.icon("chevron-down", size=12) }}</button>
-        <div class="rs-menu-list" data-export-menu hidden role="menu"></div>
-      </div>
-      <div class="rs-menu">
-        <button type="button" class="button small icon-button" data-more-toggle data-assistant-control="more-menu" aria-haspopup="true" aria-expanded="false" aria-label="More">…</button>
-        <div class="rs-menu-list" data-more-menu hidden role="menu">
-          <button type="button" role="menuitem" data-duplicate data-assistant-control="off">{{ icons.icon("copy", size=14) }} Duplicate</button>
-          {% if can_edit %}<button type="button" role="menuitem" data-save-template data-assistant-control="off">{{ icons.icon("layers", size=14) }} Save as template…</button>{% endif %}
-          {% if is_owner %}<button type="button" role="menuitem" data-organise data-assistant-control="off">{{ icons.icon("folder", size=14) }} Folder &amp; tags…</button>{% endif %}
-          {% if is_owner %}<button type="button" role="menuitem" class="danger" data-archive data-assistant-control="off">{{ icons.icon("trash", size=14) }} Archive</button>{% endif %}
-        </div>
-      </div>
-      {% if can_edit %}
-      <span class="rs-autosave">
-        <label class="rs-autosave-switch" title="Autosave">
-          <input type="checkbox" role="switch" data-autosave data-assistant-control="off" aria-label="Autosave">
-          <span>Autosave</span>
-        </label>
-        {{ help.tip("When on, your edits are saved automatically a few seconds after you stop editing, and when you leave the page. Each autosave is a new version marked “Autosave” in History. If someone else saved in the meantime, or a save fails, autosave pauses until you reload. Your choice is remembered in this browser.") }}
-        <span class="note small" data-save-state hidden aria-live="polite"></span>
-      </span>
-      <button type="button" class="button small primary" data-save data-assistant-control="off" disabled>{{ icons.icon("check", size=14) }} Save</button>
-      {% endif %}
-    </div>
-  </header>
+    {% endcall %}
+    {% if can_edit %}
+    <button type="button" class="button primary" data-save data-assistant-control="off" disabled>{{ icons.icon("check", size=16) }} Save</button>
+    {% endif %}
+  {% endcall %}
 
-  <div class="rs-notice" data-notice hidden></div>
+  <div class="rs-bar" role="toolbar" aria-label="Format and view">
+    {% if can_edit %}
+    <span class="rs-bar-group">
+      <button type="button" class="icon-button" data-undo data-assistant-control="off" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>{{ icons.icon("undo", size=16) }}</button>
+      <button type="button" class="icon-button" data-redo data-assistant-control="off" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>{{ icons.icon("redo", size=16) }}</button>
+    </span>
+    {% endif %}
+    <div class="rs-format" data-format-bar></div>
+    <span class="rs-bar-group rs-bar-view">
+      {% call page.menu("View", text="View") %}
+        <div class="pg-choice" role="group" aria-label="View" data-view-switch>
+          <button type="button" aria-pressed="true" data-view="continuous" data-assistant-control="view" data-assistant-item="continuous">One sheet</button>
+          <button type="button" aria-pressed="false" data-view="pages" data-assistant-control="view" data-assistant-item="pages">Pages</button>
+        </div>
+        {% if can_edit %}
+        <label class="rs-check" title="Show hidden parts too"><input type="checkbox" data-toggle-hidden data-assistant-control="show-hidden"> Hidden parts</label>
+        {% endif %}
+        <label class="rs-check" title="Show your private notes"><input type="checkbox" data-toggle-private data-assistant-control="show-my-notes" checked> My notes</label>
+      {% endcall %}
+      <select data-zoom data-assistant-control="zoom" aria-label="Zoom">
+        <option value="fit" selected>Fit</option>
+        <option value="0.75">75%</option>
+        <option value="1">100%</option>
+        <option value="1.25">125%</option>
+      </select>
+      <button type="button" class="button" data-settings aria-expanded="false" aria-controls="rs-settings" data-assistant-control="settings-pane">{{ icons.icon("sliders", size=16) }} Settings</button>
+    </span>
+  </div>
+  <ul class="pb-errors" data-errors role="alert" hidden></ul>
 
   <div class="rs-studio-grid" data-studio-grid>
-    <aside class="rs-outline" aria-label="Report outline">
-      <div class="rs-pane-head">
-        <h2>Outline</h2>
-        {% call help.tip_block(label="Outline") %}
-          The order here is the order in the report. Drag a row (or use the
-          arrows) to move it, and the eye to hide it — hidden items are kept
-          in the layout but left out of every export. Private notes (lock)
-          are visible to you only.
-        {% endcall %}
-      </div>
-      <button type="button" class="rs-outline-report" data-select-report data-assistant-control="report-settings">{{ icons.icon("report", size=15) }} Report settings</button>
+    <aside class="card card--lite pg-pane rs-outline" aria-label="Outline">
+      <h2>Outline {{ help.tip("The order here is the order in the report. Drag a line, or use its arrows, to move it. The eye hides it from the report and every export. A lock marks your private notes: only you see them.", label="What is the outline?") }}</h2>
+      <button type="button" class="rs-row rs-outline-report" data-select-report data-assistant-control="report-settings">{{ icons.icon("report", size=16) }} Report settings</button>
       <ol class="rs-tree" data-outline></ol>
       {% if can_edit %}
       <div class="rs-outline-add">
         <button type="button" class="button small" data-add-section data-assistant-control="off">{{ icons.icon("plus", size=14) }} Section</button>
-        <button type="button" class="button small" data-add-notes-section data-assistant-control="off">{{ icons.icon("edit", size=14) }} Notes section</button>
+        <button type="button" class="button small" data-add-notes-section data-assistant-control="off">{{ icons.icon("plus", size=14) }} Notes section</button>
       </div>
       {% endif %}
     </aside>
 
     <div class="rs-canvas-wrap">
-      <div class="rs-canvas-bar" role="toolbar" aria-label="Canvas">
-        <div class="rs-seg" role="radiogroup" aria-label="View" data-view-switch>
-          <button type="button" role="radio" aria-checked="true" data-view="continuous" data-assistant-control="view" data-assistant-item="continuous">{{ icons.icon("file", size=14) }} Continuous</button>
-          <button type="button" role="radio" aria-checked="false" data-view="pages" data-assistant-control="view" data-assistant-item="pages">{{ icons.icon("layers", size=14) }} Pages</button>
-        </div>
-        <label class="rs-zoom" title="Zoom">
-          <span class="sr-only">Zoom</span>
-          <select data-zoom data-assistant-control="zoom" aria-label="Zoom">
-            <option value="fit">Fit</option>
-            <option value="0.75">75%</option>
-            <option value="1" selected>100%</option>
-            <option value="1.25">125%</option>
-          </select>
-        </label>
-        <span class="rs-canvas-spacer"></span>
-        {% if can_edit %}
-        <label class="rs-toggle" title="Show hidden sections and blocks (dimmed)">
-          <input type="checkbox" role="switch" data-toggle-hidden data-assistant-control="show-hidden"> <span>Hidden</span>
-        </label>
-        {% endif %}
-        <label class="rs-toggle" title="Show your private notes">
-          <input type="checkbox" role="switch" data-toggle-private data-assistant-control="show-my-notes" checked> <span>My notes</span>
-        </label>
-        <span class="rs-theme-chip" data-theme-label></span>
-        {% call help.tip_block(label="Canvas") %}
-          Click any text on the canvas to edit it in place; select a block to
-          see its formatting in the inspector. The canvas uses the report
-          theme, not the page theme. Pages shows the report on sheets at its
-          page size, close to the PDF export. Keys: Alt+↑/↓ move, H hide,
-          Ctrl+D duplicate, Delete remove, Esc deselect.
-        {% endcall %}
-      </div>
-      <div class="rs-canvas" data-canvas data-view="continuous"><p class="note">Loading…</p></div>
+      <div class="rs-canvas" data-canvas data-view="continuous"><p class="pg-none">Loading&hellip;</p></div>
     </div>
 
-    <aside class="rs-inspector" aria-label="Inspector">
-      <div class="rs-pane-head"><h2 data-inspector-title>Report</h2></div>
-      <div class="rs-tabs" role="tablist" data-inspector-tabs hidden></div>
+    <aside class="card card--lite pg-pane rs-inspector" id="rs-settings" aria-label="Settings of the selection" hidden>
+      <div class="pg-pane-head">
+        <h2 data-inspector-title>Report</h2>
+        <button type="button" class="icon-button" data-settings-close data-assistant-control="off" title="Close" aria-label="Close the settings">{{ icons.icon("close", size=16) }}</button>
+      </div>
+      <div class="page-tabs" role="tablist" aria-label="Settings" data-inspector-tabs hidden></div>
       <div data-inspector></div>
-      <ul class="pb-errors" data-errors hidden></ul>
     </aside>
   </div>
 
-  <dialog class="rs-dialog" data-export-dialog>
-    <div class="rs-dialog-body">
-      <h2>Export <span data-export-format></span></h2>
-      <label class="rs-check"><input type="checkbox" data-export-private data-assistant-control="off"> Include my private notes marked “in export”</label>
-      <div class="rs-dialog-actions">
-        <button type="button" class="button" data-close data-assistant-control="off">Cancel</button>
-        <button type="button" class="button primary" data-export-go data-assistant-control="off">Export</button>
-      </div>
-    </div>
-  </dialog>
+  {# Pictures the script puts on the bar and on the lines of the outline. #}
+  {% for name in ("text-color", "droplet", "fill", "align-left", "align-center", "align-right", "chevron-down") %}
+  <template data-rs-{{ name }}>{{ icons.icon(name, size=14 if name == "chevron-down" else 16) }}</template>
+  {% endfor %}
+  <template data-rs-grip>{{ icons.icon("grip", size=14) }}</template>
+  <template data-rs-eye>{{ icons.icon("eye", size=16) }}</template>
+  <template data-rs-eye-off>{{ icons.icon("eye-off", size=16) }}</template>
+  <template data-rs-lock>{{ icons.icon("lock", size=14) }}</template>
 
-  <dialog class="rs-dialog" data-versions-dialog>
-    <div class="rs-dialog-body">
-      <h2>Version history</h2>
-      <ol class="rs-versions" data-versions-list></ol>
-      <div class="rs-dialog-actions"><button type="button" class="button" data-close data-assistant-control="close-history">Close</button></div>
-    </div>
-  </dialog>
+  {% call page.dialog("rs-export", "Export") %}
+  <p class="pg-check"><label><input type="checkbox" data-export-private data-assistant-control="off"> With my private notes</label>
+    {{ help.tip("Only the notes you marked to be in your exports.") }}</p>
+  {{ page.dialog_actions("Export", attrs={"data-export-go": ""}, button=True) }}
+  {% endcall %}
 
-  <dialog class="rs-dialog" data-share-dialog>
-    <form class="rs-dialog-body" data-share-form>
-      <h2>Share “<span data-share-title></span>” {% call help.tip_block() %}Sharing is recorded in the audit log. Viewers still need the view-runs capability.{% endcall %}</h2>
-      {% if not auth_enabled() %}
-      <p class="flash">Sign-in is off on this deployment &mdash; sharing has no effect until auth is enabled.</p>
-      {% endif %}
-      <table class="data-table rs-share-table"><thead><tr><th>Who</th><th>Access</th><th></th></tr></thead><tbody data-share-rows></tbody></table>
-      <div class="rs-share-add">
-        <select name="principal_kind" aria-label="Share with">
-          <option value="user">User id / e-mail</option>
-          <option value="role">Everyone with role</option>
-          <option value="workspace">Everyone in this workspace</option>
-        </select>
-        {# UI rule U2: a role principal is a select over the shareable roles;
-           a user principal is an id / e-mail (new values, never a listing
-           of every account). Only the active one is enabled. #}
-        <input type="text" name="principal" maxlength="200" placeholder="user id / e-mail" required aria-label="User" data-allow-new data-principal="user">
-        <select name="principal" aria-label="Role" data-principal="role" hidden disabled>
-          {% for r in shareable_roles %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
-        </select>
-        <input type="hidden" name="principal" value="*" data-principal="workspace" disabled>
-        <select name="permission" aria-label="Access">
-          <option value="view">can view</option>
-          <option value="edit">can edit</option>
-        </select>
-        <button type="submit" class="button primary small" data-assistant-control="off">Share</button>
-      </div>
-      <ul class="pb-errors" data-share-errors hidden></ul>
-      <div class="rs-dialog-actions"><button type="button" class="button" data-close data-assistant-control="off">Done</button></div>
-    </form>
-  </dialog>
+  {% call page.dialog("rs-history", "History", wide=True) %}
+  {% call page.lines("Versions", attrs={"data-versions-list": ""}) %}{% endcall %}
+  {% endcall %}
 
-  <dialog class="rs-dialog" data-template-dialog>
-    <form class="rs-dialog-body" data-template-form>
-      <h2>Save as template</h2>
-      <label>Name <input type="text" name="name" maxlength="160" required></label>
-      <label>Description <textarea name="description" rows="3" maxlength="2000"></textarea></label>
-      <label class="rs-check"><input type="checkbox" name="shared"> Share with every user</label>
-      <ul class="pb-errors" data-template-errors hidden></ul>
-      <div class="rs-dialog-actions">
-        <button type="button" class="button" data-close data-assistant-control="off">Cancel</button>
-        <button type="submit" class="button primary" data-assistant-control="off">Save template</button>
-      </div>
-    </form>
-  </dialog>
+  {% if is_owner %}
+  {% call page.dialog("rs-share", "Share this report", wide=True,
+                      help_text="Everybody you add can open the report if their role lets them see runs. Sharing is written to the audit log.") %}
+  {% if not auth_enabled() %}
+  <p class="pg-note">Sign-in is off, so sharing changes nothing yet.</p>
+  {% endif %}
+  {% call page.lines("Shared with", attrs={"data-share-rows": ""}) %}{% endcall %}
+  <form data-share-form data-assistant-form="off">
+    {% call form.fields() %}
+      {% call form.field("Share with", for_id="rs-share-kind") %}
+      <select id="rs-share-kind" name="principal_kind">
+        <option value="user">A person</option>
+        <option value="role">Everybody with a role</option>
+        <option value="workspace">Everybody in this workspace</option>
+      </select>
+      {% endcall %}
+      {% call form.field("They can", for_id="rs-share-permission") %}
+      <select id="rs-share-permission" name="permission">
+        <option value="view">View it</option>
+        <option value="edit">Edit it</option>
+      </select>
+      {% endcall %}
+      {# UI rule U2: a role is a select over the shareable roles; a person is
+         an id / e-mail (new values, never a listing of every account). Only
+         the active one is enabled. #}
+      {% call form.field("User name or e-mail", for_id="rs-share-user", attrs={"data-principal-field": "user"}) %}
+      <input type="text" id="rs-share-user" name="principal" maxlength="200" required autocomplete="off" data-allow-new data-principal="user">
+      {% endcall %}
+      {% call form.field("Role", for_id="rs-share-role", attrs={"data-principal-field": "role", "hidden": ""}) %}
+      <select id="rs-share-role" name="principal" data-principal="role" disabled>
+        {% for r in shareable_roles %}<option value="{{ r }}">{{ r | label }}</option>{% endfor %}
+      </select>
+      {% endcall %}
+      <input type="hidden" name="principal" value="*" data-principal="workspace" disabled>
+    {% endcall %}
+    <ul class="pb-errors" data-share-errors hidden></ul>
+    {{ page.dialog_actions("Share") }}
+  </form>
+  {% endcall %}
+  {% endif %}
 
-  <dialog class="rs-dialog" data-organise-dialog>
-    <form class="rs-dialog-body" data-organise-form>
-      <h2>Folder &amp; tags</h2>
-      <label>Folder <input type="text" name="folder" maxlength="120" placeholder="e.g. EDC/2026" value="{{ report.folder }}"></label>
-      <label>Tags <input type="text" name="tags" placeholder="comma separated" value="{{ report.tags | join(', ') }}"></label>
-      <label>Description <textarea name="description" rows="3" maxlength="2000">{{ report.description }}</textarea></label>
-      <ul class="pb-errors" data-organise-errors hidden></ul>
-      <div class="rs-dialog-actions">
-        <button type="button" class="button" data-close data-assistant-control="off">Cancel</button>
-        <button type="submit" class="button primary" data-assistant-control="off">Save</button>
-      </div>
-    </form>
-  </dialog>
+  {% if can_edit %}
+  {% call page.dialog("rs-template", "Save as template", help_text="A template keeps the layout, not the numbers. New reports can start from it.") %}
+  <form data-template-form data-assistant-form="off">
+    {% call form.fields() %}
+    {% call form.field("Name", wide=True, for_id="rs-template-name", required=True) %}
+    <input type="text" id="rs-template-name" name="name" maxlength="160" required autocomplete="off">
+    {% endcall %}
+    {% call form.field("Description", for_id="rs-template-desc", wide=True) %}
+    <textarea id="rs-template-desc" name="description" rows="3" maxlength="2000"></textarea>
+    {% endcall %}
+    {% endcall %}
+    <p class="pg-check"><label><input type="checkbox" name="shared"> Everybody can use it</label></p>
+    <ul class="pb-errors" data-template-errors hidden></ul>
+    {{ page.dialog_actions("Save template") }}
+  </form>
+  {% endcall %}
+  {% endif %}
+
+  {% if is_owner %}
+  {% call page.dialog("rs-organise", "Folder and tags") %}
+  <form data-organise-form data-assistant-form="off">
+    {% call form.fields() %}
+    {% call form.field("Folder", for_id="rs-folder", help_text="A folder may be inside another one: clinic/2026.") %}
+    <input type="text" id="rs-folder" name="folder" maxlength="120" value="{{ report.folder }}" autocomplete="off">
+    {% endcall %}
+    {% call form.field("Tags", for_id="rs-tags", help_text="With commas between them.") %}
+    <input type="text" id="rs-tags" name="tags" value="{{ report.tags | join(', ') }}" autocomplete="off">
+    {% endcall %}
+    {% call form.field("Description", for_id="rs-desc", wide=True) %}
+    <textarea id="rs-desc" name="description" rows="3" maxlength="2000">{{ report.description }}</textarea>
+    {% endcall %}
+    {% endcall %}
+    <ul class="pb-errors" data-organise-errors hidden></ul>
+    {{ page.dialog_actions("Save") }}
+  </form>
+  {% endcall %}
+  {% endif %}
 </section>
 <script src="/static/vendor/vega.bundle.min.js" defer></script>
 <script src="/static/report_render.js" defer></script>

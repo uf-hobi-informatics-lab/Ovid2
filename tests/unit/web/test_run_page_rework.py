@@ -1,19 +1,21 @@
-"""HTTP tests for the reworked run-detail page.
+"""HTTP tests for the run page (``/runs/{id}``) and the list of runs.
 
-Covers the changes to ``/runs/{id}``:
-
+* A run opens beside the list of runs: its name, the flow (input, engine,
+  output), then the live console, whose head holds the run's one button, its
+  state and its details.
+* The button is Run for a draft, Cancel run while the run is queued or
+  running, and Rerun once it is over.
 * The redundant "Submitted job <id>" flash bar is gone.
-* The job-details box surfaces Engine, Input and Output addresses.
 * The elapsed-clock anchor (``data-started-at-ms``) is server-rendered.
-* The action menu bar shows Cancel while queued/running and Rerun once
-  terminal.
-* The split lower region (per-table summary + table detail) is present.
+* ``/runs`` is a plain list: a row per run, no console beside it.
+* The list beside an open run marks it and filters and pages by itself.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -62,28 +64,36 @@ def _submit(web_client: object, pipeline: str, *, engine: str = "snowpark") -> d
 
 @pytest.mark.unit
 def test_run_page_shows_engine_input_output(web_client: object, pipeline_env_run: str) -> None:
+    """The flow stands on top: input, engine, output, each a link to its page."""
     job = _submit(web_client, pipeline_env_run, engine="snowpark")
     resp = web_client.get(f"/runs/{job['instance_id']}")  # type: ignore[attr-defined]
     assert resp.status_code == 200
     html = resp.text
-    assert ">Engine<" in html
-    assert "snowpark" in html
-    assert ">Input<" in html
-    assert "in_run" in html
-    assert ">Output<" in html
-    assert "out_run" in html
+    top, console = html.split('class="terminal-pane', 1)
+    assert top.index("<h1") < top.index(">Input<") < top.index(">Engine<") < top.index(">Output<")
+    # The console's head names them again, in the old order.
+    fields = re.findall(r"<dt>([^<]+)</dt>", console)
+    assert fields == [
+        "Pipeline",
+        "Kind",
+        "Folder",
+        "Tables",
+        "Engine",
+        "Input",
+        "Output",
+        "Submitted",
+    ]
+    assert 'href="/addresses/in_run"' in top
+    assert 'href="/addresses/out_run"' in top
+    assert "Snowpark" in top or "snowpark" in top
 
 
 @pytest.mark.unit
-def test_run_page_has_no_submitted_flash(web_client: object, pipeline_env_run: str) -> None:
-    """The 'Submitted job <id>' flash bar is removed."""
+def test_run_page_has_no_submitted_line(web_client: object, pipeline_env_run: str) -> None:
+    """The page says what the run is doing, so nothing says "Submitted job <id>"."""
     job = _submit(web_client, pipeline_env_run)
-    # Even if a stale ?flash= is passed, the page must not render it.
-    resp = web_client.get(  # type: ignore[attr-defined]
-        f"/runs/{job['instance_id']}?flash=Submitted+job+{job['job_id']}"
-    )
-    html = resp.text
-    assert "flash-ok" not in html
+    html = web_client.get(f"/runs/{job['instance_id']}").text  # type: ignore[attr-defined]
+    assert "data-action-said" not in html
     assert "Submitted job" not in html
 
 
@@ -104,57 +114,66 @@ def test_submit_redirect_drops_flash(web_client: object, pipeline_env_run: str) 
     assert "?flash=" not in resp.headers["location"]
 
 
+def _header(html: str) -> str:
+    """Return the head of the console (button, state, details)."""
+    return html.split('<section class="term-summary"', 1)[1].split("</section>", 1)[0]
+
+
+def _state(html: str) -> str:
+    """Return the state the "ovid2" label tells."""
+    label = re.search(r'aria-label="State: ([^"]+)">ovid2</span>', _header(html))
+    assert label, "no state in the console's head"
+    return label.group(1)
+
+
+def _run_button(html: str) -> tuple[str, str, str]:
+    """Return ``(form action, button label, icon)`` of the run's one button."""
+    form = re.search(r"<form [^>]*data-run-form.*?</form>", _header(html), re.S)
+    assert form, "no run button in the console's head"
+    action = re.search(r'action="([^"]+)"', form.group(0))
+    text = re.search(r'<button [^>]*aria-label="([^"]+)"', form.group(0), re.S)
+    icon = re.search(r"icon-(play|stop)", form.group(0))
+    assert action and text and icon
+    return action.group(1), text.group(1), icon.group(1)
+
+
 @pytest.mark.unit
-def test_run_page_menu_shows_cancel_when_queued(web_client: object, pipeline_env_run: str) -> None:
+def test_run_page_offers_cancel_while_queued(web_client: object, pipeline_env_run: str) -> None:
+    """The run's one button stands in the console's head and says what it does."""
     job = _submit(web_client, pipeline_env_run)
     resp = web_client.get(f"/runs/{job['instance_id']}")  # type: ignore[attr-defined]
     html = resp.text
-    # The prompt cursor IS the transport control now: no separate
-    # top-right toolbar. While queued/running it posts /cancel and shows
-    # the Lucide "stop" (■) glyph.
-    assert "term-menu" not in html
-    assert "term-prompt-btn" in html
-    assert f"/jobs/{job['job_id']}/cancel" in html
-    assert 'aria-label="Cancel"' in html
-    assert "icon-stop" in html
-    # The transport control lives in the top summary block, ahead of the
-    # split lower region.
-    assert "term-summary" in html
-    assert "term-split" in html
-    summary_part = html.split("term-split", 1)[0]
-    assert "term-prompt-btn" in summary_part, (
-        "prompt transport control must be in the top summary block"
-    )
-    # The instance id sits at the right edge, after the flex spacer.
-    assert "term-flex" in summary_part
-    flex_part = summary_part.split("term-flex", 1)[1]
-    assert "term-summary-run" in flex_part, "instance id must render on the right"
+    assert _run_button(html) == (f"/jobs/{job['job_id']}/cancel", "Cancel run", "stop")
+    assert _state(html) == "Queued"
+    # Works without scripts: a plain form with its token.
+    assert 'name="csrf_token"' in _header(html)
+    assert f'<span class="term-summary-run">{job["instance_id"]}</span>' in _header(html)
 
 
 @pytest.mark.unit
-def test_run_page_menu_shows_rerun_when_terminal(web_client: object, pipeline_env_run: str) -> None:
+@pytest.mark.parametrize(("status", "word"), [("failed", "Failed"), ("done", "Succeeded")])
+def test_run_page_offers_rerun_once_over(
+    web_client: object, pipeline_env_run: str, status: str, word: str
+) -> None:
     from ovid2.web.services import jobs_svc
 
     job = _submit(web_client, pipeline_env_run)
-    jobs_svc.mark_terminal(job["job_id"], status="failed", error="x")
+    jobs_svc.mark_terminal(job["job_id"], status=status, error="x" if status == "failed" else None)
     resp = web_client.get(f"/runs/{job['instance_id']}")  # type: ignore[attr-defined]
     html = resp.text
-    assert "term-menu" not in html
-    assert "term-prompt-btn" in html
-    assert f"/jobs/{job['job_id']}/rerun" in html
-    assert 'aria-label="Rerun"' in html
-    assert "icon-play" in html
+    assert _run_button(html) == (f"/jobs/{job['job_id']}/rerun", "Rerun", "play")
+    assert _state(html) == word
 
 
 @pytest.mark.unit
-def test_run_page_shows_rerun_when_cancelled(web_client: object, pipeline_env_run: str) -> None:
-    """A cancelled job renders the ▶ Play (rerun) glyph, not ■ Stop.
+def test_run_page_offers_rerun_when_cancelled(web_client: object, pipeline_env_run: str) -> None:
+    """A cancelled job offers Rerun, not Cancel.
 
     Regression: a cancelled run whose worker was killed before it could
     emit ``instance.finished`` leaves an event log ending on a stale
     ``instance.started``. The pane must carry ``data-status="cancelled"``
-    (terminal) and render the Play glyph so the client seeds the correct
-    transport control up front.
+    (terminal) and the button must say Rerun, so the client starts from
+    the right state.
     """
     from ovid2.web.services import jobs_svc
 
@@ -163,10 +182,8 @@ def test_run_page_shows_rerun_when_cancelled(web_client: object, pipeline_env_ru
     resp = web_client.get(f"/runs/{job['instance_id']}")  # type: ignore[attr-defined]
     html = resp.text
     assert 'data-status="cancelled"' in html
-    assert f"/jobs/{job['job_id']}/rerun" in html
-    assert 'aria-label="Rerun"' in html
-    assert "icon-play" in html
-    assert "icon-stop" not in html
+    assert _run_button(html) == (f"/jobs/{job['job_id']}/rerun", "Rerun", "play")
+    assert "icon-stop" not in _header(html)
 
 
 @pytest.mark.unit
@@ -452,32 +469,76 @@ def test_health_pane_seeds_check_selection_attrs(ctx_key: str, attr: str) -> Non
 
 
 # ---------------------------------------------------------------------------
-# Merged runs workspace (list + console)
+# The list of runs, and one run on its own page
 # ---------------------------------------------------------------------------
 
 
+def _run_row(html: str, run_id: str) -> str:
+    """Return the ``<li>`` of one run in the list."""
+    row = re.search(rf'<li [^>]*data-run-row="{re.escape(run_id)}".*?</li>', html, re.S)
+    assert row, f"no row for {run_id}"
+    return row.group(0)
+
+
 @pytest.mark.unit
-def test_runs_workspace_has_list_and_console(web_client: object, pipeline_env_run: str) -> None:
-    """GET /runs renders the master-detail workspace: a run-history list
-    on the left and the live console on the right (same page)."""
+def test_runs_page_is_a_list(web_client: object, pipeline_env_run: str) -> None:
+    """GET /runs lists the runs; a row opens the run's own page."""
     job = _submit(web_client, pipeline_env_run)
     resp = web_client.get("/runs")  # type: ignore[attr-defined]
     assert resp.status_code == 200
     html = resp.text
-    # Left list.
-    assert 'class="run-list"' in html
-    assert 'class="run-list-items"' in html
-    assert "data-run-nav" in html
-    # Batch id (primary sub-bar) + pipeline name (primary label).
-    assert "B1" in html
-    assert pipeline_env_run in html
-    # Right console region + the console itself (auto-selected newest run).
-    assert 'id="run-detail-region"' in html
-    assert 'id="run-console"' in html
-    assert "term-split" in html
-    # The auto-selected row is marked.
-    assert "is-selected" in html
-    assert job["instance_id"]
+    row = _run_row(html, job["instance_id"])
+    assert f'href="/runs/{job["instance_id"]}"' in row
+    assert pipeline_env_run in row
+    # The flow is written under the name, and the state stands beside it.
+    assert row.index("in_run") < row.index("out_run")
+    assert ">Queued</span>" in row
+    # The page is only the list: no run is opened beside it.
+    assert 'id="run-console"' not in html
+    assert "term-split" not in html
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("url", ["/partials/runs/list", "/partials/dashboard"])
+def test_a_batch_without_a_run_page_is_not_a_link(web_client: object, url: str) -> None:
+    """A batch the scheduler ran outside the panel is known by its path only.
+
+    A path cannot be part of an address, so a link to it leads nowhere.
+    """
+    from ovid2.scheduler.batch_tracker import SqliteBatchTracker
+
+    tracker = SqliteBatchTracker()
+    tracker.initialize_tables()
+    tracker.register_batch("demo/clinic-raw", "/data/clinic-raw")
+    tracker.register_batch("clinic_nightly_batch", "/data/clinic")
+    tracker.close()
+
+    html = web_client.get(url).text  # type: ignore[attr-defined]
+    assert "demo/clinic-raw" in html
+    assert 'href="/runs/demo/clinic-raw' not in html
+    assert 'href="/runs/clinic_nightly_batch"' in html
+
+
+@pytest.mark.unit
+def test_a_run_the_panel_does_not_know_says_so(web_client: object) -> None:
+    """An unknown number still opens (a command-line run can write its log
+    later), but the page does not claim that the run is waiting to start."""
+    resp = web_client.get("/runs/20260911-000000-abcdef")  # type: ignore[attr-defined]
+    assert resp.status_code == 200
+    html = resp.text
+    assert "The panel has no record of this run." in html
+    assert _state(html) == "Unknown"
+    assert "data-run-button" not in _header(html)
+
+
+@pytest.mark.unit
+def test_runs_page_with_a_selected_run_opens_that_run(web_client: object) -> None:
+    """Old links to the list with one run selected lead to the run's page."""
+    resp = web_client.get(  # type: ignore[attr-defined]
+        "/runs?selected=20260911-000000-abcdef", follow_redirects=False
+    )
+    assert resp.status_code == 302
+    assert resp.headers["location"] == "/runs/20260911-000000-abcdef"
 
 
 @pytest.mark.unit
@@ -497,22 +558,27 @@ def test_run_detail_fetch_mode_returns_console_fragment_only(
     # Console fragment present.
     assert 'id="run-console"' in html
     assert "term-split" in html
-    # But NOT the page shell or the list.
+    # But NOT the page around it.
     assert "<!DOCTYPE html>" not in html
-    assert 'class="run-list"' not in html
+    assert 'id="run-detail-region"' not in html
 
 
 @pytest.mark.unit
-def test_run_detail_full_page_is_workspace(web_client: object, pipeline_env_run: str) -> None:
-    """A plain (non-fetch) GET of /runs/{id} renders the full workspace
-    with that run pre-selected."""
+def test_run_detail_full_page_has_the_list_and_the_run(
+    web_client: object, pipeline_env_run: str
+) -> None:
+    """A plain (non-fetch) GET of /runs/{id} renders the list and the open run."""
     job = _submit(web_client, pipeline_env_run)
     resp = web_client.get(f"/runs/{job['instance_id']}")  # type: ignore[attr-defined]
     assert resp.status_code == 200
     html = resp.text
     assert "<!DOCTYPE html>" in html
-    assert 'class="run-list"' in html
+    assert 'id="run-detail-region"' in html
     assert 'id="run-console"' in html
+    # The list stands before the run; the name leads back to the whole list.
+    listed, opened = html.split('id="run-detail-region"', 1)
+    assert "data-run-row" in listed and "data-run-row" not in opened
+    assert 'class="page-crumb" href="/runs"' in opened
 
 
 @pytest.mark.unit
@@ -523,14 +589,15 @@ def test_runs_list_partial_returns_rows_only(web_client: object, pipeline_env_ru
     assert resp.status_code == 200
     html = resp.text
     assert "<!DOCTYPE html>" not in html
-    assert 'class="run-list"' not in html
-    # Rows carry the nav hook.
-    assert "run-list-item" in html
+    assert html.lstrip().startswith("<li ")
+    assert 'id="runs-list"' not in html
+    # Each row carries its run's id, so a fresh copy can take its place.
+    assert "data-run-row=" in html
 
 
 @pytest.mark.unit
 def test_jobs_url_redirects_to_runs(web_client: object, pipeline_env_run: str) -> None:
-    """Legacy /jobs 302-redirects into the merged workspace."""
+    """Legacy /jobs 302-redirects to the list of runs."""
     resp = web_client.get(  # type: ignore[attr-defined]
         "/jobs", follow_redirects=False
     )
@@ -540,13 +607,13 @@ def test_jobs_url_redirects_to_runs(web_client: object, pipeline_env_run: str) -
 
 @pytest.mark.unit
 def test_table_failure_does_not_end_the_run_in_the_console() -> None:
-    """A ``table.failed`` must not flip ■ Stop to ▶ Play while the run goes on.
+    """A ``table.failed`` must not turn Cancel into Rerun while the run goes on.
 
     Regression: the console treated any ``table.failed`` as run-terminal
-    and swapped the transport glyph to ▶ Rerun (label red) although the
-    pipeline had moved on to the next table — the operator could no
-    longer stop the still-running job. Only ``instance.finished``, the end
-    of the event stream or the server job status may end the run.
+    and swapped the button to Rerun (state red) although the pipeline had
+    moved on to the next table — the operator could no longer stop the
+    still-running job. Only ``instance.finished``, the end of the event
+    stream or the server job status may end the run.
     """
     root = Path(__file__).resolve().parents[3] / "src" / "ovid2" / "web" / "static"
     mount = (root / "display" / "terminal" / "mount.js").read_text(encoding="utf-8")
@@ -556,7 +623,7 @@ def test_table_failure_does_not_end_the_run_in_the_console() -> None:
     assert "return { close, syncServerStatus };" in mount
     live = (root / "live.js").read_text(encoding="utf-8")
     sync = live.split("function syncVisibleStatus", 1)[1].split("\nfunction ", 1)[0]
-    assert "terminalHandle.syncServerStatus(status, endedAtMs)" in sync
+    assert "terminalHandle.syncServerStatus(status, endedAtMs, startedAtMs)" in sync
 
 
 @pytest.mark.unit
@@ -579,7 +646,59 @@ def test_terminal_server_status_stops_every_clock() -> None:
     tick = panel.split("function tickTimers", 1)[1].split("\n  function ", 1)[0]
     assert "runEndedTsMs != null) return" in tick
     live = (root / "live.js").read_text(encoding="utf-8")
-    assert "panelHandle.setRunEnded(endedAtMs)" in live
+    assert "panelHandle.setRunEnded(endedAtMs, status)" in live
     assert "panelHandle.close()" in live
     status = (root.parent / "templates" / "_run_job_status.html").read_text(encoding="utf-8")
     assert "data-ended-at-ms" in status
+
+
+# ---------------------------------------------------------------------------
+# The list beside an open run
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_open_run_is_marked_in_the_list_beside_it(
+    web_client: object, pipeline_env_run: str
+) -> None:
+    first = _submit(web_client, pipeline_env_run)
+    second = _submit(web_client, pipeline_env_run)
+    html = web_client.get(f"/runs/{first['instance_id']}").text  # type: ignore[attr-defined]
+    row = _run_row(html, first["instance_id"])
+    assert "data-run-nav" in row and f'href="/runs/{first["instance_id"]}"' in row
+    assert 'aria-current="true"' in row
+    assert "aria-current" not in _run_row(html, second["instance_id"])
+    assert f'data-open-run="{first["instance_id"]}"' in html
+
+
+@pytest.mark.unit
+def test_background_request_gets_the_run_without_the_list(
+    web_client: object, pipeline_env_run: str
+) -> None:
+    job = _submit(web_client, pipeline_env_run)
+    html = web_client.get(  # type: ignore[attr-defined]
+        f"/runs/{job['instance_id']}", headers={"X-Requested-With": "fetch"}
+    ).text
+    assert 'id="run-console"' in html
+    assert "data-run-row" not in html and "run-list" not in html
+
+
+@pytest.mark.unit
+def test_side_list_pages_and_filters(web_client: object, pipeline_env_run: str) -> None:
+    from ovid2.web.services import jobs_svc
+
+    old = _submit(web_client, pipeline_env_run)
+    new = _submit(web_client, pipeline_env_run)
+    jobs_svc.mark_terminal(old["job_id"], status="failed", error="x")
+    get = web_client.get  # type: ignore[attr-defined]
+    page = get("/partials/runs/list?view=side&limit=1").text
+    assert _run_row(page, new["instance_id"]) and old["instance_id"] not in page
+    # Older runs come in the same compact rows.
+    more = re.search(r'hx-get="([^"]+)"', page)
+    assert more and "view=side" in more.group(1)
+    older = get(more.group(1).replace("&amp;", "&")).text
+    assert "run-list-link" in _run_row(older, old["instance_id"])
+    failed = get("/partials/runs/list?view=side&status=ERROR").text
+    assert old["instance_id"] in failed and new["instance_id"] not in failed
+    assert "No runs match." in get("/partials/runs/list?view=side&pipeline=nothing").text
+    assert get("/partials/runs/list?view=other").status_code == 422

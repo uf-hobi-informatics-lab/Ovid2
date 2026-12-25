@@ -12,7 +12,9 @@ from ovid2.mcp.client import WebApiClient
 class ListReportSourcesArgs(BaseModel):
     """Arguments for :data:`TOOL_NAME`."""
 
-    kind: str | None = Field(None, description="health | analysis | run_summary | health_trend.")
+    kind: str | None = Field(
+        None, description="health | edc | analysis | run_summary | health_trend."
+    )
     pipeline: str | None = Field(None, description="Pipeline name filter.")
     q: str | None = Field(None, description="Substring of title / batch / id.")
     limit: int = Field(50, ge=1, le=500)

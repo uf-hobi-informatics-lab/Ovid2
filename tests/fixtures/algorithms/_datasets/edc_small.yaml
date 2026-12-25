@@ -1,0 +1,231 @@
+# Invented data for the EDC checks: every rule is broken at least once.
+# Dates are relative to the query date below; the refresh date is 2026-05-31.
+run_date: '2026-06-15'
+# LOINC class type and panel type of the codes below; the full list is not in every copy.
+loinc:
+  2345-7: ['1', '']
+  24323-8: ['1', 'Y']
+  44249-1: ['4', 'Y']
+  44250-9: ['4', '']
+  8480-6: ['2', '']
+tables:
+  DEMOGRAPHIC:
+    columns: [PATID, BIRTH_DATE, BIRTH_TIME, SEX, RACE, HISPANIC, GENDER_IDENTITY, SEXUAL_ORIENTATION, PAT_PREF_LANGUAGE_SPOKEN, BIOBANK_FLAG, RACE_ETH_AI_AN, RACE_ETH_ASIAN, RACE_ETH_BLACK, RACE_ETH_HISPANIC, RACE_ETH_ME_NA, RACE_ETH_NH_PI, RACE_ETH_WHITE, RACE_ETH_MISSING]
+    rows:
+    - [P1, '1950-02-01', '08:30', F, '05', N, NI, NI, ENG, null, null, null, null, null, null, null, Y, null]
+    - [P2, '1961-03-15', '08:30', M, '03', N, NI, NI, ENG, null, null, null, Y, null, null, null, null, null]
+    - [P3, '1972-07-04', '08:30', F, '05', Y, NI, NI, ENG, null, null, null, null, Y, null, null, Y, null]
+    - [P4, '1980-11-30', '08:30', M, NI, NI, NI, NI, ENG, null, null, null, null, null, null, null, null, null]
+    - [P5, '1991-01-20', '08:30', F, '02', N, NI, NI, ENG, null, null, Y, null, null, null, null, null, null]
+    - [P6, '2000-05-05', '08:30', M, '05', N, NI, NI, ENG, null, null, null, null, null, null, null, Y, null]
+    - [P7, '2010-09-09', '08:30', X9, '03', N, NI, NI, ENG, null, null, null, Y, null, null, null, null, null]
+    - [P8, '2020-12-12', '08:30', F, UN, N, NI, NI, ENG, null, null, null, null, null, null, null, null, UN]
+    - [P9, '1930-06-06', '08:30', M, '07', null, NI, NI, ENG, null, null, null, null, null, null, null, null, null]
+    - [P10, null, null, UN, null, UN, NI, NI, ENG, null, null, null, null, null, null, null, null, null]
+  ENROLLMENT:
+    columns: [PATID, ENR_START_DATE, ENR_END_DATE, CHART, ENR_BASIS]
+    rows:
+    - [P1, '2018-01-01', null, Y, E]
+    - [P2, '2018-01-01', '2026-01-01', Y, E]
+    - [P3, '2018-01-01', null, Y, E]
+    - [P4, '2018-01-01', '2026-01-01', Y, E]
+    - [P5, '2018-01-01', null, Y, E]
+    - [P6, '2018-01-01', '2026-01-01', Y, E]
+    - [P7, '2018-01-01', null, Y, E]
+    - [P8, '2018-01-01', '2026-01-01', Y, E]
+    - [P1, null, null, Y, E]
+  DEATH:
+    columns: [PATID, DEATH_DATE, DEATH_DATE_IMPUTE, DEATH_SOURCE, DEATH_MATCH_CONFIDENCE]
+    rows:
+    - [P9, '2025-06-01', N, L, null]
+  ENCOUNTER:
+    columns: [ENCOUNTERID, PATID, ADMIT_DATE, ADMIT_TIME, DISCHARGE_DATE, DISCHARGE_TIME, ENC_TYPE, PROVIDERID, FACILITY_LOCATION, FACILITYID, FACILITY_TYPE, DISCHARGE_DISPOSITION, DISCHARGE_STATUS, DRG, ADMITTING_SOURCE, DRG_TYPE, PAYER_TYPE_PRIMARY, PAYER_TYPE_SECONDARY]
+    rows:
+    - [E1, P1, '2026-02-10', '09:00', null, null, AV, PR1, '32601', F1, SPITAL, null, null, null, null, null, null, null]
+    - [E2, P1, '2025-11-02', '09:00', '2025-11-02', '17:00', ED, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, null, null, null, null, null, null, null]
+    - [E3, P2, '2025-10-01', '09:00', '2025-10-05', '17:00', IP, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, A, HO, null, AV, null, null, null]
+    - [E4, P2, '2026-03-03', '09:00', null, null, AV, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, null, null, null, null, null, null, null]
+    - [E5, P3, '2025-04-04', '09:00', null, null, AV, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, null, null, null, null, null, null, null]
+    - [E6, P3, '2024-04-04', '09:00', null, null, TH, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, null, null, null, null, null, null, null]
+    - [E7, P4, '2023-05-01', '09:00', '2023-05-09', '17:00', EI, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, A, HO, null, AV, null, null, null]
+    - [E8, P5, '2022-08-08', '09:00', null, null, AV, null, '32601', F1, AMBULATORY_SURGERY_CENTER, null, null, null, null, null, null, null]
+    - [E9, P6, '2021-01-05', '09:00', null, null, AV, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, null, null, null, null, null, null, null]
+    - [E10, P7, '2019-07-07', '09:00', null, null, OA, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, null, null, null, null, null, null, null]
+    - [E11, P9, '2025-07-01', '09:00', null, null, AV, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, null, null, null, null, null, null, null]
+    - [E12, P2, '2025-10-01', '09:00', '2025-10-06', '17:00', IP, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, A, HO, null, AV, null, null, null]
+    - [E13, P2, '2025-10-01', '09:00', '2025-10-07', '17:00', IP, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, A, HO, null, AV, null, null, null]
+    - [E14, P1, '2010-01-01', '09:00', null, null, AV, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, null, null, null, null, null, null, null]
+    - [E15, P5, '2024-02-02', '09:00', null, null, ZZ, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, null, null, null, null, null, null, null]
+    - [E16, P8, '2025-12-10', '09:00', '2025-12-01', '17:00', IP, PR9, '3260', F1, AMBULATORY_SURGERY_CENTER, A, HO, null, AV, null, null, null]
+    - [E17, P6, '2026-07-20', '09:00', null, null, AV, PR1, '32601', F1, AMBULATORY_SURGERY_CENTER, null, null, null, null, null, null, null]
+  DIAGNOSIS:
+    columns: [DIAGNOSISID, PATID, ENCOUNTERID, ENC_TYPE, ADMIT_DATE, PROVIDERID, DX, DX_TYPE, DX_DATE, DX_SOURCE, DX_ORIGIN, PDX, DX_POA]
+    rows:
+    - [D1, P1, E1, AV, '2026-02-10', PR1, E11.9, '10', '2026-02-10', FI, OD, P, Y]
+    - [D2, P1, E2, AV, '2025-11-02', PR1, I10, '10', '2025-11-02', FI, OD, S, Y]
+    - [D3, P2, E3, IP, '2025-10-01', PR1, '25000', 09, '2025-10-01', FI, OD, S, Y]
+    - [D4, P2, E3, IP, '2025-10-02', PR1, J18.9, '10', '2025-10-01', FI, OD, P, Y]
+    - [D5, P2, E4, AV, '2026-03-03', PR1, NOTACODE99, '10', '2026-03-03', FI, OD, S, Y]
+    - [D6, P3, E5, AV, '2025-04-04', PR1, I10, '10', '2025-04-04', FI, OD, S, Y]
+    - [D7, P3, E6, TH, '2024-04-04', PR1, I10, NI, '2024-04-04', FI, OD, P, Y]
+    - [D8, P4, E7, EI, '2023-05-01', PR1, O80, '10', '2023-05-01', FI, OD, S, Y]
+    - [D9, P5, E8, AV, '2022-08-08', null, I10, '10', '2022-08-08', FI, OD, S, Y]
+    - [D10, P9, E11, AV, '2025-07-01', PR1, R99, '10', '2025-07-01', FI, OD, P, Y]
+    - [D11, P2, E12, IP, '2025-10-01', PR1, I10, '10', '2025-12-01', FI, OD, S, Y]
+    - [D12, P8, E16, IP, '2025-12-10', PR9, I10, '10', '2025-12-10', FI, OD, S, Y]
+    - [D12, P1, E404, AV, '2026-02-10', PR1, I10, '10', '2026-02-10', FI, OD, S, Y]
+    - [D14, PX, E1, AV, '2026-02-10', PR1, I10, '10', '2026-02-10', FI, null, S, Y]
+  PROCEDURES:
+    columns: [PROCEDURESID, PATID, ENCOUNTERID, ENC_TYPE, ADMIT_DATE, PROVIDERID, PX, PX_TYPE, PX_DATE, PX_SOURCE, PPX]
+    rows:
+    - [X1, P1, E1, AV, '2026-02-10', PR1, '99213', CH, '2026-02-10', OD, NI]
+    - [X2, P2, E3, IP, '2025-10-01', PR1, 0DTJ4ZZ, '10', '2025-10-02', OD, NI]
+    - [X3, P2, E4, AV, '2026-03-03', PR1, '99213', CH, '2026-02-01', OD, NI]
+    - [X4, P3, E5, AV, '2025-04-04', PR1, '9921', CH, null, OD, NI]
+    - [X5, P5, E8, AV, '2022-08-08', null, G0008, CH, '2022-08-08', OD, NI]
+    - [X6, P6, E9, AV, '2021-01-05', PR1, null, CH, '2021-01-05', OD, NI]
+  VITAL:
+    columns: [VITALID, PATID, ENCOUNTERID, MEASURE_DATE, MEASURE_TIME, VITAL_SOURCE, HT, WT, DIASTOLIC, SYSTOLIC, ORIGINAL_BMI]
+    rows:
+    - [V1, P1, E1, '2026-02-10', '09:10', HC, '64', '150', '80', '120', '25']
+    - [V2, P2, E3, '2025-10-01', '10:00', HC, '180', '200', '30', '215', '31']
+    - [V3, P3, E5, '2025-04-04', null, HC, '12', null, '75', '118', null]
+    - [V4, P4, null, '2023-05-01', '11:00', NI, null, '360', '90', '140', '40']
+    - [V5, P1, E1, '1949-01-01', '09:10', HC, '65', '151', '81', '121', '25']
+    - [V6, P5, E8, '2022-08-08', '09:00', HC, '66', '140', '70', '110', '22']
+  PRESCRIBING:
+    columns: [PRESCRIBINGID, PATID, ENCOUNTERID, RX_PROVIDERID, RX_ORDER_DATE, RX_ORDER_TIME, RX_START_DATE, RX_END_DATE, RXNORM_CUI, RX_SOURCE, RX_BASIS, RX_DAYS_SUPPLY, RX_QUANTITY, RX_REFILLS, RX_DOSE_ORDERED, RX_DOSE_ORDERED_UNIT, RX_DOSE_FORM, RX_ROUTE, RX_FREQUENCY, RX_PRN_FLAG, RX_DISPENSE_AS_WRITTEN]
+    rows:
+    - [R1, P1, E1, PR1, '2026-02-10', '09:00', '2026-02-10', '2026-08-10', '89904', OD, '01', '30', '30', '1', '10', mg, OT, OT, '02', N, N]
+    - [R2, P2, E4, PR2, '2026-03-03', null, '2026-03-03', null, '44', OD, '01', '90', null, null, null, null, null, null, null, null, null]
+    - [R3, P3, E5, PR1, '2025-04-04', null, '2025-04-04', '2025-05-04', null, OD, '01', '0', null, null, null, null, null, null, null, null, null]
+    - [R4, P3, E5, PR1, null, null, null, null, ABC, OD, '01', null, null, null, null, null, null, null, null, null, null]
+  DISPENSING:
+    columns: [DISPENSINGID, PATID, PRESCRIBINGID, DISPENSE_DATE, NDC, DISPENSE_SUP, DISPENSE_AMT, DISPENSE_DOSE_DISP, DISPENSE_DOSE_DISP_UNIT, DISPENSE_ROUTE, DISPENSE_SOURCE]
+    rows:
+    - [S1, P1, R1, '2026-02-11', '00002751001', '30', '30', '10', mg, OT, PM]
+    - [S2, P2, null, '2026-03-04', 0002-7510, '120', '30', null, null, null, PM]
+    - [S3, P2, null, '2026-03-04', '00002751001', '90', '30', null, null, null, PM]
+  LAB_RESULT_CM:
+    columns: [LAB_RESULT_CM_ID, PATID, ENCOUNTERID, LAB_LOINC, LAB_LOINC_SOURCE, LAB_RESULT_SOURCE, LAB_ORDER_DATE, SPECIMEN_DATE, SPECIMEN_TIME, RESULT_DATE, RESULT_TIME, RESULT_NUM, RESULT_MODIFIER, RESULT_QUAL, RESULT_UNIT, RESULT_SNOMED, SPECIMEN_SOURCE, ABN_IND, PRIORITY, RESULT_LOC, NORM_MODIFIER_LOW, NORM_MODIFIER_HIGH, NORM_RANGE_LOW, NORM_RANGE_HIGH, LAB_PX, LAB_PX_TYPE, RAW_RESULT]
+    rows:
+    - [L1, P1, E1, 2345-7, LM, OD, '2026-02-10', '2026-02-10', '09:30', '2026-02-11', '08:00', '101', EQ, null, mg/dL, null, BLOOD, NL, R, L, GE, LE, '70', '110', null, null, '101']
+    - [L2, P2, E3, 24323-8, LM, OD, null, null, null, '2025-10-02', null, null, null, POSITIVE, null, null, BLOOD, NI, R, L, null, null, null, null, null, null, pos]
+    - [L3, P3, E5, 8480-6, LM, OD, null, null, null, '2025-04-05', null, '5', EQ, null, null, null, null, NI, R, L, null, null, null, null, null, null, '5']
+    - [L4, P3, E5, null, null, OD, null, null, null, '2025-04-05', null, null, null, null, null, null, null, NI, R, L, null, null, null, null, null, null, null]
+    - [L5, P4, E9, 2345-7, LM, OD, null, null, null, '2027-01-01', null, '99', EQ, null, mg/dL, null, null, NI, R, L, null, null, null, null, null, null, '99']
+    - [L6, P5, E9, '23457', LM, OD, null, null, null, '2021-01-06', null, '99', EQ, null, mg/dL, null, null, NI, R, L, null, null, null, null, null, null, '99']
+  CONDITION:
+    columns: [CONDITIONID, PATID, ENCOUNTERID, CONDITION, CONDITION_TYPE, CONDITION_SOURCE, CONDITION_STATUS, REPORT_DATE, ONSET_DATE, RESOLVE_DATE]
+    rows:
+    - [C1, P1, E1, I10, '10', HC, AC, '2026-02-10', '2019-01-01', null]
+    - [C2, P2, null, '73211009', SM, PR, AC, '2025-10-01', null, null]
+  PRO_CM:
+    columns: [PRO_CM_ID, PATID, ENCOUNTERID, PRO_DATE, PRO_TIME, PRO_TYPE, PRO_CODE, PRO_NAME, PRO_FULLNAME, PRO_SOURCE, PRO_METHOD, PRO_MODE, PRO_CAT, PRO_RESPONSE_NUM]
+    rows:
+    - [Q1, P1, E1, '2026-02-10', '09:00', LC, 44250-9, PHQ, PHQ item, OD, EC, null, null, '1']
+    - [Q2, P2, E3, '2025-10-01', null, LC, 44249-1, PHQ, PHQ-9 panel, OD, EC, null, null, '4']
+  PROVIDER:
+    columns: [PROVIDERID, PROVIDER_SEX, PROVIDER_SPECIALTY_PRIMARY, PROVIDER_NPI, PROVIDER_NPI_FLAG]
+    rows:
+    - [PR1, F, 207Q00000X, '1234567890', Y]
+    - [PR2, M, null, null, N]
+  MED_ADMIN:
+    columns: [MEDADMINID, PATID, ENCOUNTERID, PRESCRIBINGID, MEDADMIN_PROVIDERID, MEDADMIN_START_DATE, MEDADMIN_START_TIME, MEDADMIN_STOP_DATE, MEDADMIN_STOP_TIME, MEDADMIN_TYPE, MEDADMIN_CODE, MEDADMIN_DOSE_ADMIN, MEDADMIN_DOSE_ADMIN_UNIT, MEDADMIN_ROUTE, MEDADMIN_SOURCE]
+    rows:
+    - [M1, P2, E3, null, PR1, '2025-10-02', '12:00', '2025-10-02', '12:05', RX, '89904', '10', mg, OT, OD]
+    - [M2, P2, E3, null, PR1, '2025-10-03', null, '2025-10-02', null, ND, '00002751001', null, null, null, OD]
+  OBS_CLIN:
+    columns: [OBSCLINID, PATID, ENCOUNTERID, OBSCLIN_PROVIDERID, OBSCLIN_START_DATE, OBSCLIN_START_TIME, OBSCLIN_STOP_DATE, OBSCLIN_STOP_TIME, OBSCLIN_TYPE, OBSCLIN_CODE, OBSCLIN_RESULT_QUAL, OBSCLIN_RESULT_NUM, OBSCLIN_RESULT_MODIFIER, OBSCLIN_RESULT_UNIT, OBSCLIN_RESULT_TEXT, OBSCLIN_RESULT_SNOMED, OBSCLIN_SOURCE, OBSCLIN_ABN_IND]
+    rows:
+    - [O1, P1, E1, PR1, '2026-02-10', '09:00', null, null, LC, 8480-6, null, '120', EQ, 'mm[Hg]', null, null, HC, NI]
+    - [O2, P2, E3, null, '2025-10-02', null, null, null, LC, 2345-7, null, '98', EQ, null, null, null, HC, NI]
+    - [O3, P2, E3, null, '2025-10-02', null, null, null, SM, '271649006', null, null, null, null, seen, null, HC, NI]
+  OBS_GEN:
+    columns: [OBSGENID, PATID, ENCOUNTERID, OBSGEN_PROVIDERID, OBSGEN_START_DATE, OBSGEN_START_TIME, OBSGEN_STOP_DATE, OBSGEN_STOP_TIME, OBSGEN_TYPE, OBSGEN_CODE, OBSGEN_RESULT_QUAL, OBSGEN_RESULT_NUM, OBSGEN_RESULT_MODIFIER, OBSGEN_RESULT_UNIT, OBSGEN_RESULT_TEXT, OBSGEN_SOURCE, OBSGEN_ABN_IND]
+    rows:
+    - [G1, P1, E1, null, '2026-02-10', null, null, null, LC, 2345-7, null, '5', EQ, null, null, HC, null]
+    - [G2, P9, null, null, '2025-08-01', null, null, null, PC_COVID, '3000', Y, null, null, null, null, HC, null]
+  HASH_TOKEN:
+    columns: [PATID, TOKEN_01, TOKEN_02, TOKEN_ENCRYPTION_KEY]
+    rows:
+    - [P1, abababab, d0d0d0d0, K1]
+    - [P2, abababab, d1d1d1d1, K1]
+    - [P3, abababab, d2d2d2d2, K1]
+    - [P4, c3c3c3c3, d3d3d3d3, K1]
+    - [P5, c4c4c4c4, XXX - 100, K1]
+    - [P6, c5c5c5c5, d5d5d5d5, K1]
+    - [P7, c6c6c6c6, d6d6d6d6, K1]
+    - [P8, c7c7c7c7, d7d7d7d7, K1]
+    - [P9, c8c8c8c8, d8d8d8d8, K1]
+  LDS_ADDRESS_HISTORY:
+    columns: [ADDRESSID, PATID, ADDRESS_USE, ADDRESS_TYPE, ADDRESS_PREFERRED, ADDRESS_CITY, ADDRESS_STATE, ADDRESS_ZIP5, ADDRESS_ZIP9, ADDRESS_PERIOD_START, ADDRESS_PERIOD_END, ADDRESS_COUNTY, STATE_FIPS, COUNTY_FIPS, RUCA_ZIP, CURRENT_ADDRESS_FLAG]
+    rows:
+    - [A1, P1, HO, PH, Y, Springfield, FL, '32601', '326011234', '2020-01-01', null, null, '12', '12001', '1', Y]
+    - [A2, P2, HO, PH, Y, Springfield, FL, '3260', null, '2020-01-01', null, null, '12', '13001', '1.1', Y]
+    - [A3, P2, HO, PO, N, Springfield, FL, '32601', null, '2019-01-01', '2019-12-31', null, '12', '12001', x, Y]
+    - [A4, P3, HO, PH, Y, null, FL, null, null, '2020-01-01', null, null, null, null, null, N]
+  IMMUNIZATION:
+    columns: [IMMUNIZATIONID, PATID, ENCOUNTERID, PROCEDURESID, VX_PROVIDERID, VX_RECORD_DATE, VX_ADMIN_DATE, VX_CODE_TYPE, VX_CODE, VX_STATUS, VX_STATUS_REASON, VX_SOURCE, VX_DOSE, VX_DOSE_UNIT, VX_ROUTE, VX_BODY_SITE, VX_MANUFACTURER, VX_LOT_NUM, VX_EXP_DATE]
+    rows:
+    - [I1, P1, E1, null, PR1, '2026-02-10', '2026-02-10', CX, '140', CP, null, OD, '0.5', mL, OT, OT, OT, L1, '2027-01-01']
+    - [I2, P8, null, null, null, '2021-02-01', '2021-02-01', CX, '99999', CP, null, OD, null, null, null, null, null, null, null]
+  EXTERNAL_MEDS:
+    columns: [EXTMEDID, PATID, EXT_RECORD_DATE, EXT_PAT_START_DATE, EXT_PAT_END_DATE, EXT_END_DATE, RXNORM_CUI, EXTMED_SOURCE, EXT_BASIS, EXT_DOSE, EXT_DOSE_ORDERED_UNIT, EXT_DOSE_FORM, EXT_ROUTE]
+    rows:
+    - [Y1, P1, '2026-02-10', '2026-01-01', '2025-12-31', null, '89904', OD, '01', '1', mg, OT, OT]
+  PAT_RELATIONSHIP:
+    columns: [PATID_1, PATID_2, RELATIONSHIP_TYPE, RELATIONSHIP_START, RELATIONSHIP_END]
+    rows:
+    - [P1, P8, '01', '2020-12-12', null]
+    - [P2, PX, FA, '2020-01-01', '2019-01-01']
+  LAB_HISTORY:
+    columns: [LABHISTORYID, LAB_FACILITYID, LAB_LOINC, SEX, RACE, AGE_MIN_WKS, AGE_MAX_WKS, RESULT_UNIT, NORM_RANGE_LOW, NORM_MODIFIER_LOW, NORM_RANGE_HIGH, NORM_MODIFIER_HIGH, PERIOD_START, PERIOD_END]
+    rows:
+    - [H1, F1, 2345-7, F, null, '0', '5200', mg/dL, '70', GE, '110', LE, '2020-01-01', null]
+    - [H2, F1, 8480-6, null, null, null, null, null, null, null, null, null, null, null]
+  HARVEST:
+    columns: [NETWORKID, NETWORK_NAME, DATAMARTID, DATAMART_NAME, DATAMART_PLATFORM, CDM_VERSION, DATAMART_CLAIMS, DATAMART_EHR, BIRTH_DATE_MGMT, ADMIT_DATE_MGMT, MEASURE_DATE_MGMT, REFRESH_DEMOGRAPHIC_DATE, REFRESH_ENROLLMENT_DATE, REFRESH_ENCOUNTER_DATE, REFRESH_DIAGNOSIS_DATE, REFRESH_PROCEDURES_DATE, REFRESH_DISPENSING_DATE, REFRESH_LAB_RESULT_CM_DATE, REFRESH_CONDITION_DATE, REFRESH_PRO_CM_DATE, REFRESH_PRESCRIBING_DATE, REFRESH_DEATH_DATE, REFRESH_MED_ADMIN_DATE, REFRESH_OBS_CLIN_DATE, REFRESH_PROVIDER_DATE, REFRESH_OBS_GEN_DATE, REFRESH_HASH_TOKEN_DATE, REFRESH_IMMUNIZATION_DATE, REFRESH_LDS_ADDRESS_HX_DATE, REFRESH_VITAL_DATE]
+    rows:
+    - [DEMO, Demo network, DM01, Demo, '01', '070', '01', '02', '01', '02', '03', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', '2026-05-31', null]
+prior:
+  DEMOGRAPHIC:
+    columns: [PATID]
+    rows:
+    - [P1]
+    - [P2]
+    - [P3]
+    - [P4]
+    - [P5]
+    - [P6]
+    - [P7]
+    - [P8]
+    - [P9]
+    - [P10]
+  DIAGNOSIS:
+    columns: [DIAGNOSISID, PATID, ENCOUNTERID, ENC_TYPE, ADMIT_DATE, DX, DX_TYPE]
+    rows:
+    - [D0, P1, E1, AV, '2025-01-01', I10, 09]
+    - [D1, P2, E2, AV, '2025-01-01', I10, '10']
+    - [D2, P3, E3, AV, '2025-01-01', I10, '10']
+    - [D3, P4, E4, AV, '2025-01-01', I10, '10']
+    - [D4, P5, E5, AV, '2025-01-01', I10, 09]
+    - [D5, P6, E6, AV, '2025-01-01', I10, '10']
+    - [D6, P7, E7, AV, '2025-01-01', I10, '10']
+    - [D7, P8, E8, AV, '2025-01-01', I10, '10']
+    - [D8, P9, E9, AV, '2025-01-01', I10, 09]
+    - [D9, P1, E1, AV, '2025-01-01', I10, '10']
+    - [D10, P2, E2, AV, '2025-01-01', I10, '10']
+    - [D11, P3, E3, AV, '2025-01-01', I10, '10']
+    - [D12, P4, E4, AV, '2025-01-01', I10, 09]
+    - [D13, P5, E5, AV, '2025-01-01', I10, '10']
+    - [D14, P6, E6, AV, '2025-01-01', I10, '10']
+    - [D15, P7, E7, AV, '2025-01-01', I10, '10']
+    - [D16, P8, E8, AV, '2025-01-01', I10, 09]
+    - [D17, P9, E9, AV, '2025-01-01', I10, '10']
+    - [D18, P1, E1, AV, '2025-01-01', I10, '10']
+    - [D19, P2, E2, AV, '2025-01-01', I10, '10']
+  HARVEST:
+    columns: [NETWORKID, DATAMARTID, REFRESH_DEMOGRAPHIC_DATE, REFRESH_DIAGNOSIS_DATE]
+    rows:
+    - [DEMO, DM01, '2026-02-28', '2026-02-28']

@@ -1,43 +1,6 @@
 {% extends "base.html" %}
-{% block title %}
-  {% if mode == 'new' %}New formatter{% else %}Edit {{ pipeline }}/{{ table }}{% endif %} &mdash; Ovid2
-{% endblock %}
+{% block title %}{{ "New formatter" if mode == "new" else "Edit " ~ table ~ " formatter" }} &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_help.html" as help %}
-{% import "_form.html" as form with context %}
-<section class="page form-page">
-  {{ form.page_head(("New formatter for " ~ pipeline) if mode == 'new' else ("Edit formatter: " ~ pipeline ~ "/" ~ table),
-                    back_url="/pipeline-packages/" ~ pipeline, back_label="back to " ~ pipeline, error=error) }}
-
-  <form data-assistant-form method="post"
-        action="{% if mode == 'new' %}/pipeline-packages/{{ pipeline }}/formatters/new{% else %}/pipeline-packages/{{ pipeline }}/formatters/{{ table }}/edit{% endif %}"
-        class="edit-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {% call form.section("Formatter spec", icon="file") %}
-    {% if mode == 'new' %}
-      <div class="form-row">
-        <label for="table">Table</label>
-        {% if cdm_tables %}
-        <select id="table" name="table" required>
-          <option value="">(choose a CDM table)</option>
-          {% for t in cdm_tables %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
-        </select>
-        {% else %}
-        <input type="text" id="table" name="table" required data-allow-new
-               pattern="[A-Za-z0-9._-]+" placeholder="table name">
-        {% endif %}
-      </div>
-    {% endif %}
-
-    <div class="form-row">
-      <label for="raw_text">YAML source {% call help.tip_block() %}Saved YAML is validated against <code>ovid2/resources/schemas/formatter_spec.v1.json</code> before the file is written; the save is refused when the document fails schema validation.{% endcall %}</label>
-      <textarea id="raw_text" name="raw_text" rows="20" class="mono wide"
-                spellcheck="false">{{ raw_text }}</textarea>
-    </div>
-
-    {% endcall %}
-
-    {% call form.actions("Save", cancel_url=("/pipeline-packages/" ~ pipeline ~ "/formatters/" ~ table ~ "") if mode == 'edit' else ("/pipeline-packages/" ~ pipeline ~ "")) %}{% endcall %}
-  </form>
-</section>
+{% set noun = "formatter" %}
+{% include "_package_spec_edit.html" %}
 {% endblock %}

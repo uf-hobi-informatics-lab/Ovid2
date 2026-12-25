@@ -1,11 +1,9 @@
 """Contract: UI rules U4 / U5 (``AGENTS.md`` → "UI rules").
 
-U4 — **one look.** Every resource index page in the drawer uses the shared
-     card language (``templates/_cards.html`` / the ``pl-*`` classes: a
-     ``pl-page`` with a stats strip and ``pl-card`` components), never a
-     bare ``runs-table`` as its main list. Every create / edit form uses
-     the shared skeleton (``templates/_form.html``: ``form.page_head`` +
-     sections + one ``form.actions`` bar).
+U4 — **one look.** Pages are built from the page kit; which parts each of
+     the four page types uses is pinned in ``test_ui_layout.py``. Every
+     create / edit form uses the shared skeleton (``templates/_form.html``:
+     ``form.page_head`` + sections + one ``form.actions`` bar).
 
 U5 — **one way to pick input and output.** The two sides of a run are
      called *Input* and *Output* everywhere (never Source / Target /
@@ -14,7 +12,8 @@ U5 — **one way to pick input and output.** The two sides of a run are
      (``static/location_picker.js`` via ``templates/_io.html``). The old
      per-page pickers (``storage_tree.js``, ``browse.js``) stay deleted.
 
-ADR: the adr-ui-uniform-pages design note.
+ADRs: the adr-ui-page-kit design note (U4),
+the adr-ui-uniform-pages design note (U5).
 """
 
 from __future__ import annotations
@@ -28,24 +27,6 @@ _WEB = Path(__file__).resolve().parents[2] / "src" / "ovid2" / "web"
 _TEMPLATES = _WEB / "templates"
 _STATIC = _WEB / "static"
 
-#: Resource index pages (drawer entries that list things).
-INDEX_PAGES = (
-    "pipelines.html",
-    "workflows.html",
-    "pipeline_packages.html",
-    "storage.html",
-    "addresses.html",
-    "warehouses.html",
-    "llms.html",
-    "secrets.html",
-    "cdms.html",
-    "packs.html",
-    "users.html",
-    "workspaces.html",
-    "health.html",
-    "dashboard.html",
-)
-
 #: Create / edit forms on the shared skeleton.
 FORM_PAGES = (
     "connection_edit.html",
@@ -54,11 +35,8 @@ FORM_PAGES = (
     "secret_edit.html",
     "address_new_form.html",
     "address_edit.html",
-    "formatter_edit.html",
-    "mapper_edit.html",
     "pipeline_edit.html",
     "settings.html",
-    "install.html",
 )
 
 #: Pages that choose a run's input / output: each mounts the shared picker.
@@ -81,35 +59,26 @@ _IO_LABEL_SCAN = PICKER_PAGES + ("workflow_editor.html",)
 _IO_LABEL_JS = (
     "submit_builder.js",
     "pipeline_builder.js",
-    "job_graph.js",
+    "pipeline_edit.js",
+    "pipeline_form.js",
     "workflow_canvas.js",
     "pipeline_run.js",
 )
 
 
 def _read(path: Path) -> str:
-    """Template text without Jinja comments, with ``{% include %}`` partials inlined."""
+    """Template text without Jinja comments, with its partials inlined.
+
+    Partials are the ``{% include %}``d ones and the run window, which pages
+    import (its macros draw the pickers).
+    """
     text = re.sub(r"\{#.*?#\}", "", path.read_text(encoding="utf-8"), flags=re.S)
-    for inc in re.findall(r'\{%\s*include\s+"([^"]+)"', text):
+    for inc in re.findall(r'\{%\s*(?:include\s+"([^"]+)"|import\s+"(_run_window\.html)")', text):
+        inc = inc[0] or inc[1]
         part = path.parent / inc
         if part.is_file():
             text += "\n" + re.sub(r"\{#.*?#\}", "", part.read_text(encoding="utf-8"), flags=re.S)
     return text
-
-
-@pytest.mark.parametrize("name", INDEX_PAGES)
-def test_index_pages_use_the_card_language(name: str) -> None:
-    """U4: index pages are ``pl-page`` card pages with a stats strip."""
-    text = _read(_TEMPLATES / name)
-    assert '"_cards.html"' in text or 'class="page pl-page' in text, name
-    assert "pl-page" in text, f"{name}: not a pl-page"
-    uses_cards = (
-        "cards.card(" in text or "pl-card" in text or "wf-card" in text or "cards.stats(" in text
-    )
-    assert uses_cards, f"{name}: no card components"
-    assert 'class="runs-table"' not in text, (
-        f"{name}: a bare runs-table is not an index layout (U4)"
-    )
 
 
 @pytest.mark.parametrize("name", FORM_PAGES)

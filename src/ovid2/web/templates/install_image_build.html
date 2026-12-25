@@ -1,35 +1,39 @@
 {% extends "base.html" %}
-{% block title %}Image build {{ build.build_id[:8] }} &mdash; Ovid2{% endblock %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% block title %}Build of {{ build.tag }} &mdash; Ovid2{% endblock %}
 {% block content %}
+{# One build of the Docker image, started in the Setup wizard — an item page (rule U4). #}
 <section class="page">
-  <p><a href="/install">&larr; install wizard</a></p>
-  <h1>Docker build: <span class="mono">{{ build.build_id }}</span></h1>
+  {% call page.header(build.tag, parent="Setup wizard", parent_url="/install", item=True,
+                      badge=page.run_badge(build.status),
+                      help_text="A build of the Docker image that runs use. Open the page again to see new lines of the log.") %}
+    {% if build.status == "running" %}
+    <a class="button" href="/install/image/builds/{{ build.build_id }}">{{ icons.icon("redo", size=16) }} Refresh</a>
+    {% endif %}
+  {% endcall %}
+  {% if build.error %}<p class="flash error" role="alert">{{ build.error }}</p>{% endif %}
 
-  <table class="kv-table">
-    <tr><th>Tag</th><td class="mono">{{ build.tag }}</td></tr>
-    <tr><th>Context</th><td class="mono">{{ build.context }}</td></tr>
-    <tr><th>Dockerfile</th><td class="mono">{{ build.dockerfile }}</td></tr>
-    <tr>
-      <th>Status</th>
-      <td>
-        <span class="badge severity-{{ 'ok' if build.status == 'succeeded' else ('warning' if build.status == 'running' else 'error') }}">
-          {{ build.status|upper }}
-        </span>
-      </td>
-    </tr>
-    <tr><th>Submitted</th><td class="mono">{{ build.submitted_at | localtime }}</td></tr>
-    {% if build.pid %}<tr><th>PID</th><td class="mono">{{ build.pid }}</td></tr>{% endif %}
-    {% if build.started_at %}<tr><th>Started</th><td class="mono">{{ build.started_at | localtime }}</td></tr>{% endif %}
-    {% if build.ended_at %}<tr><th>Ended</th><td class="mono">{{ build.ended_at | localtime }}</td></tr>{% endif %}
-    {% if build.exit_code is not none %}<tr><th>Exit code</th><td class="mono">{{ build.exit_code }}</td></tr>{% endif %}
-    {% if build.error %}<tr><th>Error</th><td>{{ build.error }}</td></tr>{% endif %}
-  </table>
+  {% set began = build.started_at or build.submitted_at %}
+  {% call page.facts() %}
+    {% call page.fact("Started") %}{{ page.when(began, empty="Not started yet") }}{% endcall %}
+    {{ page.fact("Elapsed", began | lasted(build.ended_at) or "Still running") }}
+    {{ page.fact("Exit code", build.exit_code if build.exit_code is not none else "None yet") }}
+  {% endcall %}
 
-  <h2>Build log</h2>
-  {% if log_text %}
-    <pre class="mono log-block"><code>{{ log_text }}</code></pre>
-  {% else %}
-    <p class="note">No log output yet.</p>
-  {% endif %}
+  {% call page.section("Log") %}
+    {% if log_text %}
+    <pre class="code-preview" tabindex="0"><code>{{ log_text }}</code></pre>
+    {% else %}
+    <p class="pg-none">The build has not written anything yet.</p>
+    {% endif %}
+  {% endcall %}
+
+  {% call page.section("Details") %}
+    {{ page.kv([("Folder", build.context, "Everything in it can be copied into the image."),
+                ("Dockerfile", build.dockerfile),
+                ("Build id", build.build_id),
+                ("Process id", build.pid)]) }}
+  {% endcall %}
 </section>
 {% endblock %}

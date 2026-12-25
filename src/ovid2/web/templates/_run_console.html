@@ -1,35 +1,38 @@
 {#
-  Shared run-console block.
+  One run: its name, its flow (input, engine, output) and the live console.
 
-  This is the right-hand "canvas" of the merged runs workspace and the
-  body of the standalone /runs/{id} fetch-fragment response. It carries:
+  Rendered inside run.html and, alone, by run_detail.html. Everything the
+  page says about the run — its state, its button, its details, its clock —
+  is in the console (_terminal_pane.html).
 
-    * the hidden job-status shim (preserves the HTMX status poll +
-      failure-banner contract that live.js re-fetches on terminal
-      events), and
-    * the full-bleed terminal console (_terminal_pane.html).
-
-  Rendered both by run_detail.html (fetch-mode fragment consumed by
-  live.js navigateRun) and by runs.html (embedded in the workspace).
-  Requires the run-detail context (run, job, identifier, instance_id,
-  poll_ms, engine, addresses, *_at_ms, display_tz, run_kind,
-  report_available).
+  Context: _run_detail_context() in routes/html.py.
 #}
+{% import "_page.html" as page with context %}
 <div id="run-console" class="run-console" data-instance-id="{{ instance_id }}">
-  {# Hidden job-status shim. The console header renders the visible
-     status pill; this block preserves the HTMX job-status poll
-     (queued -> running -> terminal) and the failure-reason banner
-     contract that the worker + status partial tests rely on. The
-     nudge glue in live.js re-fetches it on terminal-state events. #}
-  <div id="run-job-status"
-       class="run-job-status-shim"
-       {% if job and job.status in ["queued", "running"] %}
-       hx-get="/partials/runs/{{ instance_id }}/status"
-       hx-trigger="every {{ poll_ms }}ms"
-       hx-swap="innerHTML"
-       {% endif %}>
-    {% include "_run_job_status.html" %}
-  </div>
+  {{ page.header(run_name, parent="Runs", parent_url="/runs", item=True) }}
+
+  {% if not job and not run %}
+  <p class="flash">The panel has no record of this run. If it was started on the command line, its tables appear below once it writes its log.</p>
+  {% endif %}
+
+  {% if job %}
+  {{ page.flow(job.input_address | location, engine, job.output_address | location,
+               input_url=links.input, engine_url=links.engine, output_url=links.output,
+               input_title=job.input_address | location_path, output_title=job.output_address | location_path) }}
+  {% endif %}
 
   {% include "_terminal_pane.html" with context %}
+
+  {% if job %}
+  {#- "Run" and "Rerun" answer 409 when the output already holds tables:
+      mount.js names them here and sends the action again with
+      ``confirm_overwrite=true``. Without scripts the server asks on a page
+      of its own (overwrite_confirm.html). -#}
+  {% call page.dialog("overwrite-output", "Overwrite the output?") %}
+    <p class="flash warning">The output <strong>{{ job.output_address | location }}</strong> already holds <span data-overwrite-count></span>. This run replaces them. To keep them, cancel and choose another output.</p>
+    <ul class="pg-names" data-overwrite-tables></ul>
+    <p class="flash error" role="alert" data-overwrite-error hidden></p>
+    {{ page.dialog_actions("Overwrite and run", button=True, danger=True, attrs={"data-overwrite-confirm": ""}) }}
+  {% endcall %}
+  {% endif %}
 </div>

@@ -1,134 +1,122 @@
 {#
-  Shared card language for every index page (rule U4).
-
-  One visual system for resource lists: a page header with a "?" tip and a
-  primary "+ New" action, a stats strip, optional collapsible groups, and
-  component cards (head | flow strip | foot). The CSS lives in the
-  ``pl-*`` block of ``static/ovid2.css``.
+  The list page (rule U4): title row, one bar, then rows.
 
   Usage
   -----
 
       {% import "_cards.html" as cards with context %}
       {% call cards.header("Secrets", new_url="/secrets/new", new_label="New secret",
-                           help="Credential files referenced by name.") %}
+                           help_text="Credential files referenced by name.") %}
         (optional extra page actions)
       {% endcall %}
-      {{ cards.stats([{"icon": "secrets", "value": 3, "label": "secrets", "tone": "total"}]) }}
-      <div class="pl-grid pl-grid--tiles">
-        {% call cards.card("db", href="/secrets/db/edit", icon="secrets", sub="0600") %}
-          <div class="pl-flow">{{ cards.node("key", "user") }}{{ cards.link() }}{{ cards.node("key", "password") }}</div>
+      {{ cards.bar("3 secrets", label="Search secrets") }}
+      {% call cards.rows("Secrets") %}
+        {% call cards.row("db", href="/secrets/db/edit", sub="user, password",
+                          meta="Today 2:04 AM", badge=page.badge("In use", "is-on")) %}
+          <a class="icon-button" href="/secrets/db/edit" title="Edit" aria-label="Edit db">…</a>
+          {% call page.menu("More for db", item="db") %} … {% endcall %}
         {% endcall %}
-      </div>
-      {{ cards.empty("No secrets yet", ["secrets", "secrets", "database"], new_url=..., new_label=...) }}
+      {% endcall %}
+      {{ cards.empty("No secrets yet", new_url=..., new_label=...) }}
 
   Import ``with context`` so ``csrf_token()`` works inside caller blocks.
 #}
 {% import "_icons.html" as icons %}
 {% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
 
-{#- Page header: H1 + optional "?" tip + page actions (caller) + primary "New". -#}
-{%- macro header(title, new_url="", new_label="", help_text="", help_label="More information", meta="") -%}
-<div class="page-header pl-header">
-  <div class="pl-title">
-    <h1>{{ title }}{% if help_text %} {{ help.tip(help_text, label=help_label) }}{% endif %}</h1>
-    {%- if meta %}<p class="pl-meta">{{ meta }}</p>{% endif %}
-  </div>
-  <div class="page-actions">
-    {%- if caller is defined %}{{ caller() }}{% endif %}
-    {%- if new_url %}
-    <a href="{{ new_url }}" class="button primary">{{ icons.icon("plus", size=16) }} {{ new_label }}</a>
-    {%- endif %}
-  </div>
-</div>
+{#- Title row of a list: extra actions (caller), then the primary "New". -#}
+{%- macro header(title, new_url="", new_label="", help_text="", help_label="More information") -%}
+{%- set extra = caller() if caller is defined else "" -%}
+{%- call page.header(title, help_text=help_text, help_label=help_label) -%}
+{{ extra }}
+{%- if new_url %}
+<a href="{{ new_url }}" class="button primary">{{ icons.icon("plus", size=16) }} {{ new_label }}</a>
+{%- endif %}
+{%- endcall -%}
 {%- endmacro -%}
 
-{#- Stats strip. items: [{icon, value, label, tone?, attrs?}]; tone in total|ok|warn|err|auto. -#}
-{%- macro stats(items, label="Summary") -%}
-<div class="pl-stats" role="list" aria-label="{{ label }}">
-  {%- for s in items %}
-  <div class="pl-stat{{ ' pl-stat-' ~ s.tone if s.tone }}" role="listitem"{% if s.attrs %} {{ s.attrs | safe }}{% endif %}>
-    <span class="pl-stat-icon">{{ icons.icon(s.icon or "layers", size=20) }}</span>
-    <span class="pl-stat-body">
-      <span class="pl-stat-value">{{ s.value }}</span>
-      <span class="pl-stat-label">{{ s.label }}</span>
-    </span>
-  </div>
-  {%- endfor %}
+{#- The bar above the rows: search, the page's filters (caller: ``filters``),
+    then the count in words. ``static/url_filter.js`` keeps the search text in
+    the address (``?q=``) and, unless the page filters itself (``own=True``),
+    hides the rows that do not match and rewrites the count. A second bar on
+    one page keeps out of the address (``in_url=False``). -#}
+{%- macro bar(count="", placeholder="Search", label="Search by name", own=False, attrs={}, search_attrs={}, count_id="", in_url=True) -%}
+<div class="pg-bar"{{ attrs | xmlattr }}>
+  <label class="pl-search pg-search">
+    {{ icons.icon("search", size=15) }}
+    <input type="search"{% if in_url %} data-url-filter{% endif %}{% if not own %} data-card-filter{% endif %} placeholder="{{ placeholder }}"
+           autocomplete="off" aria-label="{{ label }}"{{ search_attrs | xmlattr }}>
+  </label>
+  {%- if caller is defined %}{{ caller() }}{% endif %}
+  <span class="pg-count"{% if count_id %} id="{{ count_id }}"{% endif %} data-list-count aria-live="polite">{{ count }}</span>
 </div>
+{%- if not own %}
+<p class="empty" data-card-filter-none hidden>Nothing matches that search.</p>
+{%- endif %}
 {%- endmacro -%}
 
-{#- Collapsible group of cards (call block holds the cards). -#}
-{%- macro group(title, count, icon="layers", key="", open=True, tiles=False) -%}
-<details class="pipeline-group pl-group"{% if key %} data-group="{{ key }}"{% endif %}{{ ' open' if open }}>
-  <summary data-assistant-control="card-group" data-assistant-item="{{ key or title }}" data-assistant-label="Group of cards">
-    <span class="pl-group-icon">{{ icons.icon(icon, size=16) }}</span>
-    <span class="group-kind">{{ title }}</span>
-    <span class="group-count">{{ count }}</span>
-    <span class="pl-group-rule" aria-hidden="true"></span>
-  </summary>
-  <div class="pl-grid{{ ' pl-grid--tiles' if tiles }}">{{ caller() }}</div>
+{#- "Filters": the page's selects in one drop-down (static/menus.js shows how
+    many are set). -#}
+{%- macro filters() -%}
+<details class="pg-menu pg-filters" data-menu>
+  <summary class="button" data-assistant-control="filters"
+           data-assistant-label="Filters">{{ icons.icon("filter", size=16) }} Filters <span class="pg-filters-n" data-filters-set hidden></span></summary>
+  <div class="card card--lite pg-menu-panel pg-filters-panel">{{ caller() }}</div>
 </details>
 {%- endmacro -%}
 
-{#- One component card. The call block renders the flow strip and/or foot. -#}
-{%- macro card(name, href="", icon="layers", sub="", pill="", pill_cls="", attrs="", tone="") -%}
-<article class="pl-card{{ ' is-' ~ tone if tone }}"{% if attrs %} {{ attrs | safe }}{% endif %}>
-  <header class="pl-card-head">
-    <span class="pl-card-badge">{{ icons.icon(icon, size=16) }}</span>
-    <div class="pl-card-title">
-      {%- if href %}
-      <a href="{{ href }}" class="pl-card-name">{{ name }}</a>
-      {%- else %}
-      <span class="pl-card-name">{{ name }}</span>
-      {%- endif %}
-      {%- if sub %}
-      <span class="pl-card-sub"><span class="pl-kind-label">{{ sub }}</span></span>
-      {%- endif %}
-    </div>
-    {%- if pill %}<span class="pl-pill {{ pill_cls }}">{{ pill }}</span>{% endif %}
-  </header>
-  {%- if caller is defined %}{{ caller() }}{% endif %}
-</article>
+{#- The rows, and one row: name over a line of text, muted facts, state,
+    actions (caller). ``sub`` / ``meta`` / ``badge`` may be other macros'
+    output; ``label`` names the link when the name alone is not unique;
+    ``note`` is a line below the row: what is wrong with it, or what to do. -#}
+{%- macro rows(label="", attrs={}) -%}
+<ul class="pg-rows"{% if label %} aria-label="{{ label }}"{% endif %}{{ attrs | xmlattr }}>{{ caller() }}</ul>
 {%- endmacro -%}
-
-{#- Name filter for a card list. Follows ``?q=`` (static/url_filter.js), so
-    Agent Ovid's open_page {filter} and a shared link open the list filtered. -#}
-{%- macro filter(placeholder="Filter by name…", label="Filter by name") -%}
-<div class="pl-toolbar filter-bar" data-card-filter-bar>
-  <label class="pl-search">
-    {{ icons.icon("search", size=15) }}
-    <input type="search" data-url-filter data-card-filter placeholder="{{ placeholder }}"
-           autocomplete="off" aria-label="{{ label }}">
-  </label>
-</div>
-<p class="muted small" data-card-filter-none hidden>No matches.</p>
-{%- endmacro -%}
-
-{#- A chip in a card's flow strip. -#}
-{%- macro node(icon, text, title="", open=False, primary=False, href="") -%}
-{%- set cls = "pl-node" ~ (" pl-node-engine" if primary else "") ~ (" is-open" if open else "") -%}
-{%- if href -%}
-<a class="{{ cls }}" href="{{ href }}" title="{{ title or text }}"><span class="pl-node-icon">{{ icons.icon(icon, size=14) }}</span><span class="pl-node-text">{{ text }}</span></a>
-{%- else -%}
-<div class="{{ cls }}" title="{{ title or text }}"><span class="pl-node-icon">{{ icons.icon(icon, size=14) }}</span><span class="pl-node-text">{{ text }}</span></div>
-{%- endif -%}
-{%- endmacro -%}
-
-{#- Arrow between two flow chips. -#}
-{%- macro link() -%}<span class="pl-link" aria-hidden="true"></span>{%- endmacro -%}
-
-{#- Empty state: three-node art + heading + primary action. -#}
-{%- macro empty(title, art=("layers", "layers", "layers"), new_url="", new_label="", help_text="") -%}
-<div class="pl-empty">
-  <div class="pl-empty-art" aria-hidden="true">
-    <span class="pl-empty-node">{{ icons.icon(art[0], size=22) }}</span>
-    <span class="pl-empty-link"></span>
-    <span class="pl-empty-node pl-empty-core">{{ icons.icon(art[1], size=26) }}</span>
-    <span class="pl-empty-link"></span>
-    <span class="pl-empty-node">{{ icons.icon(art[2], size=22) }}</span>
+{%- macro row(name, href="", sub="", meta="", badge="", label="", cls="", attrs={}, link_attrs={}, note="") -%}
+<li class="card card--lite pg-row{{ ' ' ~ cls if cls }}"{{ attrs | xmlattr }}>
+  <div class="pg-row-main">
+    {%- if href %}
+    <a class="pg-row-name" href="{{ href }}"{% if label %} aria-label="{{ label }}"{% endif %}{{ link_attrs | xmlattr }}>{{ name }}</a>
+    {%- else %}
+    <span class="pg-row-name">{{ name }}</span>
+    {%- endif %}
+    {%- if sub %}
+    <div class="pg-row-sub">{{ sub }}</div>
+    {%- endif %}
   </div>
-  <h2>{{ title }}{% if help_text %} {{ help.tip(help_text) }}{% endif %}</h2>
+  <div class="pg-row-meta">{{ meta }}</div>
+  <div class="pg-row-status">{{ badge }}</div>
+  <div class="pg-row-actions">{% if caller is defined %}{{ caller() }}{% endif %}</div>
+  {%- if note %}
+  <p class="pg-row-note">{{ note }}</p>
+  {%- endif %}
+</li>
+{%- endmacro -%}
+
+{#- A titled set of rows (caller: ``rows``), on a list that has more than one.
+    ``actions`` sit at the right of the title: a link to the whole list. -#}
+{%- macro rows_group(title, help_text="", attrs={}, actions="") -%}
+<section class="pg-group" data-list-group{{ attrs | xmlattr }}>
+  <div class="pg-group-head">
+    <h2>{{ title }}{% if help_text %} {{ help.tip(help_text) }}{% endif %}</h2>
+    {%- if actions %}<div class="pg-group-actions">{{ actions }}</div>{% endif %}
+  </div>
+  {{ caller() }}
+</section>
+{%- endmacro -%}
+
+{#- Where a row's "Test" button puts its answer (static/card_tests.js): the
+    row's ``badge``. -#}
+{%- macro test_result(name) -%}
+<span data-test-cell="{{ name }}" role="status"></span>
+{%- endmacro -%}
+
+{#- Nothing here yet: one line, then the way to add the first one. ``art`` is
+    kept for older callers; the theme's own empty state is the picture. -#}
+{%- macro empty(title, art=(), new_url="", new_label="", help_text="") -%}
+<div class="empty pg-empty">
+  <p>{{ title }}{% if help_text %} {{ help.tip(help_text) }}{% endif %}</p>
   {%- if new_url %}
   <a href="{{ new_url }}" class="button primary">{{ icons.icon("plus", size=16) }} {{ new_label }}</a>
   {%- endif %}

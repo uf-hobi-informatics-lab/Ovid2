@@ -1,4 +1,4 @@
-"""Route-level tests for the redesigned submit page.
+"""Route-level tests for Run a pipeline (/submit).
 
 Covers:
 - ``GET /api/v1/pipeline-packages/{pipeline}/plan`` (table + stage + fixer plan).
@@ -188,18 +188,16 @@ def test_submit_empty_transformations_rejected(
 
 @pytest.mark.unit
 def test_submit_page_renders_browse_validation_hooks(web_client, submit_pipeline: str) -> None:  # type: ignore[no-untyped-def]
-    """The job builder must ship its client-side completeness gate.
+    """The page says what is missing before anything is sent.
 
-    ``submit_builder.js`` keeps Submit disabled (and blocks the submit
-    event) until pipeline, source, target and batch id are all assigned,
-    so the operator never reaches the server-side "pick a storage
-    account" redirect. Guard the markup the gate relies on.
+    ``static/flow_form.js`` keeps an incomplete form from being sent and
+    goes to the first missing part. Guard the markup it relies on.
     """
     r = web_client.get("/submit")
     assert r.status_code == 200
     html = r.text
-    assert 'id="builder-submit" disabled' in html
-    assert 'data-role="graph-status"' in html
+    assert "data-form-todo" in html
+    assert 'data-flow-panel="input"' in html and 'data-flow-panel="output"' in html
     # The mode hidden fields the server reads must be present.
     assert 'name="input_mode"' in html
     assert 'name="output_mode"' in html

@@ -2,27 +2,56 @@ id: "2.02"
 name: DC 2.02
 part: part2
 edc_table: Table IIIB
-description: More than 10% of numeric values are implausibly low or high
-operator: implausible_value
+description: >-
+  More than 10% of records fall into the lowest or highest categories of age
+  (<0 or >89), height (<21 inches or >76 inches), weight (<0 lbs or >350 lbs),
+  diastolic blood pressure (<40 mmHg or >120 mmHg), systolic blood pressure
+  (<40 mmHg or >210 mmHg), or dispensed days supply (<1 day or >90 days)
+operator: edc_ratio
 source_tables:
   - DEMOGRAPHIC
+  - DEATH
   - VITAL
   - DISPENSING
 params:
-  ranges:
-    - {table: VITAL, column: HT, low: 0, high: 96}
-    - {table: VITAL, column: WT, low: 0, high: 700}
-    - {table: VITAL, column: DIASTOLIC, low: 0, high: 210}
-    - {table: VITAL, column: SYSTOLIC, low: 0, high: 300}
-    - {table: VITAL, column: ORIGINAL_BMI, low: 0, high: 100}
-    - {table: DISPENSING, column: DISPENSE_SUP, low: 0, high: 365}
-    - {table: DISPENSING, column: DISPENSE_AMT, low: 0, high: 3000}
+  decimals: 1
+  items:
+    - {table: DEMOGRAPHIC, field: AGE, part: low, source: DEM_L3_AGEYRSDIST2, of: {d: DEM_L3_AGEYRSDIST2,
+        v: AGE_GROUP, c: <0 yrs}, over: {d: DEM_L3_AGEYRSDIST2, v: AGE_GROUP, not_c: NULL or missing}}
+    - {table: DEMOGRAPHIC, field: AGE, part: high, source: DEM_L3_AGEYRSDIST2, of: {d: DEM_L3_AGEYRSDIST2,
+        v: AGE_GROUP, c: '>89 yrs'}, over: {d: DEM_L3_AGEYRSDIST2, v: AGE_GROUP, not_c: NULL or missing}}
+    - {table: VITAL, field: HT, part: low, source: VIT_L3_HT, of: {d: VIT_L3_HT, v: HT_GROUP, c: [
+          <0, 0-10, 11-20]}, over: {d: VIT_L3_HT, v: HT_GROUP, not_c: NULL or missing}}
+    - {table: VITAL, field: HT, part: high, source: VIT_L3_HT, of: {d: VIT_L3_HT, v: HT_GROUP, c: [
+          77-82, 83-88, 89-94, '>=95']},
+      over: {d: VIT_L3_HT, v: HT_GROUP, not_c: NULL or missing}}
+    - {table: VITAL, field: WT, part: low, source: VIT_L3_WT, of: {d: VIT_L3_WT, v: WT_GROUP, c: <0},
+      over: {d: VIT_L3_WT, v: WT_GROUP, not_c: NULL or missing}}
+    - {table: VITAL, field: WT, part: high, source: VIT_L3_WT, of: {d: VIT_L3_WT, v: WT_GROUP, c: '>350'},
+      over: {d: VIT_L3_WT, v: WT_GROUP, not_c: NULL or missing}}
+    - {table: VITAL, field: DIASTOLIC, part: low, source: VIT_L3_DIASTOLIC, of: {d: VIT_L3_DIASTOLIC,
+        v: DIASTOLIC_GROUP, c: <40}, over: {d: VIT_L3_DIASTOLIC, v: DIASTOLIC_GROUP, not_c: NULL or
+          missing}}
+    - {table: VITAL, field: DIASTOLIC, part: high, source: VIT_L3_DIASTOLIC, of: {d: VIT_L3_DIASTOLIC,
+        v: DIASTOLIC_GROUP, c: '>120'}, over: {d: VIT_L3_DIASTOLIC, v: DIASTOLIC_GROUP, not_c: NULL
+          or missing}}
+    - {table: VITAL, field: SYSTOLIC, part: low, source: VIT_L3_SYSTOLIC, of: {d: VIT_L3_SYSTOLIC,
+        v: SYSTOLIC_GROUP, c: <40}, over: {d: VIT_L3_SYSTOLIC, v: SYSTOLIC_GROUP, not_c: NULL or missing}}
+    - {table: VITAL, field: SYSTOLIC, part: high, source: VIT_L3_SYSTOLIC, of: {d: VIT_L3_SYSTOLIC,
+        v: SYSTOLIC_GROUP, c: '>210'}, over: {d: VIT_L3_SYSTOLIC, v: SYSTOLIC_GROUP, not_c: NULL or
+          missing}}
+    - {table: DISPENSING, field: DISPENSE_SUP, part: low, source: DISP_L3_SUPDIST2, of: {d: DISP_L3_SUPDIST2,
+        v: DISPENSE_SUP_GROUP, c: <1 day}, over: {d: DISP_L3_SUPDIST2, v: DISPENSE_SUP_GROUP, not_c: NULL
+          or missing}}
+    - {table: DISPENSING, field: DISPENSE_SUP, part: high, source: DISP_L3_SUPDIST2, of: {d: DISP_L3_SUPDIST2,
+        v: DISPENSE_SUP_GROUP, c: '>90 days'}, over: {d: DISP_L3_SUPDIST2, v: DISPENSE_SUP_GROUP,
+        not_c: NULL or missing}}
 metrics:
-  - IMPLAUSIBLE_VALUE_PCT
+  - EXTREME_VALUE_PCT
 exception_metrics:
-  - IMPLAUSIBLE_VALUE_PCT
+  - EXTREME_VALUE_PCT
 thresholds:
-  implausible_pct_gt: 10.0
+  extreme_pct_gt: 10.0
 enabled: true
 severity: warning
 applies_to_cdms: [pcornet_7_0]
@@ -32,9 +61,8 @@ remediation:
     implausible values can be nulled with a clamp / null_if transform.
   transforms: [clamp, null_if]
 doc_summary: >-
-  DC 2.02 (Table IIIB): fewer than 10% of a numeric field's values fall
-  outside a plausible physiologic / operational range (height, weight, blood
-  pressure, days-supply, dispense amount).
+  DC 2.02 (Table IIIB): at most 10% of the recorded values lie in the lowest,
+  or in the highest, group of the measure. The two ends are judged separately.
 doc_interpretation: >-
-  IMPLAUSIBLE_VALUE_PCT above 10% (EXCEPTION) means implausibly low or high
-  values are common, signalling a units or capture error.
+  EXTREME_VALUE_PCT above 10% (EXCEPTION) points to a wrong unit, such as
+  centimetres recorded as inches.

@@ -37,6 +37,7 @@ from typing import Any
 import yaml
 
 from ovid2.web import db as web_db
+from ovid2.web import words
 
 logger = logging.getLogger(__name__)
 
@@ -85,15 +86,15 @@ def _package_dir(pipeline: str) -> Path:
 
     path = pipelines_meta_svc._pipeline_path(pipeline)
     if path is None:
-        raise BuilderError(f"Pipeline '{pipeline}' is not installed.")
+        raise BuilderError(f"There is no package called '{pipeline}'.")
     return path
 
 
 def _check_name(name: str) -> None:
     if not _NAME_RE.match(name or "") or name in _RESERVED:
         raise BuilderError(
-            f"Invalid name '{name}'. Use lower-case letters, digits and '_' "
-            "(starting with a letter); 'assignments' is reserved."
+            f"Invalid name '{name}'. Use only lower-case letters, digits and _, and start with "
+            "a letter. The name 'assignments' is reserved."
         )
 
 
@@ -101,7 +102,7 @@ def _parse_yaml(text: str) -> Any:
     try:
         return yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        raise BuilderError(f"YAML parse error: {exc}") from None
+        raise BuilderError(words.yaml_problem(exc)) from None
 
 
 def _atomic_write(
@@ -156,6 +157,7 @@ def _doc(path: Path, *, scope: str, pipeline: str | None = None) -> dict[str, An
         "raw_text": text,
         "parsed": parsed if isinstance(parsed, dict) else None,
         "description": parsed.get("description", "") if isinstance(parsed, dict) else "",
+        "enabled": not isinstance(parsed, dict) or parsed.get("enabled") is not False,
         "steps": len(steps) if isinstance(steps, list) else 0,
         "ops": [s.get("op") for s in steps or [] if isinstance(s, dict)],
     }
@@ -219,7 +221,9 @@ def _validated_transform_text(raw_text: str, name: str) -> str:
         raise BuilderError("; ".join(report["errors"]))
     declared = parsed.get("name")
     if declared and declared != name:
-        raise BuilderError(f"Spec 'name: {declared}' does not match the file name '{name}'.")
+        raise BuilderError(
+            f"The text says 'name: {declared}', but this transform is called '{name}'."
+        )
     return raw_text
 
 
@@ -723,7 +727,7 @@ def validate_document(pipeline: str | None, doc_type: str, raw_text: str) -> dic
     try:
         parsed = yaml.safe_load(raw_text)
     except yaml.YAMLError as exc:
-        return {"ok": False, "errors": [{"path": "", "message": f"YAML parse error: {exc}"}]}
+        return {"ok": False, "errors": [{"path": "", "message": words.yaml_problem(exc)}]}
     if doc_type == "transform":
         report = validate_transform(parsed)
     elif doc_type == "assignments":

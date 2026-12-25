@@ -17,6 +17,7 @@ from ovid2.reports.render._common import (
     MdBlock,
     boxed,
     chart_svg,
+    flag_colors,
     md_blocks,
     note_byline,
     note_tone_color,
@@ -56,12 +57,25 @@ def _runs_markup(block: MdBlock) -> str:
 
 
 def write_pdf(model: Mapping[str, Any], path: Path) -> Path:
-    """Write the render model as a paginated, themed PDF."""
+    """Write the render model as a paginated, themed PDF.
+
+    A section that repeats its title says "continued - page 2 of 3", which is
+    known only once the pages are laid out: such a report is laid out twice.
+    """
+    pages = _build(model, path, {})
+    if any(count > 1 for count in pages.values()):
+        _build(model, path, pages)
+    return path
+
+
+def _build(model: Mapping[str, Any], path: Path, totals: Mapping[str, int]) -> dict[str, int]:
+    """Lay the report out once; return the pages of each repeating section."""
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
     from reportlab.lib.pagesizes import A4, LEGAL, LETTER, landscape, portrait
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
+    from reportlab.pdfbase.pdfmetrics import stringWidth
     from reportlab.platypus import (
         CondPageBreak,
         HRFlowable,
@@ -199,7 +213,9 @@ def write_pdf(model: Mapping[str, Any], path: Path) -> Path:
         return out
 
     def chart_flowable(spec: Mapping[str, Any], width: float) -> Any:
-        drawing = svg2rlg(io.StringIO(chart_svg(spec)))
+        # svglib knows only "bold"; a numeric weight falls back to Helvetica.
+        svg = chart_svg(spec).replace('font-weight="600"', 'font-weight="bold"')
+        drawing = svg2rlg(io.StringIO(svg))
         if drawing is None or not drawing.width:
             return Paragraph("(chart could not be rendered)", st["small"])
         scale = min(width / drawing.width, 1.6)
@@ -208,34 +224,128 @@ def write_pdf(model: Mapping[str, Any], path: Path) -> Path:
         drawing.scale(scale, scale)
         return drawing
 
-    def table_flowable(t: Mapping[str, Any], width: float) -> Any:
+    heavy = (theme.get("table") or {}).get("rules") == "heavy"
+    header_fill = (theme.get("table") or {}).get("header") or c["surface"]
+    aligns = {"left": TA_LEFT, "center": TA_CENTER, "right": TA_RIGHT}
+    cell_styles: dict[tuple[Any, ...], Any] = {}
+
+    def cell_style(base: str, align: Any = None, indent: int = 0, colour: Any = None) -> Any:
+        """Return ``st[base]`` with an alignment, an indent or a highlight colour."""
+        key = (base, align, indent, colour)
+        if key not in cell_styles:
+            kw: dict[str, Any] = {}
+            if align in aligns:
+                kw["alignment"] = aligns[str(align)]
+            if indent:
+                kw["leftIndent"] = 10 * indent
+            if colour:
+                kw.update(textColor=hx(colour), fontName=bold)
+            cell_styles[key] = ParagraphStyle(f"cell{len(cell_styles)}", parent=st[base], **kw)
+        return cell_styles[key]
+
+    def cell_text(value: Any, room: float, font: str = body) -> str:
+        """Escape a cell; a name too long for its column breaks after a ``_``."""
+        text = str(value)
+        size = st["cell"].fontSize
+        if "_" in text and any(stringWidth(w, font, size) > room for w in text.split()):
+            return escape(text).replace("_", '_<font size="0.1"> </font>')
+        return escape(text)
+
+    def table_flowable(t: Mapping[str, Any], width: float, lead: list[Any] | None = None) -> Any:
+        """Return a table; ``lead`` (a title) is repeated above it on every page."""
         cols = t["columns"]
-        header = [Paragraph(escape(col["title"]), st["cellh"]) for col in cols]
-        data = [header] + [
-            [Paragraph(escape(str(v)), st["cell"]) for v in row] for row in t["rows"]
-        ]
-        if len(data) == 1:
-            return Paragraph("No rows.", st["small"])
-        tbl = LongTable(data, repeatRows=1, colWidths=[width / max(len(cols), 1)] * len(cols))
-        style = [
-            ("BACKGROUND", (0, 0), (-1, 0), hx(c["surface"])),
-            ("LINEBELOW", (0, 0), (-1, 0), 0.8, hx(c["border"])),
+        if not t["rows"]:
+            return [*(lead or []), Paragraph("No rows.", st["small"])]
+        count = max(len(cols), 1)
+        shares = [float(col.get("width") or 1.0) for col in cols]
+        widths = [width * share / sum(shares) for share in shares]
+        rooms = [w - (6 if heavy else 12) for w in widths]
+        colours = flag_colors(theme, t)
+        levels = t.get("levels") or []
+        head: list[list[Any]] = []
+        style: list[Any] = [
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("TOPPADDING", (0, 0), (-1, -1), 2),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-            ("LINEBELOW", (0, 1), (-1, -1), 0.25, hx(c["grid"])),
+            ("TOPPADDING", (0, 0), (-1, -1), 1.5 if heavy else 2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5 if heavy else 2),
+            ("LEFTPADDING", (0, 0), (-1, -1), 3 if heavy else 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 3 if heavy else 6),
         ]
+        for item in lead or []:
+            row = len(head)
+            head.append([item, *[""] * (count - 1)])
+            style += [
+                ("SPAN", (0, row), (-1, row)),
+                ("LEFTPADDING", (0, row), (-1, row), 0),
+                ("RIGHTPADDING", (0, row), (-1, row), 0),
+            ]
+        top = len(head)
+        if t.get("header_groups"):
+            cells: list[Any] = []
+            for group in t["header_groups"]:
+                at = len(cells)
+                text = escape(group["title"])
+                cells += [Paragraph(text, cell_style("cellh", "center"))]
+                cells += [""] * (group["span"] - 1)
+                if group["title"]:
+                    style.append(("SPAN", (at, top), (at + group["span"] - 1, top)))
+                    line = ("LINEBELOW", (at, top), (at + group["span"] - 1, top))
+                    style.append((*line, 0.6, hx(c["text"])))
+            head.append(cells)
+        last = len(head)
+        head.append(
+            [
+                Paragraph(
+                    cell_text(col["title"], rooms[k], bold), cell_style("cellh", col.get("align"))
+                )
+                for k, col in enumerate(cols)
+            ]
+        )
+        data = head + [
+            [
+                Paragraph(
+                    cell_text(v, rooms[k]),
+                    cell_style(
+                        "cell",
+                        cols[k].get("align"),
+                        levels[i] if levels and k == 0 else 0,
+                        colours.get((i, k)),
+                    ),
+                )
+                for k, v in enumerate(row)
+            ]
+            for i, row in enumerate(t["rows"])
+        ]
+        body_at = len(head)
+        style += [
+            ("BACKGROUND", (0, top), (-1, last), hx(header_fill)),
+            ("VALIGN", (0, top), (-1, last), "BOTTOM"),
+        ]
+        if heavy:
+            rule = hx(c["text"])
+            style += [
+                ("LINEABOVE", (0, top), (-1, top), 2.4, rule),
+                ("LINEBELOW", (0, last), (-1, last), 2.4, rule),
+                ("LINEBELOW", (0, "splitlast"), (-1, "splitlast"), 2.4, rule),
+                ("LINEBELOW", (0, -1), (-1, -1), 2.4, rule),
+                ("BOTTOMPADDING", (0, -1), (-1, -1), 3.5),
+            ]
+        else:
+            style += [
+                ("LINEBELOW", (0, last), (-1, last), 0.8, hx(c["border"])),
+                ("LINEBELOW", (0, body_at), (-1, -1), 0.25, hx(c["grid"])),
+            ]
         if t.get("zebra"):
-            for i in range(2, len(data), 2):
+            for i in range(body_at + 1, len(data), 2):
                 style.append(("BACKGROUND", (0, i), (-1, i), hx(c["surface"])))
         sc = t.get("status_column")
         if sc:
             idx = [col["name"] for col in cols].index(sc)
-            for i, row in enumerate(t["rows"], start=1):
+            for i, row in enumerate(t["rows"], start=body_at):
                 col_hex = status_color(theme, row[idx])
                 if col_hex:
                     style.append(("TEXTCOLOR", (idx, i), (idx, i), hx(col_hex)))
                     style.append(("LINEBEFORE", (idx, i), (idx, i), 3, hx(col_hex)))
+        tbl = LongTable(data, repeatRows=body_at, colWidths=widths, hAlign="LEFT")
         tbl.setStyle(TableStyle(style))
         return tbl
 
@@ -374,7 +484,39 @@ def write_pdf(model: Mapping[str, Any], path: Path) -> Path:
         items.extend(md_styled(b.get("markdown") or "", b))
         return [box(items, b, width, edge=note_tone_color(theme, b))]
 
-    def block_flowables(b: Mapping[str, Any], width: float) -> list[Any]:
+    seen: dict[str, list[int]] = {}
+
+    class RunningTitle(Paragraph):  # type: ignore[misc]
+        """A section title that counts the pages it is drawn on."""
+
+        def __init__(self, section_id: str, text: str) -> None:
+            super().__init__(escape(text), st["h1"])
+            self.section_id, self.plain = section_id, text
+
+        def split(self, _width: float, _height: float) -> list[Any]:
+            """Never split: a repeated heading stays whole."""
+            return []
+
+        def draw(self) -> None:
+            """Draw the title, and which page of the section this is."""
+            on = seen.setdefault(self.section_id, [])
+            number = self.canv.getPageNumber()
+            if number not in on:
+                on.append(number)
+            super().draw()
+            total, at = totals.get(self.section_id, 1), on.index(number) + 1
+            if at > 1:
+                style = self.style
+                used = stringWidth(self.plain, style.fontName, style.fontSize)
+                self.canv.setFont(style.fontName, style.fontSize)
+                self.canv.setFillColor(style.textColor)
+                self.canv.drawString(
+                    used, self.height - style.fontSize, f" (continued - page {at} of {total})"
+                )
+
+    def block_flowables(
+        b: Mapping[str, Any], width: float, lead: list[Any] | None = None
+    ) -> list[Any]:
         out: list[Any] = []
         r = b["renderer"]
         if b.get("title") and r not in ("kpi", "divider", "spacer"):
@@ -387,7 +529,8 @@ def write_pdf(model: Mapping[str, Any], path: Path) -> Path:
         elif r == "kpi":
             content.append(kpi_flowable(b, width))
         elif r == "table":
-            content.append(table_flowable(b["table"], width))
+            made = table_flowable(b["table"], width, lead)
+            content.extend(made if isinstance(made, list) else [made])
             if b["table"].get("truncated"):
                 content.append(
                     Paragraph(
@@ -407,7 +550,8 @@ def write_pdf(model: Mapping[str, Any], path: Path) -> Path:
             content = [box(content, b, width)]
         out.extend(content)
         if b.get("caption"):
-            out.append(Paragraph(escape(b["caption"]), st["small"]))
+            text = escape(b["caption"]).replace("\n", "<br/>")
+            out.append(Paragraph(text, st["small"]))
         if b.get("suppressed_cells"):
             out.append(Paragraph(f"{b['suppressed_cells']} small cell(s) suppressed.", st["small"]))
         if r != "spacer":
@@ -429,14 +573,29 @@ def write_pdf(model: Mapping[str, Any], path: Path) -> Path:
             story.append(PageBreak())
         else:
             story.append(CondPageBreak(1.6 * inch))
-        story.append(Paragraph(escape(s["title"]), st["h1"]))
+        # A title that repeats is part of its table's heading.
+        opening = [RunningTitle(s["id"], s["title"]), *md(s.get("description") or "")]
+        blocks = s["blocks"]
+        repeats = (
+            s.get("repeat_title")
+            and blocks
+            and blocks[0]["renderer"] == "table"
+            and not blocks[0].get("title")
+            and not boxed(blocks[0])
+        )
+        if repeats:
+            story.extend(block_flowables(blocks[0], frame_w, opening))
+            blocks = blocks[1:]
+        else:
+            story.append(Paragraph(escape(s["title"]), st["h1"]))
         if s.get("kind") == "notes":
             story.append(
                 HRFlowable(
                     width="18%", thickness=1.6, color=hx(c["accent"]), hAlign="LEFT", spaceAfter=6
                 )
             )
-        story.extend(md(s.get("description") or ""))
+        if not repeats:
+            story.extend(md(s.get("description") or ""))
         row: list[list[Any]] = []
         used = 0.0
         widths: list[float] = []
@@ -461,13 +620,16 @@ def write_pdf(model: Mapping[str, Any], path: Path) -> Path:
                 story.append(KeepTogether([grid]))
             row, used, widths = [], 0.0, []
 
-        for b in s["blocks"]:
+        for b in blocks:
             frac = width_frac.get(str(b.get("width")), 1.0)
             if b["renderer"] == "table":
                 frac = 1.0
             if used + frac > 1.001:
                 flush()
-            row.append(block_flowables(b, frac * frame_w - 8))
+            made = block_flowables(b, frac * frame_w - 8)
+            if b["renderer"] == "vega" and frac >= 0.99:
+                made = [KeepTogether(made)]  # a chart keeps its title on its page
+            row.append(made)
             widths.append(frac)
             used += frac
         flush()
@@ -507,7 +669,7 @@ def write_pdf(model: Mapping[str, Any], path: Path) -> Path:
         subject=str(model["provenance"].get("source_title") or ""),
     )
     doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
-    return path
+    return {section: len(numbers) for section, numbers in seen.items()}
 
 
 if __name__ == "__main__":  # pragma: no cover

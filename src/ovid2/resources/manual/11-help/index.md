@@ -26,7 +26,7 @@ storage driver, so the choice is about speed and where compute runs. See
 ### Why did my run refuse to write?
 
 The output already holds tables. Addresses are exact locations, so
-re-running overwrites. Confirm with `--overwrite`, the web dialog, or
+re-running overwrites. Confirm with `--overwrite`, the question in the web panel, or
 `allow_overwrite` on scheduled configs. See
 [Overwrite & batches](../04-running-jobs/overwrite-and-batches.md).
 

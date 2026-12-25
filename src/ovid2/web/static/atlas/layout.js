@@ -1,6 +1,6 @@
 /*
  * Pipeline navigator — lane model: one line per workflow and per pipeline, grouped
- * and sized to fit the canvas exactly.
+ * and drawn at one fixed size.
  *
  * The navigator is a list of *lanes* stacked top → bottom in four groups, each
  * under its own header with a wide gap before it:
@@ -17,27 +17,23 @@
  *   unused      packages / engines no run config uses (unbound locations
  *               are listed under their account in the dock).
  *
- * ``fitLanes`` divides the canvas height between the lanes by weight (a
- * workflow lane weighs as many rows as its DAG has): rows shrink to a
- * compact one-line height, and only below that does the lane list scroll
- * (inside the canvas — the page never grows). Width is not fitted: a line
- * is as wide as its content and the board scrolls sideways. With "running on top"
- * (``orderLanes``) a lane with a live job floats to the top of its group,
- * keeping the alphabetical order inside each group.
+ * A row is always ``ROW_H`` tall, however many lines the board has and
+ * however big the window is (``laneHeight``; a workflow lane is as many rows
+ * as its DAG has). Spare canvas stays empty; a longer board scrolls inside
+ * the canvas — the page never grows. A line is as wide as its content and
+ * the board scrolls sideways. Lines keep their alphabetical place in their
+ * group, running or not.
  *
  * Everything here is pure (no DOM) so tests/unit/web/test_atlas.py runs it
  * under node / bun.
  */
 
-export const LANE_MIN = 54; // two-line cards: a pipeline never drops to one line
+export const ROW_H = 60; // one row of a line, always (ovid2.css --row-h)
 export const LANE_GAP = 10; // between two lanes
 export const GROUP_GAP = 22; // extra space before a group header
 export const GROUP_HEAD = 18; // a group header's own height
-export const WF_SEP = 1; // the divider rule between two workflows
 export const WF_PAD = 8; // a workflow slab's inner padding, top and bottom (ovid2.css --wf-pad)
 export const DAG_ROW_GAP = 18; // between two parallel pipelines in a workflow (ovid2.css --dag-gap)
-export const COMPACT_BELOW = 54; // under this a card is a single line (only a folded lane now)
-export const ROOMY_FROM = 96; // from this a config card shows its live chain
 
 /* Groups top → bottom (a group with no lane is not drawn). */
 export const GROUPS = [
@@ -224,7 +220,7 @@ export function buildLanes(graph, { layers }) {
     .filter((n) => n.kind in kindRank && !used.has(n.id) && layers.has(n.layer))
     .sort((a, b) => (a.kind === b.kind ? byName(a, b) : kindRank[a.kind] - kindRank[b.kind]))
     .map((n) => n.id);
-  if (unused.length) lanes.push({ id: "lane:unused", kind: "unused", group: "unused", label: "not used by a run config", head: null, nodes: unused, weight: 1 });
+  if (unused.length) lanes.push({ id: "lane:unused", kind: "unused", group: "unused", label: "not used by a pipeline", head: null, nodes: unused, weight: 1 });
   return lanes;
 }
 
@@ -235,59 +231,20 @@ export function laneConfigs(lane) {
   return [];
 }
 
-/*
- * Order lanes. With ``floatRunning`` every lane for which ``isLive(lane)``
- * is true moves to the top of its group; the relative order inside each
- * group is kept and the groups never mix.
- */
-export function orderLanes(lanes, { floatRunning, isLive }) {
-  if (!floatRunning) return lanes.slice();
-  const out = [];
-  for (const g of GROUPS) {
-    const mine = lanes.filter((l) => (l.group || GROUP_OF[l.kind]) === g.key);
-    out.push(...mine.filter(isLive), ...mine.filter((l) => !isLive(l)));
-  }
-  return out;
-}
-
 /* Split ordered lanes into ``[{key, label, lanes}]`` (empty groups dropped). */
 export function groupLanes(lanes) {
   return GROUPS.map((g) => ({ ...g, lanes: lanes.filter((l) => (l.group || GROUP_OF[l.kind]) === g.key) })).filter((g) => g.lanes.length);
 }
 
 /*
- * Divide ``height`` px between lanes. ``weights`` is a lane count or the
- * per-lane weights (rows). ``groups`` group headers each take
- * ``groupHead`` px plus ``groupGap`` before every header but the first.
- * ``seps`` workflow dividers (``workflowSeps``) each take ``sep`` px plus
- * one more ``gap``.
- * A lane of ``w`` rows also holds ``w - 1`` gaps of ``rowGap`` px between
- * its parallel pipelines. ``padded`` workflow slabs each add ``pad`` px of
- * inner padding above and below their rows.
- * Returns ``{laneH, scroll, density}`` where ``laneH`` is the height of one
- * row: the lanes share the height exactly while each row stays at least
- * ``min`` tall; below that the lane list scrolls inside the canvas. The
- * canvas uses the same rule in CSS (``flex: <weight> 1 0`` +
- * ``min-height``); this picks the card density.
+ * The height of a lane in px: ``rows`` rows of ``ROW_H`` with
+ * ``DAG_ROW_GAP`` between parallel pipelines, plus a workflow slab's inner
+ * padding. Nothing else goes in: not the canvas, not the other lanes. The
+ * canvas uses the same rule in CSS (``.atl-lane``).
  */
-export function fitLanes(weights, height, { min = LANE_MIN, gap = LANE_GAP, groups = 0, groupGap = GROUP_GAP, groupHead = GROUP_HEAD, seps = 0, sep = WF_SEP, rowGap = DAG_ROW_GAP, padded = 0, pad = WF_PAD } = {}) {
-  const ws = Array.isArray(weights) ? weights.map((w) => Math.max(1, w || 1)) : Array.from({ length: Math.max(1, weights) }, () => 1);
-  const n = Math.max(1, ws.length);
-  const total = ws.reduce((a, w) => a + w, 0) || 1;
-  const fixed = gap * (n + groups + 1) + groups * groupHead + Math.max(0, groups - 1) * groupGap + Math.max(0, seps) * (sep + gap) +
-    ws.reduce((a, w) => a + (w - 1), 0) * rowGap + Math.max(0, padded) * 2 * pad;
-  const raw = (height - fixed) / total;
-  const laneH = Math.max(min, Math.floor(raw));
-  const scroll = raw < min;
-  const density = laneH < COMPACT_BELOW ? "compact" : laneH >= ROOMY_FROM ? "roomy" : "normal";
-  return { laneH, scroll, density };
-}
-
-/* How many dividers ``lanes`` (in drawing order) get: one between every two consecutive workflows. */
-export function workflowSeps(lanes) {
-  let n = 0;
-  for (let i = 1; i < lanes.length; i++) if (lanes[i].kind === "workflow" && lanes[i - 1].kind === "workflow") n++;
-  return n;
+export function laneHeight(lane, folded = false) {
+  const rows = folded ? 1 : Math.max(1, lane.weight || 1);
+  return rows * ROW_H + (rows - 1) * DAG_ROW_GAP + (lane.kind === "workflow" ? 2 * WF_PAD : 0);
 }
 
 /* Beam roles shown for the given layers. */

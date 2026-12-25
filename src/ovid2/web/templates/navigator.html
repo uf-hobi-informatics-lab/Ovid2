@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
 {% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
+{% import "_spec_editor.html" as spec with context %}
 {% block title %}Navigator &mdash; Ovid2{% endblock %}
 {% block content %}
 {#
@@ -8,9 +10,9 @@
 
   One line per workflow and per pipeline (run config). A pipeline line is
   trigger → input → [name · algorithm · engine | clock · ‖ ■ / tables]
-  → output; a workflow line is its trigger, then its steps. Lines share
-  the canvas height and are re-fitted on every resize; every group and
-  line collapses on its own (kept per browser). Selecting a card opens
+  → output; a workflow line is its trigger, then its steps. Every row has
+  the same fixed height and lines keep their place; a line's past runs open
+  under it. Every group and line collapses on its own (kept per browser). Selecting a card opens
   the bottom panel (run · algorithm & transforms · input / output /
   engine). The page is always dark. Everything after first paint is
   fetched from /api/v1/atlas and the per-resource APIs by
@@ -27,79 +29,50 @@
          data-initial-t="{{ initial.t }}"
          data-initial-f="{{ initial.f }}"
          data-initial-node="{{ initial.node }}">
-  <header class="atlas-bar terminal-pane console-fill" aria-label="Navigator controls">
-    <div class="atlas-bar-left">
-      <span class="term-prompt-label atlas-wordmark" data-status="idle">ovid2</span>
-      <span class="atlas-sep">::</span>
-      <h1 class="atlas-title">navigator
-        {% call help.tip_block(label="Navigator") %}
-          The whole workspace as one board, one line per workflow and per
-          pipeline. A pipeline line reads left to right: its
-          <strong>trigger</strong> → input location → the pipeline (name,
-          algorithm and engine; on the right the clock, pause / stop and the
-          table count) → output location. The lines between them move while
-          both of their ends are running. The clock ticks while a job runs and
-          otherwise shows how long the latest run took. Click a pipeline to open
-          the panel below: the run history and live run, the algorithm and its
-          transformations, and the input / output / engine. Every group and
-          line folds on its own with its ▾ button; <em>collapse all</em> folds
-          them all. The layer buttons hide the <strong>algorithms</strong>,
-          <strong>compute</strong> or <strong>storage</strong> parts. Everyone in
-          the workspace sees the same saved views.
-        {% endcall %}
-      </h1>
-      <span class="atlas-ws mono small" title="Workspace">{{ workspace }}</span>
-    </div>
-    <div class="atlas-bar-mid" role="group" aria-label="Layers">
-      {% for layer, label in layers %}
-        <button type="button" class="atlas-layer-btn is-on" data-layer-toggle="{{ layer }}"
-                data-assistant-control="layer" data-assistant-item="{{ layer }}" data-assistant-label="Show / hide a layer"
-                aria-pressed="true" title="Show / hide the {{ label }} layer (double-click to isolate)">
-          <span class="atlas-layer-swatch is-{{ layer }}"></span>{{ label }}
-        </button>
-      {% endfor %}
-      {{ help.tip("Show or hide the columns of a layer. Double-click a layer button to show only that layer.") }}
-    </div>
-    <div class="atlas-bar-right">
-      <input type="search" class="atlas-search mono" placeholder="find… (/)" data-atlas-search
-             aria-label="Find a node" autocomplete="off">
-      <label class="atlas-toggle mono" title="Float lines with a running, queued or paused job to the top (t)">
-        <input type="checkbox" data-atlas-float-running data-assistant-control="running-on-top" checked> running on top
-      </label>
-      <button type="button" class="term-prompt-btn atlas-btn" data-atlas-focus-running data-assistant-control="focus-running"
-              title="Scroll to and open what is running now (r)">{{ icons.icon("activity", size=14) }} running</button>
-      <button type="button" class="term-prompt-btn atlas-btn" data-atlas-fold-all data-assistant-control="fold-all" aria-pressed="false"
-              title="Collapse or expand every line (each one also folds on its own)">{{ icons.icon("layers", size=14) }} <span data-fold-all-label>collapse all</span></button>
-      <button type="button" class="term-prompt-btn atlas-btn" data-atlas-collapse data-assistant-control="clear"
-              title="Clear search and highlights, back to the top (c)">{{ icons.icon("close", size=14) }} clear</button>
-      <details class="atlas-menu">
-        <summary class="term-prompt-btn atlas-btn" title="Overlays and views" data-assistant-control="overlays">{{ icons.icon("layers", size=14) }} overlays</summary>
-        <div class="atlas-menu-body">
-          <fieldset class="atlas-overlays" aria-label="Overlays">
-            <label><input type="checkbox" data-overlay="heat" data-assistant-control="overlay" data-assistant-item="heat" data-assistant-label="Overlay"> heat (time / failures)</label>
-            <label><input type="checkbox" data-overlay="health" data-assistant-control="overlay" data-assistant-item="health"> data health</label>
-            <label><input type="checkbox" data-overlay="drift" data-assistant-control="overlay" data-assistant-item="drift"> changed since last success</label>
-            <label><input type="checkbox" data-overlay="presence" data-assistant-control="overlay" data-assistant-item="presence" checked> who is here</label>
-          </fieldset>
-          {{ help.tip("Heat colours run configs and tables by their median duration over the last 30 days and marks failure rates. Data health pins the latest failed checks on the locations and tables they flag. Changed since last success badges anything edited after a config last ran cleanly. Who is here shows the other members looking at or editing a node.") }}
-          <div class="atlas-views">
-            <label class="atlas-tool">
-              <span class="atlas-tool-label">saved view</span>
-              <select data-atlas-view data-assistant-control="saved-view" aria-label="Saved views"><option value="">—</option></select>
-            </label>
-            {% if can_write %}
-            <button type="button" class="button small" data-atlas-save-view data-assistant-control="off">Save view…</button>
-            <button type="button" class="button small" data-atlas-delete-view data-assistant-control="off" hidden>Delete</button>
-            {% endif %}
-          </div>
+  {% call page.header("Navigator", help_text="The whole workspace on one board, one line per workflow and per pipeline. A pipeline's line reads from left to right: what starts it, its input, the pipeline with its engine, its output. Lines move while a job runs. Click a part to open it below. The arrow at the start of a line folds it. Runs lists its earlier runs.") %}
+    <input type="search" class="nv-find" placeholder="Find" data-atlas-search aria-label="Find on the board" autocomplete="off">
+    <button type="button" class="button" data-atlas-focus-running data-assistant-control="focus-running"
+            title="Go to what is running now (r)">{{ icons.icon("activity", size=16) }} Running</button>
+    <button type="button" class="button" data-atlas-fold-all data-assistant-control="fold-all" aria-pressed="false"
+            title="Fold or open every line">{{ icons.icon("layers", size=16) }} <span data-fold-all-label>Collapse all</span></button>
+    {% call page.menu("What the board shows", text="Show", icon="eye") %}
+      <div class="nv-show">
+        <fieldset>
+          <legend>Parts {{ help.tip("Which parts of a line are drawn. Double-click one to see only that part.") }}</legend>
+          {% for layer, label in layers %}
+          <label><input type="checkbox" data-layer-toggle="{{ layer }}" data-assistant-control="layer" data-assistant-item="{{ layer }}"
+                        data-assistant-label="Show or hide a part" checked> {{ label }}</label>
+          {% endfor %}
+        </fieldset>
+        <fieldset>
+          <legend>Marks {{ help.tip("Run times: the usual time over the last 30 days and how often it failed. Data checks: failed checks of the latest health run. Changes: what was edited after the last successful run. People: who is looking at or editing a part.") }}</legend>
+          <label><input type="checkbox" data-overlay="heat" data-assistant-control="overlay" data-assistant-item="heat" data-assistant-label="Marks on the board"> Run times</label>
+          <label><input type="checkbox" data-overlay="health" data-assistant-control="overlay" data-assistant-item="health"> Data checks</label>
+          <label><input type="checkbox" data-overlay="drift" data-assistant-control="overlay" data-assistant-item="drift"> Changes</label>
+          <label><input type="checkbox" data-overlay="presence" data-assistant-control="overlay" data-assistant-item="presence" checked> People</label>
+        </fieldset>
+        <fieldset>
+          <legend>Lines {{ help.tip("Past runs: a Runs button on every line lists its earlier runs under it. Without it, the board shows no past runs.") }}</legend>
+          <label><input type="checkbox" data-atlas-past-runs data-assistant-control="past-runs" data-assistant-label="Show or hide past runs" checked> Past runs</label>
+        </fieldset>
+        <div class="pg-field">
+          <div class="pg-field-label"><label for="nv-view">Saved view</label> {{ help.tip("Everyone in the workspace sees the same saved views.") }}</div>
+          <select id="nv-view" data-atlas-view data-assistant-control="saved-view"><option value="">None</option></select>
         </div>
-      </details>
-    </div>
-  </header>
+        <div class="nv-show-end">
+          {% if can_write %}
+          <button type="button" class="button" data-atlas-save-view data-assistant-control="off">Save view</button>
+          <button type="button" class="button danger" data-atlas-delete-view data-assistant-control="off" hidden>Delete view</button>
+          {% endif %}
+          <button type="button" class="button" data-atlas-collapse data-assistant-control="clear" title="Clear the search and the marks (c)">Clear</button>
+        </div>
+      </div>
+    {% endcall %}
+  {% endcall %}
 
   <div class="atlas-shell" data-atlas-shell>
     <div class="atlas-stage terminal-pane console-fill" data-atlas-stage tabindex="0"
-         aria-label="Pipeline lines">
+         aria-label="Board">
       <div class="atlas-lanes" data-atlas-lanes></div>
       <div class="atlas-hud small mono" data-atlas-hud aria-live="polite"></div>
       <div class="atlas-presence" data-atlas-presence aria-label="Who is here"></div>
@@ -107,8 +80,8 @@
       <div class="atlas-scrubber" data-atlas-scrubber hidden>
         <button type="button" class="term-prompt-btn" data-scrub-play data-assistant-control="replay-play" aria-label="Play">▶</button>
         <input type="range" min="0" max="1000" value="1000" data-scrub-range aria-label="Replay position">
-        <span class="mono small" data-scrub-clock>live</span>
-        <button type="button" class="term-prompt-btn" data-scrub-close data-assistant-control="back-to-live" aria-label="Back to live">live</button>
+        <span class="mono small" data-scrub-clock>Live</span>
+        <button type="button" class="term-prompt-btn" data-scrub-close data-assistant-control="back-to-live" aria-label="Back to live">Live</button>
       </div>
     </div>
 
@@ -117,43 +90,22 @@
 
     <section class="atlas-dock terminal-pane console-fill" data-atlas-dock aria-label="Details panel">
       <div class="atlas-dock-head">
-        <div class="atlas-tabs" role="tablist" data-atlas-tabs></div>
-        <span class="pl-flex"></span>
-        <button type="button" class="term-prompt-btn" data-atlas-dock-max data-assistant-control="dock-maximise" title="Maximise the panel">▢</button>
-        <button type="button" class="term-prompt-btn" data-atlas-dock-min data-assistant-control="dock-collapse" title="Collapse the panel" aria-label="Collapse the panel">▁</button>
+        <strong class="atlas-dock-title" data-atlas-title></strong>
+        <div class="page-tabs atlas-tabs" role="tablist" data-atlas-tabs></div>
+        <button type="button" class="icon-button" data-atlas-dock-max data-assistant-control="dock-maximise" title="Whole page" aria-label="Whole page">{{ icons.icon("maximize", size=16) }}</button>
+        <button type="button" class="icon-button" data-atlas-dock-min data-assistant-control="dock-collapse" title="Fold" aria-label="Fold the panel">{{ icons.icon("chevron-down", size=16) }}</button>
       </div>
       <div class="atlas-dock-body" data-atlas-dock-body>
-        <p class="empty">Select a pipeline.</p>
+        <p class="pg-none">Select a part of the board.</p>
       </div>
 
       {# The shared spec editor (static/spec_builder.js Editor) — moved into a
          panel tab by atlas.js when a step / spec is opened. #}
-      <section class="pl-panel atlas-editor" id="pb-editor-panel" hidden>
-        <div class="pl-panel-head">
-          <span class="pl-card-badge" data-editor-icon>{{ icons.icon("edit", size=16) }}</span>
-          <h2 data-editor-title>Document</h2>
-          <span class="nw-muted small mono" data-editor-path></span>
-        </div>
-        <div class="pb-tabs" role="tablist" data-editor-tabs hidden>
-          <button type="button" class="pb-tab" role="tab" data-tab="form" data-assistant-control="editor-tab" data-assistant-item="form" data-assistant-label="Spec editor view" aria-selected="true">{{ icons.icon("sliders", size=14) }} Form</button>
-          <button type="button" class="pb-tab" role="tab" data-tab="yaml" data-assistant-control="editor-tab" data-assistant-item="yaml" aria-selected="false">{{ icons.icon("file", size=14) }} YAML</button>
-          <span class="pl-flex"></span>
-        </div>
-        <div data-editor-body></div>
-        <div class="pb-pane" data-pane="yaml" hidden>
-          <textarea class="mono wide" rows="20" spellcheck="false" data-yaml-source></textarea>
-        </div>
-        <ul class="pb-errors" data-editor-errors hidden></ul>
-        <div class="pb-editor-actions" data-editor-actions hidden>
-          <span class="pb-status small" data-editor-status></span>
-          <button type="button" class="button danger" data-editor-delete data-assistant-control="off" hidden>{{ icons.icon("trash", size=14) }} Delete</button>
-          <button type="button" class="button" data-editor-revert data-assistant-control="off">Revert</button>
-          <button type="button" class="button primary" data-editor-save data-assistant-control="off" {% if not can_write %}disabled title="Requires the manage-config capability"{% endif %}>{{ icons.icon("check", size=14) }} Save</button>
-        </div>
-      </section>
+      {{ spec.panel("Document", can_write, cls="atlas-editor", attrs={"hidden": True}) }}
     </section>
   </div>
 </section>
+{% include "_transform_dialog.html" %}
 <script type="application/json" id="atlas-boot">{{ boot | tojson }}</script>
 <script type="application/json" id="kind-flags">{{ kind_choices | tojson }}</script>
 <script type="module" src="/static/atlas/atlas.js"></script>

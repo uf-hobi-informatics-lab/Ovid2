@@ -2,36 +2,44 @@ id: "1.06"
 name: DC 1.06
 part: part1
 edc_table: Table IIB
-description: A field contains values that do not conform to CDM specifications
-operator: valueset_membership
+description: >-
+  Required fields contain values outside of data model specifications
+operator: edc_ratio
 source_tables:
   - DEMOGRAPHIC
+  - ENROLLMENT
   - ENCOUNTER
   - DIAGNOSIS
   - PROCEDURES
+  - DEATH
   - VITAL
   - LAB_RESULT_CM
   - PRESCRIBING
   - DISPENSING
   - CONDITION
   - PRO_CM
-  - DEATH
+  - PCORNET_TRIAL
   - DEATH_CAUSE
+  - PROVIDER
   - MED_ADMIN
   - OBS_CLIN
   - OBS_GEN
-  - IMMUNIZATION
+  - HASH_TOKEN
   - LDS_ADDRESS_HISTORY
-  - ENROLLMENT
+  - IMMUNIZATION
+  - LAB_HISTORY
+  - EXTERNAL_MEDS
+  - PAT_RELATIONSHIP
 params:
-  case_insensitive: false
+  percent: false
+  each:
+    rows: {c: Values outside of CDM specifications, cv: ''}
 metrics:
   - OUT_OF_VALUESET_ROWS
-  - OUT_OF_VALUESET_PCT
 exception_metrics:
-  - OUT_OF_VALUESET_PCT
+  - OUT_OF_VALUESET_ROWS
 thresholds:
-  out_of_valueset_pct_gt: 0.0
+  out_of_valueset_rows_gt: 0
 enabled: true
 severity: blocker
 applies_to_cdms: [pcornet_7_0]
@@ -42,9 +50,9 @@ remediation:
     map unknown values to the flavour-of-null OT/UN/NI.
   transforms: [standardize_null]
 doc_summary: >-
-  DC 1.06 (Table IIB): every column bound to a CDM-declared bounded valueset
-  holds only permissible values (excluding flavour-of-null sentinels).
-  Non-conformance is a conformance exception (any occurrence flags).
+  DC 1.06 (Table IIB): every field with a defined value set holds only
+  permitted values, or NI, UN or OT. Values are compared exactly, upper and
+  lower case included.
 doc_interpretation: >-
-  OUT_OF_VALUESET_ROWS > 0 (EXCEPTION) means a field carries values that do
-  not conform to the CDM specification.
+  OUT_OF_VALUESET_ROWS > 0 (EXCEPTION) means that many records carry a value
+  the CDM does not define.

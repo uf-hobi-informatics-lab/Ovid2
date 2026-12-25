@@ -418,6 +418,7 @@ def build_graph() -> dict[str, Any]:
                 "tables": list(cfg.tables),
                 "trigger": cfg.trigger_type,
                 "trigger_detail": _trigger_detail(cfg.name),
+                "starts": _starts(cfg),
                 "enabled": cfg.enabled,
                 "next_fire_at": cfg.next_fire_at,
                 "last_fired_at": cfg.last_fired_at,
@@ -449,6 +450,7 @@ def build_graph() -> dict[str, Any]:
             {
                 "enabled": wf.enabled,
                 "trigger": wf.trigger_type,
+                "starts": _starts(wf),
                 "next_fire_at": wf.next_fire_at,
                 "last_fired_at": wf.last_fired_at,
                 "steps": [
@@ -599,6 +601,13 @@ def job_brief(job: Any) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Live state
 # ---------------------------------------------------------------------------
+
+
+def _starts(item: Any) -> str:
+    """Return what starts a config or a workflow, in the words of every page."""
+    from ovid2.web.templating import starts
+
+    return starts(item)
 
 
 def _trigger_detail(name: str) -> dict[str, Any]:
@@ -772,7 +781,8 @@ def config_runs(name: str, *, limit: int = 50) -> dict[str, Any]:
     if detail is None:
         raise LookupError(f"Pipeline '{name}' not found.")
     configs = _configs()
-    page = jobs_svc.list_jobs(limit=min(500, limit * 4), pipeline=detail.pipeline)
+    # Several configs can share one package, so look further back than ``limit``.
+    page = jobs_svc.list_jobs(limit=min(500, max(200, limit * 4)), pipeline=detail.pipeline)
     runs: list[dict[str, Any]] = []
     for job in page.jobs:
         if job.status == "draft" or _config_for_job(job, configs) != name:

@@ -1,127 +1,92 @@
 {% extends "base.html" %}
-{% block title %}Health report {{ instance_id }} &mdash; Ovid2{% endblock %}
-{% block content %}
+{% import "_icons.html" as icons %}
 {% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
+{% block title %}Health report of {{ run_name }} &mdash; Ovid2{% endblock %}
+{% block content %}
+{#
+  What a health run found — an item page (rule U4) below its run: the checks
+  by how they ended, the failed ones first. A check opens to the measures it
+  took; a link to #check-<id> opens it too. Counts and shares only, never the
+  data itself.
+#}
+{% set levels = {"blocker": "error", "warning": "warning"} %}
+{% set failed = summary.checks_exception or 0 %}
+{% set broken = summary.checks_error or 0 %}
+{% if summary.blockers %}{% set verdict = page.badge(summary.blockers | plural("blocker"), "severity-error") %}
+{% elif failed or broken %}{% set verdict = page.badge((failed + broken) | plural("check") ~ " to look at", "severity-warning") %}
+{% else %}{% set verdict = page.badge("All passed", "severity-ok") %}{% endif %}
 <section class="page health-report">
-  <p class="health-report-links"><a href="/runs/{{ instance_id }}">&larr; back to run</a>
+  {% call page.header("Health report", parent=run_name, parent_url="/runs/" ~ instance_id, badge=verdict,
+                      help_text="Counts and shares of the tables that were checked. The data itself is not part of a report.") %}
+    <a class="button" href="/api/v1/runs/{{ instance_id }}/report">{{ icons.icon("api", size=16) }} Open as JSON</a>
     {% if has_cap(request, 'run_reports') %}
-    <a class="button small primary" href="/reports?ingest={{ instance_id }}" data-open-studio>Open in Report Studio &rarr;</a>
+    <a class="button primary" href="/reports?ingest={{ instance_id }}">{{ icons.icon("report", size=16) }} Open in Report Studio</a>
     {% endif %}
-  </p>
+  {% endcall %}
 
-  {# ---- Summary header ---- #}
-  <header class="health-report-head">
-    <h1>Data-health report</h1>
-    <dl class="term-summary-fields">
-      <dt>Pipeline</dt><dd class="mono">{{ report.pipeline or "—" }}</dd>
-      <dt>Batch</dt><dd class="mono">{{ report.batch_id or "—" }}</dd>
-      <dt>CDM</dt><dd class="mono">{{ report.cdm or "—" }}</dd>
-      <dt>Input</dt><dd class="mono small">{{ report.input_address or "—" }}</dd>
-      <dt>Output</dt><dd class="mono small">{{ report.output_address or "—" }}</dd>
-      {% if report.results_uri %}
-      <dt>Results table</dt><dd class="mono small">{{ report.results_uri }}</dd>
-      {% endif %}
-      <dt>Generated</dt><dd class="mono small">{{ report.generated_at }}</dd>
-    </dl>
+  {{ page.flow(report.input_address | location, engine, report.output_address | location,
+               input_url=links.input, engine_url=links.engine, output_url=links.output,
+               input_title=report.input_address | location_path, output_title=report.output_address | location_path) }}
 
-    <div class="health-kpis" aria-label="Summary counts">
-      <div class="health-kpi"><span class="health-kpi-n">{{ summary.checks_total or 0 }}</span><span class="health-kpi-l">checks</span></div>
-      <div class="health-kpi health-kpi-ok"><span class="health-kpi-n">{{ summary.checks_passed or 0 }}</span><span class="health-kpi-l">passed</span></div>
-      <div class="health-kpi health-kpi-exc"><span class="health-kpi-n">{{ summary.checks_exception or 0 }}</span><span class="health-kpi-l">exception</span></div>
-      <div class="health-kpi health-kpi-err"><span class="health-kpi-n">{{ summary.checks_error or 0 }}</span><span class="health-kpi-l">error</span></div>
-      <div class="health-kpi health-kpi-na"><span class="health-kpi-n">{{ summary.checks_not_applicable or 0 }}</span><span class="health-kpi-l">n/a</span></div>
-    </div>
-  </header>
+  {% call page.facts() %}
+    {{ page.fact("Checks", summary.checks_total or 0) }}
+    {{ page.fact("Passed", summary.checks_passed or 0) }}
+    {{ page.fact("Failed", failed) }}
+    {% if broken %}{{ page.fact("Could not run", broken) }}{% endif %}
+    {% if summary.checks_not_applicable %}{{ page.fact("Not applicable", summary.checks_not_applicable) }}{% endif %}
+    {% call page.fact("Made") %}{{ page.when(report.generated_at, empty="Not known") }}{% endcall %}
+  {% endcall %}
 
-  {# ---- Clickable body: left nav tree | right detail ---- #}
-  <div class="health-report-body">
-    <nav class="health-nav" aria-label="Checks by part">
-      {% for part, part_checks in parts.items() %}
-      <div class="health-nav-group">
-        <div class="health-nav-part small mono">{{ part }}</div>
-        <ul class="health-nav-list">
-          {% for check in part_checks %}
-          <li>
-            <a class="health-nav-link health-status-{{ check.status }}"
-               href="#check-{{ check.id | replace('.', '_') }}"
-               data-check-id="{{ check.id }}">
-              <span class="check-badge check-badge-{{ check.status }}">{{ check.status }}</span>
-              <span class="mono small">{{ check.name }}</span>
-              {% if check.exception_count %}
-              <span class="check-row-exc">{{ check.exception_count }}</span>
-              {% endif %}
-            </a>
-          </li>
+  {% for state, ended in (("error", "could not run"), ("exception", "failed"), ("passed", "passed"),
+                          ("not_applicable", "not applicable"), ("skipped", "skipped")) %}
+  {% set group = checks | selectattr("status", "equalto", state) | list %}
+  {% if group %}
+  {% call page.section(group | length | plural("check") ~ " " ~ ended,
+                       help_text="A blocker means: do not release the data. A warning: have a look first." if state == "exception" else "") %}
+    {% call page.folds(attrs={"data-checks": state}) %}
+    {% for check in group %}
+      {% set anchor = "check-" ~ check.id | replace(".", "_") %}
+      {% set title = (check.name | lower if check.name is upper and " " not in check.name else check.name) | label %}
+      {% set where = [check.part | default("Other", true) | label] %}
+      {% if check.edc_table %}{% set where = where + [check.edc_table] %}{% endif %}
+      {% set how_bad = page.badge(check.severity | default("warning", true) | label, "severity-" ~ levels.get(check.severity, "ok")) if state == "exception" else "" %}
+      {% call page.fold(title, sub=check.description, meta=where | join(", "), badge=how_bad, id=anchor, item=check.id) %}
+        {% if check.error %}<p class="flash error pg-wrap">{{ check.error }}</p>{% endif %}
+        {% set found = check.metrics | sort(attribute="exception_flag", reverse=True) %}
+        {% if found %}
+        {% set columns = found | selectattr("details") | selectattr("details.column") | list %}
+        {% set limits = found | rejectattr("metric", "yes_or_no") | rejectattr("threshold_num", "none") | list %}
+        {% set measured %}What was measured{% if check.doc_interpretation %} {{ help.tip(check.doc_interpretation, label="How to read it") }}{% endif %}{% endset %}
+        {% call page.table(["Table"] + (["Column"] if columns else []) + [measured, "Result"] + (["Limit"] if limits else []) + ([""] if state == "exception" else []),
+                           label=title, tall=True) %}
+          {% for m in found %}
+          {% set flag = m.metric is yes_or_no %}
+          <tr{% if m.exception_flag %} class="is-bad"{% endif %}>
+            <td>{{ m.source_table or "All" }}</td>
+            {% if columns %}<td>{{ (m.details or {}).column or "" }}</td>{% endif %}
+            <td title="{{ m.metric }}">{{ (m.metric[:-5] if flag else m.metric) | label }}</td>
+            <td>{{ (("Yes" if m.value_num else "No") if flag else m.value_num | number) if m.value_num is not none else (m.value_str or "") }}</td>
+            {% if limits %}<td>{{ m.threshold_num | number if m.threshold_num is not none and not flag }}</td>{% endif %}
+            {% if state == "exception" %}<td>{% if m.exception_flag %}{{ page.badge("Failed", "severity-error") }}{% endif %}</td>{% endif %}
+          </tr>
           {% endfor %}
-        </ul>
-      </div>
-      {% endfor %}
-    </nav>
-
-    <div class="health-detail" aria-live="polite">
-      {% for check in checks %}
-      <section class="health-check-card health-status-{{ check.status }}"
-               id="check-{{ check.id | replace('.', '_') }}">
-        <header class="health-check-head">
-          <span class="check-badge check-badge-{{ check.status }}">{{ check.status }}</span>
-          <h2 class="mono">{{ check.name }}{% if check.description or check.doc_interpretation %} {% call help.tip_block(label="About this check") %}{{ check.description }}{% if check.doc_interpretation %}<br><br><strong>Interpretation.</strong> {{ check.doc_interpretation }}{% endif %}{% endcall %}{% endif %}</h2>
-          <span class="small health-check-id mono">{{ check.id }}</span>
-          {% if check.edc_table %}<span class="small">{{ check.edc_table }}</span>{% endif %}
-        </header>
-        {% if check.error %}
-        <p class="flash error mono small">{{ check.error }}</p>
-        {% endif %}
-
-        {% if check.metrics %}
-        <table class="health-metric-table">
-          <thead>
-            <tr>
-              <th>Source table</th><th>Metric</th><th>Value</th>
-              <th>Threshold</th><th>Detail</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for m in check.metrics %}
-            <tr class="{{ 'health-metric-exc' if m.exception_flag else '' }}">
-              <td class="mono small">{{ m.source_table or "—" }}</td>
-              <td class="mono small">{{ m.metric }}</td>
-              <td class="mono small">
-                {%- if m.value_num is not none -%}{{ m.value_num }}
-                {%- elif m.value_str is not none -%}{{ m.value_str }}
-                {%- else -%}—{%- endif -%}
-              </td>
-              <td class="mono small">{{ m.threshold_num if m.threshold_num is not none else "—" }}</td>
-              <td class="mono small">
-                {%- if m.details and m.details.column -%}{{ m.details.column }}{%- endif -%}
-                {%- if m.exception_flag %} <span class="check-badge check-badge-exception">exception</span>{% endif -%}
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+        {% endcall %}
         {% else %}
-        <p class="small mono">no metrics emitted</p>
+        <p class="pg-none">This check measured nothing.</p>
         {% endif %}
-      </section>
-      {% endfor %}
-    </div>
-  </div>
+      {% endcall %}
+    {% endfor %}
+    {% endcall %}
+  {% endcall %}
+  {% endif %}
+  {% endfor %}
 
-  <p class="small">
-    <a class="mono" href="/api/v1/runs/{{ instance_id }}/report">raw report JSON &rarr;</a>
-  </p>
+  {% call page.section("Details") %}
+    {{ page.kv([("Data model", report.cdm),
+                ("Reads", report.batch_id, "The exact place the input was read from."),
+                ("Results table", report.results_uri, "Every measure of this report, as a table."),
+                ("Run id", instance_id)]) }}
+  {% endcall %}
 </section>
-
-{# Nav-link highlight on click; smooth scroll is handled by the anchor. #}
-<script>
-  (function () {
-    var links = document.querySelectorAll(".health-nav-link");
-    links.forEach(function (a) {
-      a.addEventListener("click", function () {
-        links.forEach(function (x) { x.classList.remove("is-active"); });
-        a.classList.add("is-active");
-      });
-    });
-  })();
-</script>
 {% endblock %}

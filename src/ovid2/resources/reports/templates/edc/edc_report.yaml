@@ -1,0 +1,1374 @@
+name: PCORnet EDC report
+description: >-
+  The full EDC report: exception summary, Tables IA to VC and trend charts.
+layout:
+  v: 1
+  title: PCORnet Empirical Data Curation Report
+  theme: edc_classic
+  page: {size: letter, orientation: landscape}
+  options: {small_cell_threshold: 0, show_provenance: false, show_toc: false}
+  sections:
+  - id: toc
+    title: PCORnet Empirical Data Curation Report Table of Contents
+    description: >-
+      This report is derived from the results of the data curation query. This query package fully characterizes all CDM v7.0 tables. Please refer
+      to the PCORnet Empirical Data Curation Report v7.03 Specifications for additional details about this report.
+    page_break_before: false
+    blocks:
+    - {id: run_facts, type: text, text_ref: run_facts}
+    - id: contents
+      type: chart
+      chart: table
+      dataset: contents
+      params:
+        columns: [section, table, description, checks]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: section, width: 2, align: left}
+        - {column: table, width: 0.8, align: left}
+        - {column: description, width: 4.6, align: left}
+        - {column: checks, width: 1.3, align: left}
+      caption: >-
+        REPORT_RUN_DATE is the date the EDC report was run. QUERY_RUN_DATE is the date the data curation query was run. MAXIMUM_TABLE_REFRESH_DATE
+        is derived from the HARVEST table. The LOOKBACK_DATE is the earliest date eligible for inclusion in the query results. CDM_VERSION is
+        from the HARVEST table.
+  - id: dc_summary
+    title: Data Check Exception Summary
+    description: >-
+      This table summarizes conformance with PCORnet Data Checks v20. Exceptions to required data checks are highlighted in red and must be corrected
+      before returning results. Exceptions to investigative data checks are highlighted in blue and must be investigated and explained in the
+      ETL ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: check_summary
+      type: chart
+      chart: table
+      dataset: check_summary
+      params:
+        columns: [check, table, description, category, type, exception, network]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: check, width: 0.95, align: left}
+        - {column: table, width: 0.85, align: left}
+        - {column: description, width: 4.6, align: left}
+        - {column: category, width: 1.6, align: left}
+        - {column: type, width: 1, align: left}
+        - {column: exception, width: 0.85, align: center, flag: flag}
+        - {column: network, width: 0.9, align: center, blank: '---', hide_empty: true}
+      caption: >-
+        (a) Can be detected by CDM Diagnostic Query. (b) Non-conforming values in most fields can be detected by the Value Set Conformance Query.
+        (c) Can be detected by the Potential Code Errors Query.
+    - {id: network, type: text, text_ref: network}
+    - {id: not_run, type: text, text_ref: not_run}
+  - id: table_ia
+    title: Table IA. Demographic Summary
+    description: >-
+      This table contains general descriptive information about the patients in the DEMOGRAPHIC table. These patients may or may not be represented
+      in other CDM tables.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: demographics
+      type: chart
+      chart: table
+      dataset: demographics
+      params:
+        columns: [label, n, pct, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        level_by: level
+        column_options:
+        - {column: label, width: 4, align: left, title: ' '}
+        - {column: n, width: 1, align: center, format: integer}
+        - {column: pct, width: 0.7, align: center, format: decimals_1}
+        - {column: source, width: 1.8, align: left}
+      caption: >-
+        The four 'flavors of null' defined in the CDM are combined in the missing categories shown here, but details are available in the source
+        tables. Age is calculated as current age or age at death if death date is known. If multiple death records exist, the earlier death date
+        is used. Race/Ethnicity percentages are shares of the patients who gave an answer.
+  - id: table_ib
+    title: Table IB. Potential Pools of Patients
+    description: >-
+      This table illustrates the number of patients meeting different inclusion criteria and supports Data Check 2.09 (Less than 80% of patients
+      with a face-to-face encounter during the past 5 years have at least 1 face-to-face diagnosis and 1 vital measurement), Data Check 3.04 (less
+      than 50% of patients with encounters have DIAGNOSIS records), Data Check 3.05 (less than 50% of patients with encounters have PROCEDURES
+      records) and Data Check 3.18 (less than 80% of patients with a face to face visit in the past 5 years have ADDRESS_ZIP5 and COUNTY_FIPS
+      address data for their current physical address). Data check exceptions to 3.04 and 3.05 are highlighted in red and must be corrected; data
+      check exceptions to 2.09 and 3.18 are highlighted in blue and must be explained in the ETL ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: pools
+      type: chart
+      chart: table
+      dataset: pools
+      params:
+        columns: [label, description, n, share, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: label, width: 2.4, align: left}
+        - {column: description, width: 4, align: left}
+        - {column: n, width: 1, align: center, format: integer, title: Result, flag: flag}
+        - {column: share, width: 0.7, align: center, flag: flag}
+        - {column: source, width: 1.6, align: left}
+  - id: table_ic
+    title: Table IC. Height, Weight, and Body Mass Index
+    description: This table contains descriptive statistics and frequencies of VITAL measurements.
+    page_break_before: true
+    blocks:
+    - id: body_measures
+      type: chart
+      chart: table
+      dataset: body_measures
+      params:
+        columns: [label, n, pct, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        level_by: level
+        column_options:
+        - {column: label, width: 4, align: left, title: ' '}
+        - {column: n, width: 1, align: center, format: integer, title: Result}
+        - {column: pct, width: 0.7, align: center, format: decimals_1}
+        - {column: source, width: 1.8, align: left}
+  - id: table_id
+    title: Table ID. Records, Refresh Dates, Patients, Encounters, and Date Ranges by Table
+    description: >-
+      This table displays record counts and refresh dates for all populated tables, and summary counts and date ranges for the characterized data.
+      The characterized data may be a subset of all data for all tables except for DEMOGRAPHIC, DEATH_CAUSE, HASH_TOKEN, LAB_HISTORY, LDS_ADDRESS_HISTORY,
+      and PROVIDER. Differences are due to the lookback date restriction and/or the exclusion of LOINC codes that may contain PII from the OBS_CLIN,
+      OBS_GEN, LAB_RESULT_CM and PRO_CM tables. These data support Data Check 1.18 (table refresh dates are not documented). Data check exceptions
+      are highlighted in red and must be corrected.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: records_by_table
+      type: chart
+      chart: table
+      dataset: records_by_table
+      params:
+        columns: [table, all_records, refresh_date, records, patients, encounters, field, p5, p95, source]
+        zebra: false
+        max_rows: 400
+        blank: '---'
+        column_options:
+        - {column: table, width: 1.7, align: left}
+        - {column: all_records, width: 1.05, align: center, format: integer}
+        - {column: refresh_date, width: 1, align: center, flag: flag}
+        - {column: records, width: 1.05, align: center, format: integer}
+        - {column: patients, width: 0.95, align: center, format: integer}
+        - {column: encounters, width: 1, align: center, format: integer}
+        - {column: field, width: 1.75, align: left}
+        - {column: p5, width: 0.85, align: center}
+        - {column: p95, width: 0.85, align: center}
+        - {column: source, width: 1.35, align: left}
+        column_groups:
+        - {title: All Data, columns: [all_records, refresh_date]}
+        - {title: Characterized Data, columns: [records, patients, encounters]}
+        - {title: Characterized Data Range, columns: [field, p5, p95]}
+      caption: >-
+        ^The lookback date for ENROLLMENT considers either ENR_START_DATE or ENR_END_DATE, but only ENR_START_DATE is displayed here. In the All
+        Data columns, records come from the DATAMART_ALL dataset and Refresh Date comes from the XTBL_L3_REFRESH_DATE dataset. Records are the
+        sum of ALL_N and NULL_N for the field which is the primary key for the table. Patients are DISTINCT_N for the PATID field. Encounters
+        are DISTINCT_N for the ENCOUNTERID field.
+  - id: table_ie
+    title: Table IE. Records Per Table By Encounter Type
+    description: >-
+      This table contains record counts by encounter type for the ENCOUNTER, DIAGNOSIS, LAB_RESULT_CM, PROCEDURES and VITAL tables.
+    page_break_before: true
+    blocks:
+    - id: by_encounter_type
+      type: chart
+      chart: table
+      dataset: by_encounter_type
+      params:
+        columns: [encounter_type, encounter, encounter_pct, diagnosis, diagnosis_pct, lab, lab_pct, procedures, procedures_pct, vital, vital_pct]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: encounter_type, width: 2.4, align: left}
+        - {column: encounter, width: 1.05, align: center, format: integer}
+        - {column: encounter_pct, width: 0.55, align: center, format: decimals_1}
+        - {column: diagnosis, width: 1.05, align: center, format: integer}
+        - {column: diagnosis_pct, width: 0.55, align: center, format: decimals_1}
+        - {column: lab, width: 1.05, align: center, format: integer}
+        - {column: lab_pct, width: 0.55, align: center, format: decimals_1}
+        - {column: procedures, width: 1.05, align: center, format: integer}
+        - {column: procedures_pct, width: 0.55, align: center, format: decimals_1}
+        - {column: vital, width: 1.05, align: center, format: integer}
+        - {column: vital_pct, width: 0.55, align: center, format: decimals_1}
+        column_groups:
+        - {title: ENCOUNTER (ENC_L3_ENCTYPE), columns: [encounter, encounter_pct]}
+        - {title: DIAGNOSIS (DIA_L3_ENCTYPE), columns: [diagnosis, diagnosis_pct]}
+        - {title: LAB_RESULT_CM (XTBL_L3_LAB_ENCTYPE), columns: [lab, lab_pct]}
+        - {title: PROCEDURES (PRO_L3_ENCTYPE), columns: [procedures, procedures_pct]}
+        - {title: VITAL (XTBL_L3_VIT_ENCTYPE), columns: [vital, vital_pct]}
+  - id: table_if
+    title: Table IF. Date Obfuscation or Imputation
+    description: >-
+      This table contains information about the presence of date obfuscation or imputation. Imputed or obfuscated dates are important to consider
+      when interpreting results. The use of date obfuscation is highlighted in orange.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: date_management
+      type: chart
+      chart: table
+      dataset: date_management
+      params:
+        columns: [table, field, management, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 1, align: left}
+        - {column: field, width: 2.4, align: left}
+        - {column: management, width: 2.6, align: left, flag: flag}
+        - {column: source, width: 1.8, align: left}
+      caption: Details regarding the type of obfuscation or imputation are available in the source data.
+  - id: chart_ia
+    title: Chart IA. Trend in Vital Measures by Measurement Date, Past 5 Years
+    description: >-
+      This chart illustrates relative changes over time in the number of records found in the VITAL table. For all charts, the X-axis is the 60
+      months prior to the maximum refresh date. Monthly record counts were standardized over the period shown to have a mean of 0 and a standard
+      deviation of 1. The y-axis reflects the deviation in each month's count from the mean. A value above 0 indicates an above-average number
+      of records; a value below 0 indicates a below-average number of records. Significant inflection points and other unexpected patterns should
+      be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: trend_vital
+      type: chart
+      chart: line
+      dataset: trend_vital
+      params: {x: month, x_dates: month, y: z_score, x_title: MEASURE_DATE, y_title: z scores, zero_line: true}
+  - id: chart_ib
+    title: Chart IB. Trend in Encounters by Admit Date and Encounter Type, Past 5 Years
+    description: >-
+      This 3 panel chart illustrates relative changes over time in the number of records per encounter type found in the ENCOUNTER table by admit
+      date. The first panel includes AV, OA, and TH encounter types; the second panel includes ED, EI and IP encounter types, and the third panel
+      includes IS, IC, and OS encounter types. For all charts, the X-axis is the 60 months prior to the maximum refresh date. Monthly record counts
+      were standardized over the period shown to have a mean of 0 and a standard deviation of 1. The y-axis reflects the deviation in each month's
+      count from the mean. A value above 0 indicates an above-average number of records; a value below 0 indicates a below-average number of records.
+      Significant inflection points and other unexpected patterns should be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: trend_encounter_1
+      type: chart
+      chart: line
+      dataset: trend_encounter
+      title: AV, OA and TH encounters
+      filters:
+      - {field: code, op: in, value: [AV, OA, TH]}
+      params: {x: month, x_dates: month, y: z_score, series: series, x_title: ADMIT_DATE, y_title: z scores, zero_line: true, height: 230}
+    - id: trend_encounter_2
+      type: chart
+      chart: line
+      dataset: trend_encounter
+      title: ED, EI and IP encounters
+      filters:
+      - {field: code, op: in, value: [ED, EI, IP]}
+      params: {x: month, x_dates: month, y: z_score, series: series, x_title: ADMIT_DATE, y_title: z scores, zero_line: true, height: 230}
+    - id: trend_encounter_3
+      type: chart
+      chart: line
+      dataset: trend_encounter
+      title: IC, IS and OS encounters
+      filters:
+      - {field: code, op: in, value: [IC, IS, OS]}
+      params: {x: month, x_dates: month, y: z_score, series: series, x_title: ADMIT_DATE, y_title: z scores, zero_line: true, height: 230}
+  - id: chart_ic
+    title: Chart IC. Trend in Institutional Encounters by Discharge Date and Encounter Type, Past 5 Years
+    description: >-
+      This chart illustrates relative changes over time in the number of records for IP, IS, and EI encounter types found in the ENCOUNTER table
+      by discharge date. For all charts, the X-axis is the 60 months prior to the maximum refresh date. Monthly record counts were standardized
+      over the period shown to have a mean of 0 and a standard deviation of 1. The y-axis reflects the deviation in each month's count from the
+      mean. A value above 0 indicates an above-average number of records; a value below 0 indicates a below-average number of records. Significant
+      inflection points and other unexpected patterns should be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: trend_discharge
+      type: chart
+      chart: line
+      dataset: trend_discharge
+      params: {x: month, x_dates: month, y: z_score, series: series, x_title: DISCHARGE_DATE, y_title: z scores, zero_line: true}
+  - id: chart_id
+    title: Chart ID. Trend in Lab Results by Result Date, Past 5 Years
+    description: >-
+      This chart illustrates relative changes over time in the number of records found in the LAB_RESULT_CM table. For all charts, the X-axis
+      is the 60 months prior to the maximum refresh date. Monthly record counts were standardized over the period shown to have a mean of 0 and
+      a standard deviation of 1. The y-axis reflects the deviation in each month's count from the mean. A value above 0 indicates an above-average
+      number of records; a value below 0 indicates a below-average number of records. Significant inflection points and other unexpected patterns
+      should be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: trend_lab
+      type: chart
+      chart: line
+      dataset: trend_lab
+      params: {x: month, x_dates: month, y: z_score, x_title: RESULT_DATE, y_title: z scores, zero_line: true}
+  - id: chart_ie
+    title: Chart IE. Trend in Prescribed Medications by Rx Order Date, Past 5 Years
+    description: >-
+      This chart illustrates relative changes over time in the number of records found in the PRESCRIBING table. For all charts, the X-axis is
+      the 60 months prior to the maximum refresh date. Monthly record counts were standardized over the period shown to have a mean of 0 and a
+      standard deviation of 1. The y-axis reflects the deviation in each month's count from the mean. A value above 0 indicates an above-average
+      number of records; a value below 0 indicates a below-average number of records. Significant inflection points and other unexpected patterns
+      should be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: trend_prescribing
+      type: chart
+      chart: line
+      dataset: trend_prescribing
+      params: {x: month, x_dates: month, y: z_score, x_title: RX_ORDER_DATE, y_title: z scores, zero_line: true}
+  - id: chart_if
+    title: Chart IF. Trend in Dispensed Medications by Dispense Date, Past 5 Years
+    description: >-
+      This chart illustrates relative changes over time in the number of records found in the DISPENSING table. For all charts, the X-axis is
+      the 60 months prior to the maximum refresh date. Monthly record counts were standardized over the period shown to have a mean of 0 and a
+      standard deviation of 1. The y-axis reflects the deviation in each month's count from the mean. A value above 0 indicates an above-average
+      number of records; a value below 0 indicates a below-average number of records. Significant inflection points and other unexpected patterns
+      should be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: trend_dispensing
+      type: chart
+      chart: line
+      dataset: trend_dispensing
+      params: {x: month, x_dates: month, y: z_score, x_title: DISPENSE_DATE, y_title: z scores, zero_line: true}
+  - id: chart_ig
+    title: Chart IG. Trend in Administered Medications by Start Date, Past 5 Years
+    description: >-
+      This chart illustrates relative changes over time in the number of records found in the MED_ADMIN table. For all charts, the X-axis is the
+      60 months prior to the maximum refresh date. Monthly record counts were standardized over the period shown to have a mean of 0 and a standard
+      deviation of 1. The y-axis reflects the deviation in each month's count from the mean. A value above 0 indicates an above-average number
+      of records; a value below 0 indicates a below-average number of records. Significant inflection points and other unexpected patterns should
+      be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: trend_med_admin
+      type: chart
+      chart: line
+      dataset: trend_med_admin
+      params: {x: month, x_dates: month, y: z_score, x_title: START_DATE, y_title: z scores, zero_line: true}
+  - id: chart_ih
+    title: Chart IH. Trend in Condition Records by Report Date, Past 5 Years
+    description: >-
+      This chart illustrates relative changes over time in the number of records found in the CONDITION table. For all charts, the X-axis is the
+      60 months prior to the maximum refresh date. Monthly record counts were standardized over the period shown to have a mean of 0 and a standard
+      deviation of 1. The y-axis reflects the deviation in each month's count from the mean. A value above 0 indicates an above-average number
+      of records; a value below 0 indicates a below-average number of records. Significant inflection points and other unexpected patterns should
+      be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: trend_condition
+      type: chart
+      chart: line
+      dataset: trend_condition
+      params: {x: month, x_dates: month, y: z_score, x_title: REPORT_DATE, y_title: z scores, zero_line: true}
+  - id: chart_ii
+    title: Chart II. Trend in Death Records by Death Date and Source, Past 5 Years
+    description: >-
+      This chart illustrates relative changes over time in the number of records per death source found in the DEATH table. For all charts, the
+      X-axis is the 60 months prior to the maximum refresh date. Monthly record counts were standardized over the period shown to have a mean
+      of 0 and a standard deviation of 1. The y-axis reflects the deviation in each month's count from the mean. A value above 0 indicates an
+      above-average number of records; a value below 0 indicates a below-average number of records. Significant inflection points and other unexpected
+      patterns should be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: trend_death
+      type: chart
+      chart: line
+      dataset: trend_death
+      params: {x: month, x_dates: month, y: z_score, series: series, x_title: DEATH_DATE, y_title: z scores, zero_line: true}
+  - id: chart_ij
+    title: Chart IJ. Trend in Immunization Records by Vx Record Date, Past 5 Years
+    description: >-
+      This chart illustrates relative changes over time in the number of records found in the IMMUNIZATION table. For all charts, the X-axis is
+      the 60 months prior to the maximum refresh date. Monthly record counts were standardized over the period shown to have a mean of 0 and a
+      standard deviation of 1. The y-axis reflects the deviation in each month's count from the mean. A value above 0 indicates an above-average
+      number of records; a value below 0 indicates a below-average number of records. Significant inflection points and other unexpected patterns
+      should be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: trend_immunization
+      type: chart
+      chart: line
+      dataset: trend_immunization
+      params: {x: month, x_dates: month, y: z_score, x_title: VX_RECORD_DATE, y_title: z scores, zero_line: true}
+  - id: chart_ik
+    title: Chart IK. Trend in Clinical Observation Records by Start Date, Past 5 Years
+    description: >-
+      This chart illustrates relative changes over time in the number of records found in the OBS_CLIN table. For all charts, the X-axis is the
+      60 months prior to the maximum refresh date. Monthly record counts were standardized over the period shown to have a mean of 0 and a standard
+      deviation of 1. The y-axis reflects the deviation in each month's count from the mean. A value above 0 indicates an above-average number
+      of records; a value below 0 indicates a below-average number of records. Significant inflection points and other unexpected patterns should
+      be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: trend_obs_clin
+      type: chart
+      chart: line
+      dataset: trend_obs_clin
+      params: {x: month, x_dates: month, y: z_score, x_title: OBSCLIN_START_DATE, y_title: z scores, zero_line: true}
+  - id: chart_il
+    title: Chart IL. Trend in General Observation Records by Start Date, Past 5 Years
+    description: >-
+      This chart illustrates relative changes over time in the number of records found in the OBS_GEN table. For all charts, the X-axis is the
+      60 months prior to the maximum refresh date. Monthly record counts were standardized over the period shown to have a mean of 0 and a standard
+      deviation of 1. The y-axis reflects the deviation in each month's count from the mean. A value above 0 indicates an above-average number
+      of records; a value below 0 indicates a below-average number of records. Significant inflection points and other unexpected patterns should
+      be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: trend_obs_gen
+      type: chart
+      chart: line
+      dataset: trend_obs_gen
+      params: {x: month, x_dates: month, y: z_score, x_title: OBSGEN_START_DATE, y_title: z scores, zero_line: true}
+  - id: table_iia
+    title: Table IIA. Primary Key Errors
+    description: >-
+      This table shows the required primary key definitions and supports Data Check 1.05 (primary key definition errors). Data check exceptions
+      are highlighted in red and must be corrected.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: primary_keys
+      type: chart
+      chart: table
+      dataset: primary_keys
+      params:
+        columns: [table, definition, exception, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 1.7, align: left}
+        - {column: definition, width: 4.4, align: left}
+        - {column: exception, width: 1.2, align: center, flag: flag}
+        - {column: source, width: 1.8, align: left}
+      caption: >-
+        The data checking logic is that the count of all records (ALL_N) and distinct records for the variable of interest (DISTINCT_N) must match.
+  - id: table_iib
+    title: Table IIB. Values Outside of CDM Specifications
+    description: >-
+      This table lists the fields with pre-defined value sets that hold other values and supports Data Check 1.06 (required fields contain values
+      outside of data model specifications). Data check exceptions are highlighted in red and must be corrected.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: outside_values
+      type: chart
+      chart: table
+      dataset: outside_values
+      params:
+        columns: [table, field, records, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 2.6, align: left}
+        - {column: field, width: 2.2, align: left}
+        - {column: records, width: 1.6, align: center, format: integer, flag: flag}
+        - {column: source, width: 1.8, align: left}
+  - id: table_iic
+    title: Table IIC. Non-Permissible Missing Values
+    description: >-
+      This table lists the fields which are required to be populated, as defined by the table constraints in the CDM, and have missing values.
+      It supports Data Check 1.07 (required fields have non-permissible missing values). Data check exceptions are highlighted in red and must
+      be corrected.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: missing_required
+      type: chart
+      chart: table
+      dataset: missing_required
+      params:
+        columns: [table, field, records, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 2.6, align: left}
+        - {column: field, width: 2.2, align: left}
+        - {column: records, width: 1.6, align: center, format: integer, flag: flag}
+        - {column: source, width: 1.8, align: left}
+  - id: table_iid
+    title: Table IID. Diagnostic Errors
+    description: >-
+      This table illustrates exceptions to Data Checks 1.01 (required tables are not present), 1.02 (required tables are not populated), 1.03
+      (required fields are not present), 1.04 (required fields do not conform to data model specifications for data type, length, or name), 1.15
+      (fields with undefined lengths that are present in more than one table do not have harmonized field lengths), 1.17 (Zip codes in the ENCOUNTER
+      or LDS_ADDRESS_HISTORY table do not conform to expected values), 1.21 (STATE_FIPS, COUNTY_FIPS and RUCA_ZIP fields do not conform to the
+      expected content) and 1.22 (patients have multiple current physical addresses in the LDS_ADDRESS_HISTORY table). Data check exceptions are
+      highlighted in red and must be corrected.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: diagnostics
+      type: chart
+      chart: table
+      dataset: diagnostics
+      params:
+        columns: [check, description, exception, tables, fields, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: check, width: 0.6, align: left}
+        - {column: description, width: 2.6, align: left}
+        - {column: exception, width: 3.4, align: left}
+        - {column: tables, width: 1.2, align: left, flag: flag}
+        - {column: fields, width: 1.2, align: left, flag: flag}
+        - {column: source, width: 1.3, align: left}
+      caption: >-
+        Diagnostic checks are performed on all CDM tables and fields. Field lengths exist only in SAS files, so checks on them are not run here.
+  - id: table_iie
+    title: Table IIE. Orphan Records, Replication Errors, Encounter Duplication and Hash Token Duplication
+    description: >-
+      This table illustrates exceptions to Data Checks 1.08 (tables contain orphan PATIDs), 1.09 (tables contain orphan ENCOUNTERIDs for more
+      than 5% of records), 1.10 (replication errors between the ENCOUNTER, PROCEDURES and DIAGNOSIS tables), 1.11 (more than 5% of encounters
+      are assigned to more than one patient), 1.12 (tables contain orphan PROVIDERIDs), 1.14 (patients are missing from HASH_TOKEN), and 1.19
+      (more than 10% of hash tokens are assigned to multiple patients). Orphan PATIDs are not present in the DEMOGRAPHIC table. Orphan ENCOUNTERIDs
+      are not present in the ENCOUNTER table. Orphan PROVIDERIDs are not present in the PROVIDER table. Replication errors are ENCOUNTERIDs in
+      the DIAGNOSIS or PROCEDURES table where the encounter type or admit date does not match the corresponding value in the ENCOUNTER table.
+      Data check exceptions to 1.14 and 1.19 are highlighted in blue and must be explained in the ETL ADD; all other data check exceptions are
+      highlighted in red and must be corrected.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: relations
+      type: chart
+      chart: table
+      dataset: relations
+      params:
+        columns: [check, description, exception, tables, fields, count, pct, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: check, width: 0.6, align: left}
+        - {column: description, width: 1.5, align: left}
+        - {column: exception, width: 2.7, align: left}
+        - {column: tables, width: 1.35, align: left}
+        - {column: fields, width: 1.25, align: left}
+        - {column: count, width: 0.8, align: center, format: integer, flag: flag}
+        - {column: pct, width: 0.55, align: center, format: decimals_1, flag: flag}
+        - {column: source, width: 1.9, align: left}
+      caption: >-
+        For Data Checks 1.08, 1.09, 1.11 and 1.12, the count is the number of distinct IDs with an exception. For Data Check 1.10, the count is
+        the number of records with replication errors. For Data Check 1.19, the count is the number of valid records (i.e. where the token is
+        not an error code) where the tokens are not distinct. Percent is the number of distinct IDs with exceptions (shown) divided by the total
+        distinct IDs in the table (not shown). Source tables include all potential source tables for the data check calculations.
+  - id: table_iif
+    title: Table IIF. Potential Code Errors
+    description: >-
+      This table illustrates exceptions to Data Check 1.13 (more than 5% of CPT, ICD, LOINC, NDC, RXCUI, or SNOMED codes do not conform to the
+      expected length or content) and 1.16 (laboratory results or clinical observations are recorded in the wrong table). Results will be displayed
+      for the code types observed in the data. Exceptions to Data Check 1.13 are highlighted in red and must be corrected. The CDM specification
+      provides guidance on addressing potential code type errors (see General Implementation Guidance issue #5). Exceptions to Data Check 1.16
+      are highlighted in blue and must be explained in the ETL ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: code_errors
+      type: chart
+      chart: table
+      dataset: code_errors
+      params:
+        columns: [table, code_type, codes, records, bad, bad_pct, misplaced, misplaced_pct]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 1.6, align: left}
+        - {column: code_type, width: 0.6, align: center}
+        - {column: codes, width: 0.9, align: center, format: integer}
+        - {column: records, width: 1.1, align: center, format: integer}
+        - {column: bad, width: 1.1, align: center, format: integer}
+        - {column: bad_pct, width: 1.3, align: center, format: decimals_2, flag: flag}
+        - {column: misplaced, width: 1, align: center, format: integer}
+        - {column: misplaced_pct, width: 1.3, align: center, format: decimals_2, flag: misplaced_flag}
+      caption: >-
+        For SNOMED codes in the OBS_CLIN table, the same OBSCLINID will count as two records if OBSCLIN_TYPE='SM' and OBSCLIN_RESULT_SNOMED is
+        populated.
+  - id: table_iig
+    title: Table IIG. LOINC Panel Codes
+    description: >-
+      This table illustrates exceptions to Data Check 1.20 (more than 5% of LOINC records in the LAB_RESULT_CM, PRO_CM, and OBS_CLIN tables are
+      panel codes). Exceptions are highlighted in blue and must be explained in the ETL ADD.
+    page_break_before: true
+    blocks:
+    - id: panel_codes
+      type: chart
+      chart: table
+      dataset: panel_codes
+      params:
+        columns: [table, field, numerator, denominator, pct, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 1.5, align: left}
+        - {column: field, width: 1.5, align: left}
+        - {column: numerator, width: 1.5, align: center, format: integer, title: LOINC records with a Panel_Type of 'Panel'}
+        - {column: denominator, width: 1.1, align: center, format: integer, title: LOINC records}
+        - {column: pct, width: 1.2, align: center, format: decimals_2, title: '% of LOINC records that are panels', flag: flag}
+        - {column: source, width: 1.8, align: left}
+  - id: table_iiia
+    title: Table IIIA. Future Dates
+    description: >-
+      This table includes most but not all CDM date fields and supports Data Check 2.01 (more than 5% of records have future dates). Future dates
+      are calculated as those with dates occurring after the maximum refresh date. Future dates may be attributable to data entry errors in the
+      source data or ETL errors such as incorrect REFRESH dates or including scheduled appointments in the ENCOUNTER table. Data check exceptions
+      are highlighted in blue and should be investigated and explained in the ETL ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: future_dates
+      type: chart
+      chart: table
+      dataset: future_dates
+      params:
+        columns: [table, field, numerator, denominator, pct, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 1.7, align: left}
+        - {column: field, width: 2, align: left}
+        - {column: numerator, width: 1, align: center, format: integer}
+        - {column: denominator, width: 1.1, align: center, format: integer}
+        - {column: pct, width: 0.8, align: center, format: decimals_2, flag: flag}
+        - {column: source, width: 1.4, align: left}
+        column_groups:
+        - {title: Records with future dates, columns: [numerator, denominator, pct]}
+      caption: >-
+        The numerator is the number of records with dates after the maximum DataMart refresh date (see REFRESH_MAX in the XTBL_L3_METADATA dataset).
+        The denominator is the number of records with a populated date.
+  - id: table_iiib
+    title: Table IIIB. Records With Extreme Values
+    description: >-
+      This table supports Data Check 2.02 (more than 10% of records fall into the lowest or highest categories of age, height, weight, diastolic
+      blood pressure, systolic blood pressure, or dispensed days supply). A high percentage of records in these categories may signal incorrect
+      measurement units. Exceptions for blood pressure measures are expected for primarily pediatric populations. Data check exceptions are highlighted
+      in blue and should be investigated and explained in the ETL ADD.
+    page_break_before: true
+    blocks:
+    - id: extremes
+      type: chart
+      chart: table
+      dataset: extremes
+      params:
+        columns: [table, field, low, high, records, low_n, low_pct, high_n, high_pct, median, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 1.3, align: left}
+        - {column: field, width: 1.5, align: left}
+        - {column: low, width: 0.9, align: left}
+        - {column: high, width: 0.9, align: left}
+        - {column: records, width: 1.1, align: center, format: integer}
+        - {column: low_n, width: 0.8, align: center, format: integer}
+        - {column: low_pct, width: 0.5, align: center, format: decimals_1, flag: low_flag}
+        - {column: high_n, width: 0.8, align: center, format: integer}
+        - {column: high_pct, width: 0.5, align: center, format: decimals_1, flag: high_flag}
+        - {column: median, width: 0.7, align: center, format: integer, blank: n/a}
+        - {column: source, width: 1.9, align: left}
+        column_groups:
+        - {title: Data Check Parameters, columns: [low, high]}
+        - {title: Lowest category, columns: [low_n, low_pct]}
+        - {title: Highest category, columns: [high_n, high_pct]}
+      caption: Table excludes records with values outside of CDM specifications.
+  - id: table_iiic
+    title: Table IIIC. Illogical Dates
+    description: >-
+      This table shows the number of patients who have dates of service in the DEATH, DISPENSING, ENCOUNTER, LAB_RESULT_CM, PRESCRIBING, PROCEDURES,
+      VITAL, MED_ADMIN, OBS_CLIN, or OBS_GEN table which occur before their birth date or after their death date; the number of patients who have
+      procedure or diagnosis dates occurring more than 5 days before the admit date or more than five days after the discharge date for the same
+      encounter; and the number of patients who have a stop date before the start date. The table shows these numbers as a percentage of patients
+      in the ENCOUNTER table. Although some patients may not be included in the ENCOUNTER table, patients with encounters are the most relevant
+      denominator for this table. This table supports Data Check 2.03 (more than 5% of patients have illogical date relationships). Data check
+      exceptions are highlighted in blue and should be investigated and explained in the ETL ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: date_logic
+      type: chart
+      chart: table
+      dataset: date_logic
+      params:
+        columns: [comparison, patients, pct, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: comparison, width: 3.6, align: left}
+        - {column: patients, width: 1, align: center, format: integer}
+        - {column: pct, width: 1.6, align: center, format: decimals_1, flag: flag}
+        - {column: source, width: 2, align: left}
+  - id: table_iiid
+    title: Table IIID. Encounters Per Visit and Per Patient
+    description: >-
+      This table shows the number of encounters, patients, encounters per patient, visits (unique encounters per patient, provider, encounter
+      type, and day), and encounters per visit by encounter type. These data support Data Check 2.04 (the average number of encounters per visit
+      is > 2.0 for inpatient (IP), emergency department (ED), or ED to inpatient (EI) encounters). A high number of encounters per visit may signal
+      potential redundancy or duplication. Data check exceptions are highlighted in blue and should be investigated and explained in the ETL ADD.
+    page_break_before: true
+    blocks:
+    - id: encounters_per_visit
+      type: chart
+      chart: table
+      dataset: encounters_per_visit
+      params:
+        columns: [encounter_type, encounters, patients, per_patient, known, visits, per_visit, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: encounter_type, width: 2.2, align: left}
+        - {column: encounters, width: 1, align: center, format: integer}
+        - {column: patients, width: 0.9, align: center, format: integer}
+        - {column: per_patient, width: 0.9, align: center, format: decimals_1}
+        - {column: known, width: 1.1, align: center, format: integer}
+        - {column: visits, width: 1.4, align: center, format: integer}
+        - {column: per_visit, width: 1.1, align: center, format: decimals_2, flag: flag}
+        - {column: source, width: 1.4, align: left}
+  - id: table_iiig
+    title: Table IIIG. Monthly Record Volume Outliers, Selected Domains
+    description: >-
+      This table displays data check exceptions for Data Check 2.08 (the monthly volume of encounter, diagnosis, procedure, vital, prescribing,
+      or laboratory records is an outlier). Encounter types of interest are AV (Ambulatory Visit), TH (telehealth), ED (Emergency Department),
+      EI (Emergency Department Admit to Inpatient Hospital Stay), and IP (Inpatient Hospital Stay). The Evaluation Window^ is shown in the table.
+      Outliers are identified by computing a Difference Ratio^^ of each month compared to statistics of the previous 12 months. An outlier is
+      defined as 0 records or a Difference Ratio of -7.0 or less. Months are excluded from the data check calculation if (a) the average record
+      count during the previous 12 months was <500 or (b) the standard deviation during the previous 12 months was 0. Where a month in the 60
+      months prior to the end of the Evaluation Window stands out, its volume is drawn in Charts IIIA through IIIG. Data check exceptions are
+      highlighted in blue and should be investigated and explained in the ETL ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: volume_outliers
+      type: chart
+      chart: table
+      dataset: volume_outliers
+      params:
+        columns: [table, window, encounter_type, month, records, average, deviation, ratio, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 1.6, align: left}
+        - {column: window, width: 1.6, align: left}
+        - {column: encounter_type, width: 0.8, align: center}
+        - {column: month, width: 0.9, align: center}
+        - {column: records, width: 0.9, align: center, format: integer}
+        - {column: average, width: 1, align: center, format: integer}
+        - {column: deviation, width: 1, align: center, format: integer}
+        - {column: ratio, width: 0.8, align: center, format: decimals_1, flag: flag}
+        - {column: source, width: 1.8, align: left}
+      caption: >-
+        ^ The Evaluation Window is determined as follows. The most recent twelve months are excluded because they are already evaluated by the
+        data latency checks (Data Checks 3.07 and 3.11). Months prior to the 5th percentile for the Encounter Admission Date, Rx Order Date, Lab
+        Result Date, Med Admin Start Date, Vital Measurement Date, External Meds Record Date and Patient Reported Outcomes Response Date are excluded
+        since volumes may be unstable in these early months. ^^ The Difference Ratio is calculated as the volume in the current month minus the
+        average volume in the previous 12 months divided by the standard deviation during the previous 12 months.
+  - id: chart_iiia
+    title: Chart IIIA. Monthly Record Volume Outliers, Encounters Table
+    description: >-
+      This chart complements the information shown in Table IIIG by displaying the volume of encounters records over time. The X axis is the 60
+      months prior to the end of the evaluation window. Months with a Difference Ratio below -7.0 are marked with a circle.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: outlier_encounter
+      type: chart
+      chart: line
+      dataset: outlier_encounter
+      params: {x: month, x_dates: month, y: records, series: series, x_title: ADMIT_DATE, y_title: Number of records, circle: outlier}
+  - id: chart_iiib
+    title: Chart IIIB. Monthly Record Volume Outliers, Diagnoses Table
+    description: >-
+      This chart complements the information shown in Table IIIG by displaying the volume of diagnoses records over time. The X axis is the 60
+      months prior to the end of the evaluation window. Months with a Difference Ratio below -7.0 are marked with a circle.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: outlier_diagnosis
+      type: chart
+      chart: line
+      dataset: outlier_diagnosis
+      params: {x: month, x_dates: month, y: records, series: series, x_title: ADMIT_DATE, y_title: Number of records, circle: outlier}
+  - id: chart_iiic
+    title: Chart IIIC. Monthly Record Volume Outliers, Procedures Table
+    description: >-
+      This chart complements the information shown in Table IIIG by displaying the volume of procedures records over time. The X axis is the 60
+      months prior to the end of the evaluation window. Months with a Difference Ratio below -7.0 are marked with a circle.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: outlier_procedures
+      type: chart
+      chart: line
+      dataset: outlier_procedures
+      params: {x: month, x_dates: month, y: records, series: series, x_title: ADMIT_DATE, y_title: Number of records, circle: outlier}
+  - id: chart_iiid
+    title: Chart IIID. Monthly Record Volume Outliers, Vitals Table
+    description: >-
+      This chart complements the information shown in Table IIIG by displaying the volume of vitals records over time. The X axis is the 60 months
+      prior to the end of the evaluation window. Months with a Difference Ratio below -7.0 are marked with a circle.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: outlier_vital
+      type: chart
+      chart: line
+      dataset: outlier_vital
+      params: {x: month, x_dates: month, y: records, x_title: MEASURE_DATE, y_title: Number of records, circle: outlier}
+  - id: chart_iiie
+    title: Chart IIIE. Monthly Record Volume Outliers, Prescribing Table
+    description: >-
+      This chart complements the information shown in Table IIIG by displaying the volume of prescribing records over time. The X axis is the
+      60 months prior to the end of the evaluation window. Months with a Difference Ratio below -7.0 are marked with a circle.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: outlier_prescribing
+      type: chart
+      chart: line
+      dataset: outlier_prescribing
+      params: {x: month, x_dates: month, y: records, x_title: RX_ORDER_DATE, y_title: Number of records, circle: outlier}
+  - id: chart_iiif
+    title: Chart IIIF. Monthly Record Volume Outliers, Labs Table
+    description: >-
+      This chart complements the information shown in Table IIIG by displaying the volume of labs records over time. The X axis is the 60 months
+      prior to the end of the evaluation window. Months with a Difference Ratio below -7.0 are marked with a circle.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: outlier_lab
+      type: chart
+      chart: line
+      dataset: outlier_lab
+      params: {x: month, x_dates: month, y: records, x_title: RESULT_DATE, y_title: Number of records, circle: outlier}
+  - id: chart_iiig
+    title: Chart IIIG. Monthly Record Volume Outliers, Med Admin Table
+    description: >-
+      This chart complements the information shown in Table IIIG by displaying the volume of med admin records over time. The X axis is the 60
+      months prior to the end of the evaluation window. Months with a Difference Ratio below -7.0 are marked with a circle.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: outlier_med_admin
+      type: chart
+      chart: line
+      dataset: outlier_med_admin
+      params: {x: month, x_dates: month, y: records, x_title: MEDADMIN_START_DATE, y_title: Number of records, circle: outlier}
+  - id: table_iva
+    title: Table IVA. Diagnosis Records Per Encounter, Overall and by Encounter Type
+    description: >-
+      This table supports Data Check 3.01 (the average number of diagnosis records with known diagnosis types per encounter is below threshold
+      [1.0 for ambulatory (AV), inpatient (IP), emergency department (ED), ED to inpatient (EI) encounters, or telehealth (TH) encounters]). Data
+      check exceptions are highlighted in blue and should be investigated and explained in the ETL ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: diagnosis_per_encounter
+      type: chart
+      chart: table
+      dataset: diagnosis_per_encounter
+      params:
+        columns: [encounter_type, records, known, encounters, per_encounter, known_per_encounter, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: encounter_type, width: 2.2, align: left}
+        - {column: records, width: 1.1, align: center, format: integer, title: DIAGNOSIS records}
+        - {column: known, width: 1.2, align: center, format: integer, title: DIAGNOSIS records with known DX_TYPE}
+        - {column: encounters, width: 1.1, align: center, format: integer}
+        - {column: per_encounter, width: 1, align: center, format: decimals_2, title: Diagnosis records per encounter}
+        - {column: known_per_encounter, width: 1.2, align: center, format: decimals_2, title: Diagnosis records with known DX_TYPE per encounter,
+          flag: flag}
+        - {column: source, width: 2.1, align: left}
+      caption: The denominator comes from the ENCOUNTER table.
+  - id: chart_iva
+    title: Chart IVA. Diagnosis Records Per Encounter by Admit Date and Encounter Type, Past 5 Years
+    description: >-
+      This chart complements the information shown in Table IVA. This chart displays changes over time in the number of diagnosis codes per encounter
+      in the ENCOUNTER table. The X-axis is the 60 months prior to the maximum refresh date. Significant inflection points and other unexpected
+      patterns should be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: diagnosis_rate
+      type: chart
+      chart: line
+      dataset: diagnosis_rate
+      params: {x: month, x_dates: month, y: per_encounter, series: encounter_type, x_title: ADMIT_DATE, y_title: Diagnosis Records per Encounter}
+  - id: table_ivb
+    title: Table IVB. Procedure Records Per Encounter, Overall and by Encounter Type
+    description: >-
+      This table supports Data Check 3.02 (the average number of procedure records with known procedure types per encounter is below threshold
+      [0.75 for ambulatory (AV) encounters, 0.75 for emergency department (ED) encounters, 1.00 for ED to inpatient (EI) encounters, and 1.00
+      for inpatient (IP) encounters]). Data check exceptions are highlighted in blue and should be investigated and explained in the ETL ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: procedure_per_encounter
+      type: chart
+      chart: table
+      dataset: procedure_per_encounter
+      params:
+        columns: [encounter_type, records, known, encounters, per_encounter, known_per_encounter, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: encounter_type, width: 2.2, align: left}
+        - {column: records, width: 1.1, align: center, format: integer, title: PROCEDURES records}
+        - {column: known, width: 1.2, align: center, format: integer, title: PROCEDURES records with known PX_TYPE}
+        - {column: encounters, width: 1.1, align: center, format: integer}
+        - {column: per_encounter, width: 1, align: center, format: decimals_2, title: Procedure records per encounter}
+        - {column: known_per_encounter, width: 1.2, align: center, format: decimals_2, title: Procedure records with known PX_TYPE per encounter,
+          flag: flag}
+        - {column: source, width: 2.1, align: left}
+      caption: The denominator comes from the ENCOUNTER table.
+  - id: chart_ivb
+    title: Chart IVB. Procedure Records Per Encounter by Admit Date and Encounter Type, Past 5 Years
+    description: >-
+      This chart complements the information shown in Table IVB. This chart displays changes over time in the number of procedure codes per encounter
+      in the ENCOUNTER table. The X-axis is the 60 months prior to the maximum refresh date. Significant inflection points and other unexpected
+      patterns should be investigated.
+    page_break_before: true
+    hide_when_empty: true
+    blocks:
+    - id: procedure_rate
+      type: chart
+      chart: line
+      dataset: procedure_rate
+      params: {x: month, x_dates: month, y: per_encounter, series: encounter_type, x_title: ADMIT_DATE, y_title: Procedure Records per Encounter}
+  - id: table_ivc
+    title: Table IVC. Missing or Unknown Values, Required Tables
+    description: >-
+      This table includes fields in the DEMOGRAPHIC, DIAGNOSIS, ENCOUNTER, ENROLLMENT and PROCEDURES tables where the field is included in the
+      query results and is not required to be populated. The table depicts the percentage of records with missing or unknown values. Results support
+      Data Check 3.03 (more than 10% of records have missing or unknown values) for the following fields: BIRTH_DATE, SEX, DISCHARGE_DATE (IP/EI
+      encounters only), DISCHARGE_DISPOSITION (IP/EI encounters only), DX_ORIGIN, DX_SOURCE, DIAGNOSIS.ENCOUNTERID, PX_DATE, PX_SOURCE, and PROCEDURES.ENCOUNTERID.
+      Data check exceptions are highlighted in blue and should be investigated and explained in the ETL ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: missing_core
+      type: chart
+      chart: table
+      dataset: missing_core
+      params:
+        columns: [table, field, constraint, numerator, denominator, pct, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 1.3, align: left}
+        - {column: field, width: 2.2, align: left}
+        - {column: constraint, width: 1, align: center}
+        - {column: numerator, width: 1.1, align: center, format: integer}
+        - {column: denominator, width: 1.1, align: center, format: integer}
+        - {column: pct, width: 0.7, align: center, format: decimals_1, flag: flag}
+        - {column: source, width: 2, align: left}
+        column_groups:
+        - {title: 'Records with missing, NI, UN, or OT values', columns: &id001 [numerator, denominator, pct]}
+      caption: >-
+        Table excludes records with values outside of CDM specifications. The four 'flavors of null' defined in the CDM are combined here but
+        details are available in the source tables. The denominator is derived from the applicable _N query (ALL_N + NULL_N for the patient or
+        key field) or the specific query for measures with encounter type constraints.
+  - id: table_ivd
+    title: Table IVD. Missing or Unknown Values, Optional Tables
+    description: >-
+      This table includes most of the fields in the CONDITION, DEATH, DEATH_CAUSE, DISPENSING, EXTERNAL_MEDS, IMMUNIZATION, LAB_HISTORY, LAB_RESULT_CM,
+      LDS_ADDRESS_HISTORY, MED_ADMIN, OBS_CLIN, OBS_GEN, PAT_RELATIONSHIP, PRESCRIBING, PRO_CM, PROVIDER and VITAL tables where the field is included
+      in the query results and is not required to be populated. Vital measures (e.g. HEIGHT) are not included because the table structure does
+      not support missingness assessment. The table depicts the percentage of records with missing or unknown values. Results support Data Check
+      3.03 (more than 10% of records have missing or unknown values) for the following fields: RX_ORDER_DATE, DEATH_SOURCE, LAB_RESULT_SOURCE,
+      MEDADMIN_SOURCE, RX_SOURCE, VITAL_SOURCE, VITAL.ENCOUNTERID, MED_ADMIN.ENCOUNTERID, LAB_RESULT_CM.ENCOUNTERID, PRESCRIBING.ENCOUNTERID,
+      MEDADMIN_CODE, PRO_CODE and PRO_SOURCE. Data check exceptions are highlighted in blue and should be investigated and explained in the ETL
+      ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: missing_optional
+      type: chart
+      chart: table
+      dataset: missing_optional
+      params:
+        columns: [table, field, numerator, denominator, pct, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 1.8, align: left}
+        - {column: field, width: 2.2, align: left}
+        - {column: numerator, width: 1.1, align: center, format: integer}
+        - {column: denominator, width: 1.1, align: center, format: integer}
+        - {column: pct, width: 0.7, align: center, format: decimals_1, flag: flag}
+        - {column: source, width: 2, align: left}
+        column_groups:
+        - {title: 'Records with missing, NI, UN, or OT values', columns: *id001}
+      caption: >-
+        Table excludes records with values outside of CDM specifications. The four 'flavors of null' defined in the CDM are combined here but
+        details are available in the source tables. The denominator is derived from the applicable _N query (ALL_N + NULL_N for the patient or
+        key field) or the specific query for measures with encounter type constraints.
+  - id: table_ive
+    title: Table IVE. Principal Diagnoses for Institutional Encounters
+    description: This table shows principal diagnosis code data availability for institutional encounters.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: principal_diagnoses
+      type: chart
+      chart: table
+      dataset: principal_diagnoses
+      params:
+        columns: [encounter_type, origin, with_one, without, without_pct, principal, per_encounter, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: encounter_type, width: 2.2, align: left}
+        - {column: origin, width: 1.2, align: left}
+        - {column: with_one, width: 1.2, align: center, format: integer}
+        - {column: without, width: 1.2, align: center, format: integer}
+        - {column: without_pct, width: 1.1, align: center, format: decimals_1}
+        - {column: principal, width: 0.9, align: center, format: integer}
+        - {column: per_encounter, width: 1.3, align: center, format: decimals_2}
+        - {column: source, width: 1.8, align: left}
+      caption: >-
+        Table is constrained to institutional encounters where the principal diagnosis source reflects the diagnosis at discharge (DX_SOURCE='DI').
+        Table excludes records with values outside of CDM specifications. Percentage is calculated by dividing the number of encounters (i.e.
+        distinct ENCOUNTERIDs) without a principal diagnosis by the total number of encounters in the DIAGNOSIS table. The number of encounters
+        without a principal diagnosis is obtained by identifying distinct encounter IDs which are not in a list of distinct encounter IDs where
+        PDX=P. Number of principal diagnoses per encounter with any principal diagnosis is calculated by dividing the number of principal diagnoses
+        by the number of encounters with a principal diagnosis.
+  - id: table_ivf
+    title: Table IVF. Data Latency and Completeness of Encounter, Diagnoses, and Procedures, Past 2 Years
+    description: >-
+      This table includes ENCOUNTER, DIAGNOSIS, and PROCEDURES data from the most recent 24 month period; month -0 is the month the data curation
+      query was run. Data completeness is determined by comparing the actual volume to the expected volume in each month. Expected volume is determined
+      by taking the average volume during the benchmark period of months -12 to month -23. Data completeness is reported as a percentage of the
+      benchmark average. Temporal differences may be affected by data availability, ETL processes, date shifting, secular trends, and/or changes
+      in data provenance. These data support Data Check 3.07 (encounters, diagnoses, or procedures in an ambulatory (AV), telehealth (TH), emergency
+      department (ED), ED to inpatient (EI), or inpatient (IP) setting are less than 75% complete two months prior to the current month). Data
+      check exceptions occur if the month -2 result is <75% of the benchmark average or 0 records. Data check exceptions are highlighted in blue.
+      Data check exceptions and unexpected results (e.g. significant discrepancies in data completeness between the tables) should be investigated
+      and explained in the ETL ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: latency_encounter
+      type: chart
+      chart: table
+      dataset: latency_encounter
+      params:
+        columns: [month, calendar, encounter, encounter_pct, diagnosis, diagnosis_pct, procedures, procedures_pct]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        level_by: level
+        column_options:
+        - {column: month, width: 1.5, align: left}
+        - {column: calendar, width: 0.9, align: center}
+        - {column: encounter, width: 1, align: center, format: integer}
+        - {column: encounter_pct, width: 1, align: center, format: decimals_1, flag: encounter_flag}
+        - {column: diagnosis, width: 1, align: center, format: integer}
+        - {column: diagnosis_pct, width: 1, align: center, format: decimals_1, flag: diagnosis_flag}
+        - {column: procedures, width: 1, align: center, format: integer}
+        - {column: procedures_pct, width: 1, align: center, format: decimals_1, flag: procedures_flag}
+        column_groups:
+        - {title: 'AV, TH, ED, IP or EI encounters (ENC_L3_ENCTYPE_ADATE_YM)', columns: [encounter, encounter_pct]}
+        - {title: 'AV, TH, ED, IP or EI diagnoses (DIA_L3_ENCTYPE_ADATE_YM)', columns: [diagnosis, diagnosis_pct]}
+        - {title: 'AV, TH, ED, IP or EI procedures (PRO_L3_ENCTYPE_ADATE_YM)', columns: [procedures, procedures_pct]}
+  - id: table_ivg
+    title: Table IVG. Data Latency and Completeness of Vital, Prescribing, and Lab Data, Past 2 Years
+    description: >-
+      This table includes VITAL, PRESCRIBING, and LAB_RESULT_CM data from the most recent 24 month period; month -0 is the month the data curation
+      query was run. Data completeness is determined by comparing the actual volume to the expected volume in each month. Expected volume is determined
+      by taking the average volume during the benchmark period of months -12 to month -23. Data completeness is reported as a percentage of the
+      benchmark average. Temporal differences may be affected by data availability, ETL processes, date shifting, secular trends, and/or changes
+      in data provenance. These data support Data Check 3.11 (vital, prescribing, or laboratory records are less than 75% complete three months
+      prior to the current month). Data check exceptions occur if the month -3 result is <75% of the benchmark average or 0 records. Data check
+      exceptions are highlighted in blue. Data check exceptions and unexpected results should be investigated and explained in the ETL ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: latency_vital
+      type: chart
+      chart: table
+      dataset: latency_vital
+      params:
+        columns: [month, calendar, vital, vital_pct, prescribing, prescribing_pct, lab, lab_pct]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        level_by: level
+        column_options:
+        - {column: month, width: 1.5, align: left}
+        - {column: calendar, width: 0.9, align: center}
+        - {column: vital, width: 1, align: center, format: integer}
+        - {column: vital_pct, width: 1, align: center, format: decimals_1, flag: vital_flag}
+        - {column: prescribing, width: 1, align: center, format: integer}
+        - {column: prescribing_pct, width: 1, align: center, format: decimals_1, flag: prescribing_flag}
+        - {column: lab, width: 1, align: center, format: integer}
+        - {column: lab_pct, width: 1, align: center, format: decimals_1, flag: lab_flag}
+        column_groups:
+        - {title: Vitals (VIT_L3_MDATE_YM), columns: [vital, vital_pct]}
+        - {title: Prescriptions (PRES_L3_ODATE_YM), columns: [prescribing, prescribing_pct]}
+        - {title: Labs (LAB_L3_RDATE_YM), columns: [lab, lab_pct]}
+  - id: table_ivh
+    title: Table IVH. RXNORM Term Type Mapping
+    description: >-
+      This table shows the number of records in the PRESCRIBING and MED_ADMIN tables by RXNORM Term Type tier. Guidance on mapping prescribing
+      orders to RXNORM is provided in the CDM specifications. These data support Data Check 3.08 (less than 80% of prescribing orders are mapped
+      to a RXCUI which fully specifies the ingredient, strength and dose form) and Data Check 3.15 (less than 80% of medication administrations
+      mapped to RXNORM are mapped to a RXCUI that fully specifies the ingredient, strength and dose form). The numerator is the number of records
+      per RXNORM tier; the denominator is the total number of records in the table for the specified time period. Data check exceptions occur
+      if the Tier 1 percentage is <80% or the numerator is 0. Data check exceptions are highlighted in blue and should be investigated and explained
+      in the ETL ADD. The percentage of prescribing orders mapped to Tier 1 brand drugs (a subset of the Tier 1 percentage) is also displayed.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: term_types
+      type: chart
+      chart: table
+      dataset: term_types
+      params:
+        columns: [table, label, description, terms, n, pct, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 1.2, align: left}
+        - {column: label, width: 1, align: left}
+        - {column: description, width: 3.2, align: left}
+        - {column: terms, width: 2, align: left}
+        - {column: n, width: 1, align: center, format: integer, title: Numerator}
+        - {column: pct, width: 0.9, align: center, format: decimals_2, title: Percentage, flag: flag}
+        - {column: source, width: 1.8, align: left}
+      caption: >-
+        Term types were obtained from the RxNorm reference table. It includes RXCUIs from the RXNORM terminology with one of the following term
+        types: BN (Brand Name), BPCK (Brand Name Pack), DF (Dose Form), DFG (Dose Form Group), GPCK (Generic Pack), IN (Ingredient), MIN (Multiple
+        Ingredients), SBD (Semantic Branded Drug), SBDC (Semantic Branded Drug Component), SBDF (Semantic Branded Drug Form), SBDFP (Semantic
+        Branded Drug Form Precise), SBDG (Semantic Branded Dose Form Group), SCD (Semantic Clinical Drug), SCDC (Semantic Clinical Drug Component),
+        SCDF (Semantic Clinical Drug Form), SCDFP (Semantic Clinical Drug Form Precise), SCDG (Semantic Clinical Dose Form Group), SCDGP (Semantic
+        Clinical Dose Form Group Precise), or PIN (Precise Ingredient).
+  - id: table_ivi
+    title: Table IVI. Laboratory and Clinical Observation Result Data Completeness
+    description: >-
+      This table shows the level of data completeness for LAB_RESULT_CM and OBS_CLIN records and supports Data Check 3.09 (less than 80% of laboratory
+      results are mapped to LAB_LOINC), Data Check 3.12 (less than 80% of quantitative results for tests mapped to LAB_LOINC fully specify the
+      result unit), Data Check 3.16 (less than 80% of clinical observations are mapped to an OBSCLIN_CODE and have a quantitative, qualitative,
+      or narrative result), and Data Check 3.17 (less than 80% of quantitative results for tests mapped to OBSCLIN_CODE fully specify the RESULT_UNIT).
+      Data check exceptions occur if the percentages are <80% or the numerator is 0. Data check exceptions are highlighted in blue and should
+      be investigated and explained in the ETL ADD.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: result_completeness
+      type: chart
+      chart: table
+      dataset: result_completeness
+      params:
+        columns: [table, check_id, description, n, of, pct, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 1.3, align: left}
+        - {column: check_id, width: 0.6, align: center}
+        - {column: description, width: 4, align: left}
+        - {column: n, width: 1.1, align: center, format: integer, title: Numerator}
+        - {column: of, width: 1.1, align: center, format: integer, title: Denominator}
+        - {column: pct, width: 0.9, align: center, format: decimals_2, title: Percentage, flag: flag}
+        - {column: source, width: 2, align: left}
+      caption: >-
+        The denominator for the percentage of results mapped to a known LAB_LOINC or OBSCLIN_CODE is the total number of records in the table
+        (ALL_N + NULL_N for the LAB_RESULT_CM_ID or OBSCLINID field). The criteria for each measurement are described in Table IVI_Ref.
+  - id: table_ivi_ref
+    title: Table IVI_Ref. Laboratory and Clinical Observation Result Data Completeness Definitions
+    description: This table shows the definitions for each of the numerator values in Table IVI.
+    page_break_before: true
+    blocks:
+    - id: result_definitions
+      type: chart
+      chart: table
+      dataset: result_definitions
+      params:
+        columns: [description, source, code, number, modifier, other]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: description, width: 1.7, align: left}
+        - {column: source, width: 2, align: left}
+        - {column: code, width: 0.7, align: left}
+        - {column: number, width: 0.8, align: left}
+        - {column: modifier, width: 1.2, align: left}
+        - {column: other, width: 3.6, align: left}
+  - id: table_ivj
+    title: >-
+      Table IVJ. Data Latency and Completeness of Medication Administration, Dispensing and Clinical Observation Data, Past 2 Years
+    description: >-
+      This table includes MED_ADMIN, DISPENSING, and OBS_CLIN data from the most recent 24 month period; month -0 is the month the data curation
+      query was run. Data completeness is determined by comparing the actual volume to the expected volume in each month. Expected volume is determined
+      by taking the average volume during the benchmark period of months -12 to month -23. Data completeness is reported as a percentage of the
+      benchmark average. Temporal differences may be affected by data availability, ETL processes, date shifting, secular trends, and/or changes
+      in data provenance.
+    page_break_before: true
+    repeat_title: true
+    blocks:
+    - id: latency_med_admin
+      type: chart
+      chart: table
+      dataset: latency_med_admin
+      params:
+        columns: [month, calendar, med_admin, med_admin_pct, dispensing, dispensing_pct, obs_clin, obs_clin_pct]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        level_by: level
+        column_options:
+        - {column: month, width: 1.5, align: left}
+        - {column: calendar, width: 0.9, align: center}
+        - {column: med_admin, width: 1, align: center, format: integer}
+        - {column: med_admin_pct, width: 1, align: center, format: decimals_1, flag: med_admin_flag}
+        - {column: dispensing, width: 1, align: center, format: integer}
+        - {column: dispensing_pct, width: 1, align: center, format: decimals_1, flag: dispensing_flag}
+        - {column: obs_clin, width: 1, align: center, format: integer}
+        - {column: obs_clin_pct, width: 1, align: center, format: decimals_1, flag: obs_clin_flag}
+        column_groups:
+        - {title: MED_ADMIN (MEDADM_L3_SDATE_YM), columns: [med_admin, med_admin_pct]}
+        - {title: DISPENSING (DISP_L3_DDATE_YM), columns: [dispensing, dispensing_pct]}
+        - {title: OBS_CLIN (OBSCLIN_L3_SDATE_YM), columns: [obs_clin, obs_clin_pct]}
+  - id: table_va
+    title: Table VA. Changes in Tables
+    description: >-
+      This table shows changes in key DataMart attributes between the most recent approved DataMart refresh and the current DataMart refresh and
+      supports Data Check 4.01 (more than a 5% decrease in the number of patients or records in a CDM table). Data check exceptions are highlighted
+      in blue and should be investigated and explained in the ETL ADD.
+    page_break_before: true
+    hide_when_empty: true
+    repeat_title: true
+    blocks:
+    - id: table_changes
+      type: chart
+      chart: table
+      dataset: table_changes
+      params:
+        columns: [table, records_before, records_now, records_change, patients_before, patients_now, patients_change, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        column_options:
+        - {column: table, width: 1.8, align: left}
+        - {column: records_before, width: 1.1, align: center, format: integer, blank: '---'}
+        - {column: records_now, width: 1.1, align: center, format: integer}
+        - {column: records_change, width: 0.8, align: center, format: decimals_1, flag: records_flag}
+        - {column: patients_before, width: 1.1, align: center, format: integer, blank: '---'}
+        - {column: patients_now, width: 1.1, align: center, format: integer}
+        - {column: patients_change, width: 0.8, align: center, format: decimals_1, flag: patients_flag}
+        - {column: source, width: 1.8, align: left}
+        column_groups:
+        - {title: Records, columns: [records_before, records_now, records_change]}
+        - {title: Patients, columns: [patients_before, patients_now, patients_change]}
+      caption: Percent change is calculated as current minus previous divided by previous multiplied by 100.
+  - id: table_vb
+    title: Table VB. Changes in Selected Encounter Types and Domains
+    description: >-
+      This table shows changes in key DataMart attributes between the most recent approved DataMart refresh and the current DataMart refresh and
+      supports Data Check 4.02 [more than a 5% decrease in the number of patients or records for diagnosis, procedures, labs or prescriptions
+      during an ambulatory (AV), telehealth (TH), other ambulatory (OA), emergency department (ED), or inpatient (IP) encounter]. Data check exceptions
+      are highlighted in blue and should be investigated and explained in the ETL ADD.
+    page_break_before: true
+    hide_when_empty: true
+    repeat_title: true
+    blocks:
+    - id: encounter_changes
+      type: chart
+      chart: table
+      dataset: encounter_changes
+      params:
+        columns: [label, records_before, records_now, records_change, patients_before, patients_now, patients_change, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        level_by: level
+        column_options:
+        - {column: label, width: 2, align: left}
+        - {column: records_before, width: 1.1, align: center, format: integer, blank: '---'}
+        - {column: records_now, width: 1.1, align: center, format: integer}
+        - {column: records_change, width: 0.8, align: center, format: decimals_1, flag: records_flag}
+        - {column: patients_before, width: 1.1, align: center, format: integer, blank: '---'}
+        - {column: patients_now, width: 1.1, align: center, format: integer}
+        - {column: patients_change, width: 0.8, align: center, format: decimals_1, flag: patients_flag}
+        - {column: source, width: 1.8, align: left}
+        column_groups:
+        - {title: Records, columns: [records_before, records_now, records_change]}
+        - {title: Patients, columns: [patients_before, patients_now, patients_change]}
+      caption: Percent change is calculated as current minus previous divided by previous multiplied by 100.
+  - id: table_vc
+    title: Table VC. Changes in Selected Code Types
+    description: >-
+      This table shows changes in key DataMart attributes between the most recent approved DataMart refresh and the current DataMart refresh and
+      supports Data Check 4.03 (more than a 5% decrease in the number of records or distinct codes for CPT/HCPCS, CVX, ICD10, NDC, LOINC or RXCUI
+      codes). The data check is not applied to ICD9 codes because these codes will decrease between refreshes because of the 10 year lookback.
+      Data check exceptions are highlighted in blue and should be investigated and explained in the ETL ADD.
+    page_break_before: true
+    hide_when_empty: true
+    repeat_title: true
+    blocks:
+    - id: code_changes
+      type: chart
+      chart: table
+      dataset: code_changes
+      params:
+        columns: [label, records_before, records_now, records_change, codes_before, codes_now, codes_change, source]
+        zebra: false
+        max_rows: 400
+        blank: ' '
+        level_by: level
+        column_options:
+        - {column: label, width: 1.8, align: left}
+        - {column: records_before, width: 1.1, align: center, format: integer, blank: '---'}
+        - {column: records_now, width: 1.1, align: center, format: integer}
+        - {column: records_change, width: 0.8, align: center, format: decimals_1, flag: records_flag}
+        - {column: codes_before, width: 1.1, align: center, format: integer, blank: '---'}
+        - {column: codes_now, width: 1.1, align: center, format: integer}
+        - {column: codes_change, width: 0.8, align: center, format: decimals_1, flag: codes_flag}
+        - {column: source, width: 1.8, align: left}
+        column_groups:
+        - {title: Records, columns: [records_before, records_now, records_change]}
+        - {title: Distinct Codes, columns: [codes_before, codes_now, codes_change]}
+      caption: Percent change is calculated as current minus previous divided by previous multiplied by 100.

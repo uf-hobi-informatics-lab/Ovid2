@@ -59,6 +59,9 @@
     Object.keys(vars).forEach(function (k) { if (vars[k]) node.style.setProperty(k, vars[k]); });
     var st = theme.status || {};
     Object.keys(st).forEach(function (k) { node.style.setProperty("--ovr-status-" + k.replace(/_/g, "-"), st[k]); });
+    var tb = theme.table || {};
+    node.style.setProperty("--ovr-table-head", tb.header || c.surface || "");
+    node.classList.toggle("ovr-rules-heavy", tb.rules === "heavy");
     node.setAttribute("data-report-theme", theme.name || "publication");
     node.setAttribute("data-report-mode", theme.mode || "light");
   }
@@ -94,20 +97,55 @@
     return box;
   }
 
+  /* A long name may wrap after a "_"; numbers never break. */
+  function breakable(td) {
+    var parts = td.textContent.split("_");
+    if (parts.length < 2) return;
+    td.textContent = "";
+    parts.forEach(function (part, i) {
+      td.appendChild(document.createTextNode(i < parts.length - 1 ? part + "_" : part));
+      if (i < parts.length - 1) td.appendChild(el("wbr"));
+    });
+  }
+
   function renderTable(b, theme) {
     var t = b.table || { columns: [], rows: [] };
     var wrap = el("div", "ovr-table-wrap");
     if (!t.rows.length) { wrap.appendChild(el("p", "ovr-muted", "No rows.")); return wrap; }
     var table = el("table", "ovr-table" + (t.zebra ? " ovr-zebra" : ""));
+    var known = Object.assign({}, theme.status || {}, theme.highlight || {});
+    var flags = {};
+    (t.flags || []).forEach(function (f) { if (known[f[2]]) flags[f[0] + ":" + f[1]] = known[f[2]]; });
+    var widths = t.columns.map(function (c) { return c.width || 1; });
+    if (t.columns.some(function (c) { return c.width; })) {
+      var total = widths.reduce(function (a, b) { return a + b; }, 0), cg = el("colgroup");
+      widths.forEach(function (w) { var c = el("col"); c.style.width = (100 * w / total).toFixed(2) + "%"; cg.appendChild(c); });
+      table.classList.add("ovr-sized"); table.appendChild(cg);
+    }
     var thead = el("thead"), tr = el("tr");
-    t.columns.forEach(function (c) { tr.appendChild(el("th", null, c.title)); });
+    if (t.header_groups) {
+      var over = el("tr", "ovr-over");
+      t.header_groups.forEach(function (g) {
+        var th = el("th", g.title ? "ovr-span" : null, g.title); th.colSpan = g.span; over.appendChild(th);
+      });
+      thead.appendChild(over);
+    }
+    t.columns.forEach(function (c) {
+      var th = el("th", null, c.title);
+      if (c.align) th.style.textAlign = c.align;
+      tr.appendChild(th);
+    });
     thead.appendChild(tr); table.appendChild(thead);
     var idx = t.status_column ? t.columns.map(function (c) { return c.name; }).indexOf(t.status_column) : -1;
     var tbody = el("tbody");
-    t.rows.forEach(function (row) {
+    t.rows.forEach(function (row, n) {
       var r = el("tr");
       row.forEach(function (v, i) {
         var td = el("td", null, v);
+        breakable(td);
+        if (t.columns[i].align) td.style.textAlign = t.columns[i].align;
+        if (i === 0 && t.levels && t.levels[n]) td.style.paddingLeft = (0.75 + 1.1 * t.levels[n]) + "em";
+        if (flags[n + ":" + i]) { td.className = "ovr-flag"; td.style.setProperty("--ovr-chip", flags[n + ":" + i]); }
         if (i === idx) {
           var col = statusColor(theme, v);
           if (col) { td.className = "ovr-status"; td.style.setProperty("--ovr-chip", col); }
@@ -146,7 +184,7 @@
   function fmtDate(iso) {
     if (!iso) return "";
     var d = new Date(iso);
-    return isNaN(d.getTime()) ? String(iso).slice(0, 10) : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    return isNaN(d.getTime()) ? String(iso).slice(0, 10) : d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
   }
 
   function renderNote(b) {
@@ -250,6 +288,7 @@
     applyStyle(sec, s.style_resolved);
     if (s.visible === false) sec.classList.add("ovr-is-hidden");
     if (s.private) sec.classList.add("ovr-private");
+    if (s.repeat_title) sec.classList.add("ovr-repeat");
     var hd = el("div", "ovr-section-head");
     if (s.kind === "notes") hd.appendChild(el("span", "ovr-section-kicker", "Additional information"));
     hd.appendChild(el("h2", "ovr-section-title", s.title));
@@ -387,6 +426,39 @@
       if (!fits() && body.childNodes.length > 1) { body.removeChild(node); next().appendChild(node); }
     }
 
+    /* A table longer than what is left of a sheet runs on over the next
+     * sheets, under its own headings (and the section's title when it is set
+     * to repeat), as in the PDF. */
+    function runOn(card, node) {
+      var table = card.querySelector(".ovr-table"), tbody = table && table.tBodies[0];
+      if (!tbody || tbody.rows.length < 2) return;
+      var tail = [], after = [], el2 = table.parentNode;
+      while (!fits() && tbody.rows.length > 1) { var last = tbody.rows[tbody.rows.length - 1]; tbody.removeChild(last); tail.unshift(last); }
+      if (!tail.length) return;
+      // What follows the rows (the caption) belongs under the last part.
+      while (el2 !== card) { while (el2.nextSibling) { after.push([el2.parentNode, el2.nextSibling]); el2.parentNode.removeChild(el2.nextSibling); } el2 = el2.parentNode; }
+      var cont = node.cloneNode(false);
+      cont.classList.add("ovr-section-cont"); cont.removeAttribute("id");
+      if (node.classList.contains("ovr-repeat")) {
+        Array.prototype.forEach.call(node.children, function (c) {
+          if (c.classList.contains("ovr-grid")) return;
+          var copy = c.cloneNode(true), title = copy.querySelector(".ovr-section-title");
+          if (title) title.appendChild(document.createTextNode(" (continued)"));
+          cont.appendChild(copy);
+        });
+      }
+      var grid = el("div", "ovr-grid"), next_ = card.cloneNode(false), wrap = table.parentNode.cloneNode(false), t2 = table.cloneNode(false);
+      next_.removeAttribute("id");
+      Array.prototype.forEach.call(table.children, function (c) { if (c !== tbody) t2.appendChild(c.cloneNode(true)); });
+      var b2 = tbody.cloneNode(false);
+      tail.forEach(function (r) { b2.appendChild(r); });
+      t2.appendChild(b2); wrap.appendChild(t2); next_.appendChild(wrap);
+      after.forEach(function (a) { next_.appendChild(a[1]); });
+      grid.appendChild(next_); cont.appendChild(grid);
+      next().appendChild(cont);
+      if (!fits()) runOn(next_, node);
+    }
+
     nodes.forEach(function (node) {
       if (!node.classList.contains("ovr-section")) { place(node); return; }
       if (node.classList.contains("ovr-break") && body.childNodes.length) next();
@@ -409,6 +481,14 @@
       body.appendChild(part);
       (rows.shift() || []).forEach(function (c) { partGrid.appendChild(c); });
       if (!fits() && body.childNodes.length > 1) { body.removeChild(part); next().appendChild(part); }
+      function spill() {
+        var card = partGrid.lastElementChild;
+        if (fits() || !card || !card.classList.contains("ovr-r-table")) return;
+        runOn(card, node);
+        var parts = body.querySelectorAll(".ovr-section .ovr-grid");
+        if (parts.length) { partGrid = parts[parts.length - 1]; part = partGrid.parentNode; }
+      }
+      spill();
       rows.forEach(function (r) {
         r.forEach(function (c) { partGrid.appendChild(c); });
         if (fits()) return;
@@ -422,6 +502,7 @@
         next().appendChild(cont);
         r.forEach(function (c) { partGrid.appendChild(c); });
         part = cont;
+        spill();
       });
     });
     rep.removeChild(staging);

@@ -87,7 +87,7 @@ def _closing(ui: PlainUI, status: trial.TrialStatus, password: str | None) -> No
     ui.write(ui.paint("Quick test is running", "ok", bold=True))
     ui.write(f"  Open      {status.url}")
     if password:
-        ui.write(f"  Sign in   choose the break-glass sign-in and enter:  {password}")
+        ui.write(f'  Sign in   open "Emergency sign-in" and enter:  {password}')
         ui.note("This password is shown once and stored nowhere. Keep it.")
     else:
         ui.write("  Sign in   with the password shown when this installation was created")
@@ -316,7 +316,7 @@ def _closing_user(ui: PlainUI, status: instance.InstanceStatus, password: str | 
     ui.write(ui.paint("Ovid2 is running", "ok", bold=True))
     ui.write(f"  Open      {status.url}")
     if password:
-        ui.write(f"  Sign in   choose the break-glass sign-in and enter:  {password}")
+        ui.write(f'  Sign in   open "Emergency sign-in" and enter:  {password}')
         ui.note("This password is shown once and stored nowhere. Keep it.")
     else:
         ui.write("  Sign in   with the administrator this installation already has")

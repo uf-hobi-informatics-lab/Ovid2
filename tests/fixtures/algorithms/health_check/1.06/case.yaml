@@ -1,62 +1,96 @@
 # Conformance fixture — data only (tests/integration/_conformance.py).
-dataset: pcornet_small
+dataset: edc_small
+note: Metric rows on the shared edc_small dataset; checked by hand against its rows, identical on PySpark and DuckDB.
 expected:
-  columns:
-  - source_table
-  - metric
-  - value_num
-  - value_str
-  - exception_flag
+  columns: [source_table, metric, value_num, value_str, exception_flag]
   rows:
-  - - DEMOGRAPHIC
-    - OUT_OF_VALUESET_PCT
-    - 0.0
-    - null
-    - false
-  - - DEMOGRAPHIC
-    - OUT_OF_VALUESET_PCT
-    - 20.0
-    - null
-    - true
-  - - DEMOGRAPHIC
-    - OUT_OF_VALUESET_ROWS
-    - 0.0
-    - null
-    - false
-  - - DEMOGRAPHIC
-    - OUT_OF_VALUESET_ROWS
-    - 1.0
-    - null
-    - false
-  - - DIAGNOSIS
-    - OUT_OF_VALUESET_PCT
-    - 25.0
-    - null
-    - true
-  - - DIAGNOSIS
-    - OUT_OF_VALUESET_ROWS
-    - 1.0
-    - null
-    - false
-  - - ENCOUNTER
-    - OUT_OF_VALUESET_PCT
-    - 0.0
-    - null
-    - false
-  - - ENCOUNTER
-    - OUT_OF_VALUESET_ROWS
-    - 0.0
-    - null
-    - false
-  - - PROCEDURES
-    - OUT_OF_VALUESET_PCT
-    - 0.0
-    - null
-    - false
-  - - PROCEDURES
-    - OUT_OF_VALUESET_ROWS
-    - 0.0
-    - null
-    - false
-note: "metric rows on the shared pcornet_small dataset \u2014 expected = PySpark reference, identical\
-  \ on DuckDB when recorded"
+  - [CONDITION, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [CONDITION, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [CONDITION, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEATH, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEATH, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DEMOGRAPHIC, OUT_OF_VALUESET_ROWS, 1.0, null, true]
+  - [DIAGNOSIS, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DIAGNOSIS, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DIAGNOSIS, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DIAGNOSIS, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DIAGNOSIS, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [DISPENSING, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [ENCOUNTER, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [ENCOUNTER, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [ENCOUNTER, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [ENCOUNTER, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [ENCOUNTER, OUT_OF_VALUESET_ROWS, 1.0, null, true]
+  - [ENCOUNTER, OUT_OF_VALUESET_ROWS, 1.0, null, true]
+  - [ENROLLMENT, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [ENROLLMENT, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [EXTERNAL_MEDS, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [EXTERNAL_MEDS, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [IMMUNIZATION, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [IMMUNIZATION, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [IMMUNIZATION, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [IMMUNIZATION, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_HISTORY, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_HISTORY, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_HISTORY, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_HISTORY, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_RESULT_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_RESULT_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_RESULT_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_RESULT_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_RESULT_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_RESULT_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_RESULT_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_RESULT_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_RESULT_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LAB_RESULT_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LDS_ADDRESS_HISTORY, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LDS_ADDRESS_HISTORY, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LDS_ADDRESS_HISTORY, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LDS_ADDRESS_HISTORY, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [LDS_ADDRESS_HISTORY, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [MED_ADMIN, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [MED_ADMIN, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [OBS_CLIN, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [OBS_CLIN, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [OBS_CLIN, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [OBS_CLIN, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [OBS_GEN, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [OBS_GEN, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [OBS_GEN, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [OBS_GEN, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PAT_RELATIONSHIP, OUT_OF_VALUESET_ROWS, 1.0, null, true]
+  - [PRESCRIBING, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PRESCRIBING, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PRESCRIBING, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PRESCRIBING, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PRESCRIBING, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PROCEDURES, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PROCEDURES, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PROCEDURES, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PROVIDER, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PROVIDER, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PRO_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PRO_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PRO_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PRO_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [PRO_CM, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [VITAL, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [VITAL, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [VITAL, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [VITAL, OUT_OF_VALUESET_ROWS, 0.0, null, false]
+  - [VITAL, OUT_OF_VALUESET_ROWS, 0.0, null, false]

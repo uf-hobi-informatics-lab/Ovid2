@@ -170,28 +170,20 @@ export function chainSegments(lane) {
 /* Run-card status → pill glyph (colour is never the only cue). */
 export const STATUS_GLYPH = { queued: "◌", paused: "‖", done: "✓", completed: "✓", failed: "✗", cancelled: "⊘" };
 
-/* A stage run item's status → chain-dot class suffix. */
-export function stageState(status, jobPaused) {
-  const s = String(status || "pending");
-  if (s === "running") return jobPaused ? "paused" : "run";
-  if (["completed", "passed", "done", "exception"].includes(s)) return "done";
-  if (["failed", "error"].includes(s)) return "failed";
-  return "pending";
-}
-
 /* Status glyphs used in a workflow head's "last …" summary. */
 const LAST_GLYPH = { done: "✓", completed: "✓", succeeded: "✓", failed: "✗", rolled_back: "✗", cancelled: "⊘", running: "▸" };
 
 /*
  * The second line of a workflow lane's head panel:
- * ``3 steps · cron · last ✓ done`` (the "last" part only once it ran).
+ * ``3 steps · Daily 3:00 AM · last ✓ Succeeded`` (the "last" part only once
+ * it ran). ``word`` turns a run status into the word every page uses.
  */
-export function workflowSummary(meta) {
+export function workflowSummary(meta, word = (s) => s) {
   const m = meta || {};
   const n = (m.steps || []).length;
-  const parts = [n + " step" + (n === 1 ? "" : "s"), (m.trigger || "manual") + (m.enabled === false ? " · disabled" : "")];
+  const parts = [n + " step" + (n === 1 ? "" : "s"), startsText(m) + (m.enabled === false ? " · disabled" : "")];
   const last = m.last_run_status;
-  if (last) parts.push("last " + (LAST_GLYPH[last] ? LAST_GLYPH[last] + " " : "") + last);
+  if (last) parts.push("last " + (LAST_GLYPH[last] ? LAST_GLYPH[last] + " " : "") + word(last));
   return parts.join(" · ");
 }
 
@@ -230,26 +222,30 @@ export function runStatus(run) {
 
 /* ------------------------------------------------------------ triggers */
 
+/* What starts it, in words: the server's text (``words.starts_text``), else the type's. */
+const STARTS = { manual: "On demand", cron: "On a schedule", interval: "At a fixed interval", watch: "When new data arrives" };
+export function startsText(meta) {
+  const m = meta || {};
+  return m.starts || STARTS[has(TRIGGER_ICON, m.trigger) ? m.trigger : "manual"];
+}
+
 /* Trigger type → chip icon key (``cards.js`` draws the icon). */
 export const TRIGGER_ICON = { manual: "hand", cron: "clock", interval: "repeat", watch: "eye" };
 
 /*
  * The trigger chip at the left end of a line: ``{type, icon, text, title,
  * off}``. ``meta`` is a config (or workflow) node's meta: ``trigger``
- * (type), ``trigger_detail`` ({cron, interval_minutes}), ``enabled``,
+ * (type), ``starts`` (its words, from the server), ``enabled``,
  * ``next_fire_at``. ``fmtNext`` formats the next fire time (injected so
  * this stays pure).
  */
 export function triggerModel(meta, fmtNext = (s) => s) {
   const m = meta || {};
   const type = has(TRIGGER_ICON, m.trigger) ? m.trigger : "manual";
-  const d = m.trigger_detail || {};
-  let text = type;
-  if (type === "cron" && d.cron) text = "cron " + d.cron;
-  else if (type === "interval" && d.interval_minutes) text = "every " + d.interval_minutes + "m";
+  const text = startsText(m);
   const off = m.enabled === false;
   const next = !off && type !== "manual" && m.next_fire_at ? fmtNext(m.next_fire_at) : "";
-  const title = "trigger · " + text + (off ? " · disabled" : "") + (next ? " · next " + next : "");
+  const title = "Starts: " + text + (off ? " · disabled" : "") + (next ? " · next " + next : "");
   return { type, icon: TRIGGER_ICON[type], text, next, off, title };
 }
 

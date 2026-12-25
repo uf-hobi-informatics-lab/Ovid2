@@ -15,4 +15,5 @@ palette: ["#0072b2", "#e69f00", "#009e73", "#cc79a7", "#56b4e9", "#d55e00", "#f0
 sequential: viridis
 diverging: purpleorange
 status: {passed: "#009e73", exception: "#d55e00", error: "#cc79a7", skipped: "#999999", not_applicable: "#cccccc", warning: "#e69f00"}
+highlight: {required: "#d55e00", investigative: "#0072b2", obfuscated: "#e69f00"}
 sizes: {base: 11, title: 20, heading: 15, axis: 10}

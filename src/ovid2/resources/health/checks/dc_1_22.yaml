@@ -1,0 +1,34 @@
+id: "1.22"
+name: DC 1.22
+part: part1
+edc_table: Table IID
+description: >-
+  Patients have multiple current physical addresses in the LDS_ADDRESS_HISTORY
+  table
+operator: edc_ratio
+source_tables:
+  - LDS_ADDRESS_HISTORY
+params:
+  percent: false
+  items:
+    - {table: LDS_ADDRESS_HISTORY, field: CURRENT_ADDRESS_FLAG, of: {d: LDSADRS_L3_CURRENT, v: CURRENT_ADDRESS_FLAG,
+        c: CURRENT_ADDRESS_FLAG=Y, minus: {d: LDSADRS_L3_CURRENT, v: CURRENT_ADDRESS_FLAG, c: CURRENT_ADDRESS_FLAG=Y,
+          s: DISTINCT_PATID_N}}}
+metrics:
+  - EXTRA_CURRENT_ADDRESSES
+exception_metrics:
+  - EXTRA_CURRENT_ADDRESSES
+thresholds:
+  extra_current_addresses_gt: 0
+enabled: true
+severity: blocker
+applies_to_cdms: [pcornet_7_0]
+remediation:
+  hint: >-
+    Set CURRENT_ADDRESS_FLAG to Y on the latest address of each patient only.
+doc_summary: >-
+  DC 1.22 (Table IID): a patient has at most one address with
+  CURRENT_ADDRESS_FLAG = 'Y'.
+doc_interpretation: >-
+  EXTRA_CURRENT_ADDRESSES above zero (EXCEPTION) means patients have more than
+  one current address.

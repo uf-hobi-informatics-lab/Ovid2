@@ -53,7 +53,7 @@ export class DsPicker {
 
   render() {
     if (!this.accounts.length) {
-      this.host.innerHTML = '<p class="empty small">No storage account' + (this.role === "output" ? " you can write to" : "") + ".</p>";
+      this.host.innerHTML = '<p class="pg-none">No storage account' + (this.role === "output" ? " you can write to" : "") + ".</p>";
       return;
     }
     this.host.innerHTML = '<ul class="atl-tree" role="tree" aria-label="' + esc(this.role + " location") + '">' +
@@ -74,7 +74,7 @@ export class DsPicker {
       (open ? '<button type="button" class="atl-tchev" data-assistant-control="off" data-t-open aria-label="Open ' + esc(n.name) + '">' + logoSvg("chevron", 12) + "</button>" : '<span class="atl-tchev is-leaf"></span>') +
       '<span class="atl-tlogo" aria-hidden="true">' + logoSvg(n.logo, 15) + "</span>" +
       '<button type="button" class="atl-tname" data-assistant-control="off" ' + (pick ? "data-t-pick" : "data-t-open") + ">" + esc(n.name) + "</button>" +
-      (pick ? '<button type="button" class="atl-tpick" data-assistant-control="off" data-t-pick title="' + esc("Use as " + this.role) + '">use</button>' : "") +
+      (pick ? '<button type="button" class="atl-tpick" data-assistant-control="off" data-t-pick title="' + esc("Use as " + this.role) + '">Use</button>' : "") +
       '</div><ul role="group" class="atl-tkids" hidden></ul></li>';
   }
 
@@ -99,7 +99,7 @@ export class DsPicker {
     li.setAttribute("aria-expanded", "true");
     kids.hidden = false;
     if (li.dataset.loaded) return;
-    kids.innerHTML = '<li class="atl-tmsg small">listing…</li>';
+    kids.innerHTML = '<li class="atl-tmsg small">Loading…</li>';
     const conn = li.dataset.conn, rule = li.dataset.rule, depth = Number(li.dataset.depth) + 1;
     let L;
     try { L = await api("GET", "/dataspace?path=" + enc("/" + conn + (li.dataset.path ? "/" + li.dataset.path : ""))); }
@@ -114,7 +114,7 @@ export class DsPicker {
       const logo = en.kind === "file" ? "file" : rule === "schema" ? (depth === 1 ? "schema" : "postgres") : "folder";
       return this.nodeHtml({ conn, type: li.dataset.type, rule, path: rel, name: en.name, depth, role, logo });
     }).join("");
-    kids.innerHTML = rows || '<li class="atl-tmsg small">' + (rule === "schema" && depth === 1 ? "no schema" : "nothing to choose here") + "</li>";
+    kids.innerHTML = rows || '<li class="atl-tmsg small">' + (rule === "schema" && depth === 1 ? "No schemas here." : "Nothing to choose here.") + "</li>";
     this.mark();
   }
 

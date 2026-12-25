@@ -13,7 +13,11 @@ the submit path.
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from ovid2.scheduler.batch_tracker import _default_sqlite_path
 from ovid2.web import db as web_db
@@ -58,7 +62,8 @@ def _load_web_jobs(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     share a ``batch_id``.
     """
     cursor = conn.execute(
-        "SELECT job_id, pipeline, batch_id, status, instance_id, submitted_by, submitted_at "
+        "SELECT job_id, pipeline, batch_id, status, instance_id, submitted_by, submitted_at, "
+        "started_at, ended_at, input_address, output_address, extra_args_json "
         "FROM web_jobs WHERE workspace_id = ? ORDER BY submitted_at DESC",
         (active_workspace(),),
     )
@@ -79,6 +84,7 @@ def list_runs(
     offset: int = 0,
     status: str | None = None,
     pipeline: str | None = None,
+    text: str | None = None,
 ) -> RunListResponse:
     """Return a paginated slice of the run history — one row per run.
 
@@ -96,7 +102,11 @@ def list_runs(
         offset: Row offset into the newest-first stream.
         status: Optional ``data_batch``-style status filter (matched
             against the run's effective status, e.g. ``PROCESSED``).
-        pipeline: Optional pipeline filter (matches ``web_jobs.pipeline``).
+        pipeline: Optional pipeline filter: the name of a saved pipeline or
+            of a package. A full name matches only itself; anything else
+            matches the names that contain it.
+        text: Optional search text, found anywhere in a run's pipeline,
+            locations, engine, batch id, instance id or submitter.
 
     Returns:
         A :class:`RunListResponse`. When neither web jobs nor scheduler
@@ -151,10 +161,17 @@ def list_runs(
     # row against "" and drop them all.
     status_filter = (status or "").strip()
     pipeline_filter = (pipeline or "").strip().casefold()
+    text_filter = (text or "").strip().casefold()
+    full_name = any(pipeline_filter in _names(run) for run in rows)
 
     # Filter, then order newest-first over the whole union.
     def _keep(run: RunSummary) -> bool:
-        if pipeline_filter and pipeline_filter not in (run.pipeline or "").casefold():
+        names = _names(run)
+        if pipeline_filter and not (
+            pipeline_filter in names if full_name else any(pipeline_filter in n for n in names)
+        ):
+            return False
+        if text_filter and not any(text_filter in part for part in _search_parts(run)):
             return False
         return not (status_filter and (run.status or "") != status_filter)
 
@@ -168,6 +185,94 @@ def list_runs(
         offset=offset,
         runs=rows[offset : offset + limit],
     )
+
+
+@dataclass(frozen=True)
+class Activity:
+    """What the Dashboard says about runs.
+
+    Attributes:
+        running: Runs that are being worked on.
+        queued: Runs that wait for their turn.
+        failed: Runs that failed in the last :data:`_FAILED_WITHIN`.
+        total: Every run there is.
+        now: The running and queued runs, newest first.
+        recent: The newest of the others, newest first.
+    """
+
+    running: int
+    queued: int
+    failed: int
+    total: int
+    now: RunListResponse
+    recent: RunListResponse
+
+
+#: How far back the Dashboard counts failed runs.
+_FAILED_WITHIN = timedelta(days=7)
+
+
+def activity(*, recent: int = 8, now: datetime | None = None) -> Activity:
+    """Return the Dashboard's numbers and its two lists from one read.
+
+    Args:
+        recent: How many finished runs (and drafts) to list.
+        now: The moment to count back from; the current time when omitted.
+
+    Returns:
+        The :class:`Activity`. The numbers look at the 500 newest runs,
+        ``total`` at all of them.
+    """
+    page = list_runs(limit=500)
+    since = (now or datetime.now(UTC)) - _FAILED_WITHIN
+    running = [r for r in page.runs if r.status == "PROCESSING"]
+    queued = [r for r in page.runs if r.status == "NEW"]
+    failed = [r for r in page.runs if r.status == "ERROR" and _ended_after(r, since)]
+    busy = [r for r in page.runs if r.status in ("PROCESSING", "NEW")]
+    others = [r for r in page.runs if r.status not in ("PROCESSING", "NEW")]
+    return Activity(
+        running=len(running),
+        queued=len(queued),
+        failed=len(failed),
+        total=page.total,
+        now=_whole_list(busy),
+        recent=_whole_list(others[:recent]),
+    )
+
+
+def _whole_list(runs: list[RunSummary]) -> RunListResponse:
+    """Return ``runs`` as a list that has no further page."""
+    return RunListResponse(total=len(runs), limit=max(1, len(runs)), offset=0, runs=runs)
+
+
+def _ended_after(run: RunSummary, since: datetime) -> bool:
+    """Return whether a run ended (or, without an end, came in) after ``since``."""
+    raw = run.ended_at or run.processing_end or run.received_time
+    try:
+        moment = datetime.fromisoformat(raw or "")
+    except ValueError:
+        return False
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)) >= since
+
+
+def _names(run: RunSummary) -> list[str]:
+    """Return the names a run is filtered by: its saved pipeline and its package."""
+    return [n.casefold() for n in (run.config, run.pipeline) if n]
+
+
+def _search_parts(run: RunSummary) -> list[str]:
+    """Return the texts the search box looks through."""
+    parts = (
+        run.config,
+        run.pipeline,
+        run.input_address,
+        run.engine,
+        run.output_address,
+        run.batch_id,
+        run.instance_id,
+        run.submitted_by,
+    )
+    return [p.casefold() for p in parts if p]
 
 
 def get_run(identifier: str) -> RunSummary | None:
@@ -208,6 +313,7 @@ def _row_from_web_job(job: sqlite3.Row, batch: sqlite3.Row | None = None) -> Run
     reflects its own outcome (queued / running / done / failed /
     cancelled) rather than the shared batch's latest state.
     """
+    extra = _extra_args(job["extra_args_json"])
     return RunSummary(
         batch_id=job["batch_id"],
         path=batch["path"] if batch is not None else None,
@@ -219,8 +325,23 @@ def _row_from_web_job(job: sqlite3.Row, batch: sqlite3.Row | None = None) -> Run
         instance_id=job["instance_id"],
         pipeline=job["pipeline"],
         submitted_by=job["submitted_by"],
+        config=extra.get("config") or None,
+        input_address=job["input_address"] or None,
+        engine=extra.get("engine") or None,
+        output_address=job["output_address"] or None,
+        started_at=job["started_at"],
+        ended_at=job["ended_at"],
         report_available=_report_available(job["instance_id"]),
     )
+
+
+def _extra_args(raw: str | None) -> dict[str, Any]:
+    """Return a job's stored extra arguments; ``{}`` when they are unreadable."""
+    try:
+        extra = json.loads(raw or "{}")
+    except ValueError:
+        return {}
+    return extra if isinstance(extra, dict) else {}
 
 
 def _row_from_batch(batch: sqlite3.Row) -> RunSummary:

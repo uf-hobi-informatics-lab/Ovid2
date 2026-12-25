@@ -20,6 +20,8 @@ __all__ = [
     "boxed",
     "chart_png",
     "chart_svg",
+    "flag_colors",
+    "full_titles",
     "md_blocks",
     "note_byline",
     "note_tone_color",
@@ -108,6 +110,25 @@ def status_color(theme: Mapping[str, Any], value: Any) -> str | None:
     """Return the theme's semantic colour for a status value, if any."""
     status = theme.get("status") or {}
     return status.get(str(value)) if value is not None else None
+
+
+def full_titles(table: Mapping[str, Any]) -> list[str]:
+    """Return the column titles with the title over them (one-row headings)."""
+    over = [g["title"] for g in table.get("header_groups") or [] for _ in range(g["span"])]
+    titles = [str(col["title"]) for col in table["columns"]]
+    return [
+        f"{o}: {t}" if o else t for o, t in zip(over or [""] * len(titles), titles, strict=True)
+    ]
+
+
+def flag_colors(theme: Mapping[str, Any], table: Mapping[str, Any]) -> dict[tuple[int, int], str]:
+    """Return ``{(row, column): colour}`` of the highlighted cells of a table."""
+    known = {**(theme.get("status") or {}), **(theme.get("highlight") or {})}
+    return {
+        (int(row), int(column)): str(known[flag])
+        for row, column, flag in table.get("flags") or []
+        if flag in known
+    }
 
 
 #: ``font_scale`` → multiplier of the theme's base size.

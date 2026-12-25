@@ -197,7 +197,7 @@ def test_html_delete_post_and_hub_button(web_client, scratch: Path) -> None:  # 
         data={"next": "/navigator"},
         follow_redirects=False,
     )
-    assert r.status_code == 303 and r.headers["location"] == "/navigator"
+    assert r.status_code == 303 and r.headers["location"] == "/navigator?flash=Deleted%20delclone."
     assert not scratch.exists()
     assert web_client.get("/pipeline-packages/delclone").status_code == 404
 
@@ -208,7 +208,8 @@ def test_html_delete_rejects_offsite_redirect(web_client, scratch: Path) -> None
         data={"next": "//evil.example.org/"},
         follow_redirects=False,
     )
-    assert r.status_code == 303 and r.headers["location"] == "/pipeline-packages"
+    assert r.status_code == 303
+    assert r.headers["location"] == "/pipeline-packages?flash=Deleted%20delclone."
 
 
 # ---------------------------------------------------------------------- CLI

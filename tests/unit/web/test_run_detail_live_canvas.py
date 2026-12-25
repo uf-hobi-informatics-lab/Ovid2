@@ -1,19 +1,17 @@
-"""Unit tests for the full-width run console on the run-detail page.
+"""Unit tests for the live console on a run's page.
 
 Verifies:
 
-* The run-detail page renders the console pane (``.terminal-pane`` with
-  ``.console-fill``) filling the main area, carrying the run's
+* The page renders the console pane (``.terminal-pane`` with
+  ``.console-fill``) below the flow, carrying the run's
   ``data-instance-id`` so ``/static/live.js`` can find it and start the
   event reader. The scrolling ``<pre>`` terminal body and the live meta
-  strip were removed — the reader now drives the status pill, the
-  total-elapsed clock and the per-table summary/detail panel without
-  rendering terminal lines.
-* The ovid-style job-details header block (pipeline / folder / instance)
-  and the status pill are present.
-* The total-elapsed footer is present.
-* The action toolbar (music-player-style Cancel/Rerun icon buttons)
-  lives in the top summary block.
+  strip were removed — the reader now drives the state label, the
+  elapsed clock and the per-table summary/detail panel without rendering
+  terminal lines.
+* Everything about the whole run (its state, its button, its details, its
+  clock) stands in the console's head and foot, with the hooks the scripts
+  fill.
 * The ``<noscript>`` fallback links the raw JSONL log so JS-off users
   still have a way to read the events.
 * The base template loads the self-hosted D3 bundle before ``live.js``
@@ -23,8 +21,8 @@ Verifies:
   JSON API and the agent-driveable widget-contract seam even though
   the run page no longer mounts the metrics canvas.
 * ``live.js`` boots the terminal reader and wires the ``job-status
-  nudge`` so the hidden status shim (and the visible status pill it
-  drives) update on terminal-state events within one round-trip.
+  nudge`` so the hidden status marker (and the state badge it drives)
+  update on terminal-state events within one round-trip.
 """
 
 from __future__ import annotations
@@ -52,42 +50,51 @@ class TestRunConsoleRendering:
         html = response.text
         assert 'id="ovid2-terminal"' not in html
 
-    def test_run_detail_console_fills_main(self, web_client) -> None:
-        """The console fills the right region of the merged runs workspace.
-
-        (The standalone ``console-page`` wrapper was retired when /runs and
-        /runs/{id} merged into one list + console workspace.)
-        """
+    def test_run_detail_console_fills_the_window(self, web_client) -> None:
+        """The console takes the rest of the window below the run's facts,
+        inside the region live.js swaps when another run takes its place."""
         response = web_client.get("/runs/example-instance-id")
         html = response.text
-        assert "runs-workspace" in html
-        assert 'id="run-detail-region"' in html
-        assert "console-fill" in html, (
-            "run-detail page must mark the terminal pane console-fill "
-            "so the console fills the whole main content area."
+        region = html.split('id="run-detail-region"', 1)[1]
+        assert 'id="run-console"' in region
+        assert "console-fill" in region, (
+            "the run page must mark the terminal pane console-fill "
+            "so the console takes the rest of the window."
         )
 
-    def test_run_detail_has_summary_and_status_indicator(self, web_client) -> None:
-        """The ovid-style header block is rendered, and the ``ovid2``
-        wordmark carries the live run-status via ``data-status`` (the
-        old ``term-status-pill`` was removed — the prompt label *is* the
-        status indicator now)."""
-        response = web_client.get("/runs/example-instance-id")
-        html = response.text
-        assert "term-summary" in html
-        assert "term-status-pill" not in html
-        assert 'class="term-prompt-label"' in html
-        assert "data-status=" in html
+    def test_run_detail_console_carries_the_live_hooks(self, web_client) -> None:
+        """State, clock and report stand once, in the console, and each
+        carries the attribute the scripts keep up to date."""
+        html = web_client.get("/runs/example-instance-id").text
+        top, console = html.split("terminal-pane", 1)
+        static = Path(__file__).resolve().parents[3] / "src" / "ovid2" / "web" / "static"
+        js = "".join(
+            (static / name).read_text(encoding="utf-8")
+            for name in ("live.js", "display/terminal/mount.js")
+        )
+        for hook in ("data-run-status", "data-run-elapsed", "data-run-report"):
+            assert console.count(hook) == 1, f"{hook} is missing in the console"
+            assert hook not in top, f"{hook} appears twice"
+            assert f"[{hook}]" in js, f"no script fills {hook}"
 
-    def test_run_detail_has_total_elapsed_footer(self, web_client) -> None:
-        """Total-elapsed footer present (the meta-strip timer is gone)."""
-        response = web_client.get("/runs/example-instance-id")
-        html = response.text
-        assert "term-footer" in html and "term-total" in html, "missing total-elapsed footer"
-        assert "Total Elapsed Time" in html
-        # The removed live meta strip must not linger.
-        assert "term-header" not in html
-        assert "term-current" not in html
+    def test_run_detail_console_has_its_head_and_foot(self, web_client) -> None:
+        """The run's details open the console and its clock closes it; the
+        page around it repeats neither (no fact boxes, no Details section)."""
+        html = web_client.get("/runs/example-instance-id").text
+        order = ["term-summary-title", "term-summary-fields", "term-split", "term-footer"]
+        places = [html.index(f'class="{name}"') for name in order]
+        assert places == sorted(places)
+        assert "Total Elapsed Time:" in html
+        region = html.split('id="run-detail-region"', 1)[1]
+        assert "pg-facts" not in region and ">Details<" not in region
+
+    def test_the_state_label_keeps_its_word(self) -> None:
+        """``paintStatus`` writes the state into the element, which would
+        replace "ovid2": the scripts colour the label with ``paintLabel``."""
+        static = Path(__file__).resolve().parents[3] / "src" / "ovid2" / "web" / "static"
+        for name in ("live.js", "display/terminal/mount.js"):
+            text = (static / name).read_text(encoding="utf-8")
+            assert "paintLabel(" in text and "paintStatus(" not in text, name
 
     def test_run_detail_has_noscript_fallback(self, web_client) -> None:
         response = web_client.get("/runs/example-instance-id")
@@ -161,7 +168,7 @@ class TestTerminalPaneRendering:
     """The console pane is rendered on the run-detail page and its
     reader / formatter modules are reachable at their declared static
     URLs. (The D3 line-buffer body was removed; the mount module still
-    ships and still drives the status pill / clock / table panel.)"""
+    ships and still drives the state badge / clock / table panel.)"""
 
     def test_terminal_pane_container_present(self, web_client) -> None:
         response = web_client.get("/runs/example-instance-id")
@@ -172,23 +179,14 @@ class TestTerminalPaneRendering:
         # events endpoint.
         assert 'data-instance-id="example-instance-id"' in html
 
-    def test_terminal_pane_action_toolbar_in_summary(self, web_client) -> None:
-        """The transport control (the prompt-cursor play/stop button)
-        lives in the top summary block, not in the split's right-pane
-        head. (This example run has no backing job, so the interactive
-        prompt may be absent — the placement contract is exercised
-        end-to-end in test_run_page_rework.py.)"""
-        response = web_client.get("/runs/example-instance-id")
-        html = response.text
-        assert "term-summary" in html
+    def test_run_without_a_job_offers_no_button(self, web_client) -> None:
+        """This example run has no job behind it, so nothing can be run or
+        cancelled from its page. (The button of a real run is exercised in
+        test_run_page_rework.py.)"""
+        html = web_client.get("/runs/example-instance-id").text
         assert "term-split" in html
-        # The old standalone toolbar is gone for good.
-        assert "term-menu" not in html
-        if "term-prompt-btn" in html:
-            summary_part = html.split("term-split", 1)[0]
-            assert "term-prompt-btn" in summary_part, (
-                "prompt transport control must live in the top summary block"
-            )
+        assert "data-run-button" not in html
+        assert "data-run-form" not in html
 
     def test_terminal_pane_noscript_links_raw_log(self, web_client) -> None:
         response = web_client.get("/runs/example-instance-id")

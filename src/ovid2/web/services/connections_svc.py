@@ -35,6 +35,7 @@ from typing import Any
 
 from ovid2.config import connections as _connections
 from ovid2.web import db as web_db
+from ovid2.web import words
 from ovid2.web.models import (
     ConnectionDetail,
     ConnectionFieldSpec,
@@ -57,6 +58,7 @@ __all__ = [
     "get_connection",
     "list_connection_types",
     "list_connections",
+    "place_text",
     "test_connection",
     "write_connection",
 ]
@@ -84,14 +86,8 @@ class ConnectionError(ValueError):
 
 def _validate_name(name: str) -> None:
     """Reject filename stems that would escape the connections directory."""
-    if not name:
-        raise ConnectionError("Connection name is required.")
-    if not all(c.isalnum() or c in "-_." for c in name):
-        raise ConnectionError(
-            f"Invalid connection name '{name}'. Use letters, digits, '-', '_', '.' only."
-        )
-    if name.startswith(".") or name.endswith(_SAMPLE_SUFFIX):
-        raise ConnectionError(f"Connection name '{name}' is reserved.")
+    if problem := words.name_problem(name, "storage account", sample_suffix=_SAMPLE_SUFFIX):
+        raise ConnectionError(problem)
 
 
 def _writable_path(name: str) -> Path:
@@ -120,7 +116,7 @@ def _validate_args_against_spec(
     known_secrets = {f["name"] for f in spec["secrets"]}
     for f in spec["args"]:
         if f.get("required") and not args.get(f["name"]):
-            raise ConnectionError(f"'{type_name}' connections require the '{f['name']}' argument.")
+            raise ConnectionError(words.missing_text(f["name"]))
     misplaced = sorted(set(args) & known_secrets)
     if misplaced:
         raise ConnectionError(
@@ -209,6 +205,45 @@ def get_connection(name: str) -> ConnectionDetail | None:
         secrets=masked_secrets,
         auth_mode=_maybe_auth_mode(name, type_name),
     )
+
+
+#: The settings that say where a storage account of each type is.
+_PLACE_ARGS: dict[str, tuple[str, ...]] = {
+    "disc": ("host_path",),
+    "access": ("host_path",),
+    "s3": ("bucket_default", "endpoint_url", "region"),
+    "gcs": ("bucket_default", "project_id"),
+    "azure_blob": ("account_name", "container_default"),
+    "snowflake": ("account",),
+    "databricks": ("host", "catalog"),
+    "postgres": ("host", "database"),
+    "mssql": ("host", "database"),
+}
+
+
+def place_text(name: str) -> str:
+    """Return where a storage account is, in one line.
+
+    Args:
+        name: Connection config name.
+
+    Returns:
+        A folder, a bucket or a server: ``/data/clinic`` or
+        ``db.example.org, claims``. Only plain settings are read, never a
+        secret. ``""`` when the account says nothing about its place.
+    """
+    path = _connections.locate_connection(name)
+    if path is None:
+        return ""
+    try:
+        payload = _read_raw(path)
+    except (OSError, json.JSONDecodeError, ConnectionError):
+        return ""
+    args = dict(payload.get("args") or {})
+    # Files from before mounts name the folder ``root_path``.
+    args.setdefault("host_path", args.get("root_path"))
+    keys = _PLACE_ARGS.get(str(payload.get("type", "")), ())
+    return ", ".join(str(args[k]).strip() for k in keys if str(args.get(k) or "").strip())
 
 
 def _maybe_auth_mode(name: str, type_name: str) -> str | None:
@@ -300,8 +335,7 @@ def _merge_secret_updates(ref: str | None, incoming: dict[str, Any]) -> dict[str
             existing_value = existing.get(key)
             if existing_value in (None, ""):
                 raise ConnectionError(
-                    f"Secret field '{key}' is masked but has no value on disk. "
-                    "Enter the real value before saving."
+                    f"Enter the real value of {words.label(key)}: nothing is stored for it yet."
                 )
             merged[key] = existing_value
         else:
@@ -349,11 +383,13 @@ def write_connection(
     existing_raw: dict[str, Any] | None = None
     if existing_path is not None:
         if create_only:
-            raise ConnectionError(f"Connection '{name}' already exists.")
+            raise ConnectionError(f"A storage account called '{name}' already exists.")
         try:
             existing_raw = _read_raw(existing_path)
         except (OSError, json.JSONDecodeError, ConnectionError) as exc:
-            raise ConnectionError(f"Existing config is not readable: {exc}") from exc
+            raise ConnectionError(
+                f"The settings saved for this storage account cannot be read: {exc}"
+            ) from exc
 
     secret_ref: str | None = None
     if incoming_secrets:
@@ -374,7 +410,7 @@ def write_connection(
                 actor=actor,
             )
         except secrets_svc.SecretError as exc:
-            raise ConnectionError(f"Secret write failed: {exc}") from exc
+            raise ConnectionError(f"The secret was not saved. {exc}") from exc
     else:
         secret_ref = (
             str(payload.secret_ref)
@@ -424,7 +460,7 @@ def delete_connection(name: str, *, actor: str = "web") -> WriteResult:
     target = _writable_path(name)
     if not target.is_file():
         raise ConnectionError(
-            f"Connection '{name}' not found under {_connections.connections_dir()}."
+            f"There is no storage account called '{name}' in {_connections.connections_dir()}."
         )
     before_hash: str | None = None
     try:

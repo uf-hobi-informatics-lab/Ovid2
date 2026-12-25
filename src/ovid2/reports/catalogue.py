@@ -100,7 +100,11 @@ class ChartKind:
 
 @dataclass(frozen=True)
 class ReportTheme:
-    """One report theme (``themes/<name>.yaml``)."""
+    """One report theme (``themes/<name>.yaml``).
+
+    ``highlight`` colours the cells a table flags; ``table`` optionally sets
+    the heading fill (``header``) and the lines (``rules: heavy``).
+    """
 
     name: str
     label: str
@@ -113,6 +117,8 @@ class ReportTheme:
     diverging: str
     status: dict[str, str]
     sizes: dict[str, int]
+    highlight: dict[str, str] = field(default_factory=dict)
+    table: dict[str, str] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         """Return the JSON-serialisable theme."""
@@ -128,6 +134,8 @@ class ReportTheme:
             "diverging": self.diverging,
             "status": dict(self.status),
             "sizes": dict(self.sizes),
+            "highlight": dict(self.highlight),
+            "table": dict(self.table),
         }
 
 
@@ -239,6 +247,8 @@ def _themes() -> dict[str, ReportTheme]:
             diverging=str(raw["diverging"]),
             status={str(k): str(v) for k, v in raw["status"].items()},
             sizes={str(k): int(v) for k, v in raw["sizes"].items()},
+            highlight={str(k): str(v) for k, v in raw["highlight"].items()},
+            table={str(k): str(v) for k, v in (raw.get("table") or {}).items()},
         )
     if DEFAULT_THEME not in out:  # pragma: no cover - bundled
         raise CatalogueError(f"default theme {DEFAULT_THEME!r} missing")

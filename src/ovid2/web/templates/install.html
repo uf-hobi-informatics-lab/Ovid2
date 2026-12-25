@@ -1,174 +1,108 @@
 {% extends "base.html" %}
-{% block title %}Install wizard &mdash; Ovid2{% endblock %}
-{% block content %}
+{% import "_icons.html" as icons %}
 {% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
 {% import "_form.html" as form with context %}
-<section class="page form-page">
-  {{ form.page_head("Setup wizard", help_text="First-time setup for Ovid2, step by step. Every action here is idempotent, so re-visiting a step never breaks a working install.", error=error, notice=flash) }}
+{% block title %}Setup wizard &mdash; Ovid2{% endblock %}
+{% block content %}
+{#
+  Setup wizard — a tool page (rule U4): what Ovid2 needs before the first
+  run, one opening line (``page.fold``) per step. The step to do next is
+  open. Each has a form of its own, and doing it again breaks nothing.
+#}
+{% set steps = {} %}{% for s in status.steps %}{% set _ = steps.update({s.key: s}) %}{% endfor %}
+{% set todo = status.steps | selectattr("key", "ne", "done") | list %}
+{% macro step(key) %}
+  {% set s = steps[key] %}{% set body = caller() %}
+  {% set state = {"done": page.badge("Done", "is-on"), "warning": page.badge("Check", "severity-warning"), "running": page.run_badge("running")} %}
+  {% call page.fold(names[key], sub=s.summary, badge=state.get(s.status, page.badge("To do", "is-off")), id=key, item=key, open=key == status.current_step) %}
+    {{ body }}
+  {% endcall %}
+{% endmacro %}
+<section class="page">
+  {% call page.header("Setup wizard", flash=flash or "", error=error or "",
+                      badge=page.badge("Ready", "is-on") if status.complete else page.badge(todo | selectattr("status", "eq", "done") | list | length ~ " of " ~ todo | length ~ " done", "is-off"),
+                      help_text="What Ovid2 needs before the first run. You can do a step again at any time: it changes nothing that already works.") %}
+    {% if status.complete %}<a href="/submit" class="button primary">{{ icons.icon("play", size=16) }} Run a pipeline</a>{% endif %}
+  {% endcall %}
 
-  <p class="badge severity-{{ 'ok' if status.complete else 'warning' }}">
-    {{ 'READY' if status.complete else 'STEP: ' + status.current_step|upper }}
-  </p>
-
-  <fieldset class="form-section">
-    <legend>Checklist</legend>
-  <table class="check-table">
-    <thead>
-      <tr><th>Step</th><th>Status</th><th>Summary</th></tr>
-    </thead>
-    <tbody>
-      {% for step in status.steps %}
-        <tr class="severity-{{ 'ok' if step.status == 'done' else ('warning' if step.status == 'warning' else 'error') }}">
-          <td class="mono">{{ step.key }}</td>
-          <td>
-            <span class="badge severity-{{ 'ok' if step.status == 'done' else ('warning' if step.status == 'warning' else 'error') }}">
-              {{ step.status|upper }}
-            </span>
-          </td>
-          <td>{{ step.summary }}</td>
-        </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  </fieldset>
-
-  <fieldset class="form-section" id="bootstrap">
-    <legend>1. Bootstrap XDG tree {% call help.tip_block() %}Creates <code>$XDG_CONFIG_HOME/ovid2/</code>, <code>secrets.d/</code>, and drops sample <code>disc_input.json</code> / <code>disc_output.json</code> configs plus a <code>snowflake.json</code> template (mode 0600).{% endcall %}</legend>
-  <form data-assistant-form="off" method="post" action="/install/bootstrap" class="edit-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit" class="button primary">Run bootstrap</button>
-  </form>
-  </fieldset>
-
-  <fieldset class="form-section" id="snowflake">
-    <legend>2. Snowflake credentials {% call help.tip_block() %}Writes to <code>secrets.d/snowflake.json</code> with <code>mode 0600</code> from the moment of creation. Values are never read back through the API &mdash; only key names.{% endcall %}</legend>
-  {% if snowflake_step and snowflake_step.detail.get("keys") %}
-    <p class="note">On-disk keys: <span class="mono">{{ snowflake_step.detail["keys"] | join(", ") }}</span>
-      {{ help.tip("Leave a value at *** to keep the existing secret.") }}</p>
-  {% endif %}
-  <form data-assistant-form="off" method="post" action="/install/snowflake" class="edit-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <table class="kv-table edit">
-      <thead>
-        <tr><th>Key</th><th>Value</th></tr>
-      </thead>
-      <tbody>
-        {% set defaults = ["account", "user", "password", "role", "warehouse", "database", "schema"] %}
-        {% for key in defaults %}
-          <tr>
-            <td>
-              <input type="text" name="arg_key_{{ loop.index0 }}"
-                     value="{{ key }}" class="mono" readonly>
-            </td>
-            <td>
-              <input type="password" name="arg_val_{{ loop.index0 }}"
-                     class="mono wide"
-                     placeholder="{{ 'REPLACE_ME' if key not in snowflake_step.detail.get('keys', []) else '***' }}"
-                     value="{{ '***' if key in snowflake_step.detail.get('keys', []) else '' }}"
-                     autocomplete="new-password">
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    <div class="form-row">
-      <button type="submit" class="button primary">Save Snowflake secret</button>
-    </div>
-  </form>
-  </fieldset>
-
-  <fieldset class="form-section" id="addresses">
-    <legend>3. Storage accounts {% call help.tip_block() %}Ovid2 needs at least one input and one output location. Use the dedicated <a href="/storage">Storage accounts</a> page to create, edit, test, or delete them. A run's input and output are each an exact location (a folder, or DATABASE/SCHEMA) inside a storage account.{% endcall %}</legend>
-  <p><a class="button" href="/connections/new">New storage account</a> &nbsp;
-     <a class="button" href="/storage">Manage storage accounts</a></p>
-  </fieldset>
-
-  <fieldset class="form-section" id="image">
-    <legend>4. Docker image {% call help.tip_block() %}Builds <code>{{ builds.builds[0].tag if builds.total else 'the configured OVID2_DOCKER_IMAGE tag' }}</code> from the repo-local <code>docker/Dockerfile</code>. The build runs in a background thread; you can leave this page and come back.{% endcall %}</legend>
-  <form data-assistant-form="off" method="post" action="/install/image/build" class="edit-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="form-row">
-      <label for="tag">Tag</label>
-      <input type="text" id="tag" name="tag" class="mono wide"
-             placeholder="leave blank for default">
-    </div>
-    <div class="form-row">
-      <label for="context">Context</label>
-      <input type="text" id="context" name="context" class="mono wide"
-             placeholder="leave blank to auto-detect">
-    </div>
-    <div class="form-row">
-      <label for="dockerfile">Dockerfile</label>
-      <input type="text" id="dockerfile" name="dockerfile" class="mono wide"
-             placeholder="leave blank for &lt;context&gt;/docker/Dockerfile">
-    </div>
-    <div class="form-row">
-      <button type="submit" class="button primary">Start build</button>
-    </div>
-  </form>
-
-  {% if builds.total %}
-    <h3>Recent builds</h3>
-    <table class="check-table">
-      <thead>
-        <tr><th>Build</th><th>Tag</th><th>Status</th><th>Submitted</th><th></th></tr>
-      </thead>
-      <tbody>
-        {% for build in builds.builds %}
-          <tr>
-            <td class="mono">{{ build.build_id[:8] }}</td>
-            <td class="mono">{{ build.tag }}</td>
-            <td>
-              <span class="badge severity-{{ 'ok' if build.status == 'succeeded' else ('warning' if build.status == 'running' else 'error') }}">
-                {{ build.status|upper }}
-              </span>
-            </td>
-            <td class="mono">{{ build.submitted_at | localtime }}</td>
-            <td><a class="button" href="/install/image/builds/{{ build.build_id }}">Log</a></td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  {% endif %}
-  </fieldset>
-
-  <fieldset class="form-section" id="service">
-    <legend>5. systemd service {% call help.tip_block() %}The scheduler daemon lives at <code>/etc/systemd/system/ovid2-scheduler.service</code>, which requires root. Copy-paste the command below into a terminal to finish this step. Reload this page afterwards to update the badge.{% endcall %}</legend>
-  <pre class="mono"><code>{{ service_command.command }}</code></pre>
-  </fieldset>
-
-  <fieldset class="form-section" id="pipeline">
-    <legend>6. First pipeline {% call help.tip_block() %}Ovid2 discovers pipelines under the <code>ovid2_pipelines.*</code> namespace. Pick one to verify it is reachable; you can edit its formatters and mappers under <a href="/pipelines">/pipelines</a> once verified.{% endcall %}</legend>
-  {% if pipelines %}
-    <form data-assistant-form="off" method="post" action="/install/pipeline/verify" class="edit-form">
+  {% call page.section("Steps") %}
+  {% call page.folds("Steps") %}
+    {% call step("bootstrap") %}
+    <form method="post" action="/install/bootstrap" data-assistant-form="off">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="form-row">
-        <label for="name">Pipeline</label>
-        <select id="name" name="name" class="mono wide">
-          {% for pipeline in pipelines %}
-            <option value="{{ pipeline.name }}">{{ pipeline.name }} &mdash; {{ pipeline.formatter_count }} formatter(s)</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="form-row">
-        <button type="submit" class="button primary">Verify pipeline</button>
-      </div>
+      <p>For settings, locations and secrets. {{ help.tip("Examples to copy are put into them as well. Files that are there already stay as they are.") }}</p>
+      {{ form.section_save("Create the folders") }}
     </form>
-  {% else %}
-    <p class="empty">No <code>ovid2_pipelines.*</code> packages found.
-      {{ help.tip("Nothing is on sys.path under the ovid2_pipelines namespace. Install a pipeline wheel or set OVID2_PIPELINES_DIR.") }}</p>
-  {% endif %}
-  </fieldset>
+    {% endcall %}
 
-  <fieldset class="form-section" id="done">
-    <legend>7. Ready to run</legend>
-  {% if status.complete %}
-    <p class="flash">Every step is complete &mdash; head to
-      <a href="/submit">/submit</a> to run your first ETL job.</p>
-  {% else %}
-    <p class="empty">Finish the pending steps above.</p>
-  {% endif %}
-  </fieldset>
+    {% call step("snowflake") %}
+    {% set stored = steps.snowflake.detail.get("keys") or [] %}
+    <form method="post" action="/install/snowflake" data-assistant-form="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <p>Only for runs that use Snowflake. {{ help.tip("The values go into the secret called snowflake and are never shown again. *** stands for a stored value: leave it to keep it.") }}</p>
+      {% call form.fields() %}
+        {% for key in ("account", "user", "password", "role", "warehouse", "database", "schema") %}
+        {% set needed = key in required_keys %}
+        {% call form.field(key | label, for_id="sf-" ~ key, required=needed) %}
+        <input type="hidden" name="arg_key_{{ loop.index0 }}" value="{{ key }}">
+        <input type="password" id="sf-{{ key }}" name="arg_val_{{ loop.index0 }}" value="{{ '***' if key in stored }}" autocomplete="new-password"{{ " required" if needed }}>
+        {% endcall %}
+        {% endfor %}
+      {% endcall %}
+      {{ form.section_save("Save") }}
+    </form>
+    {% endcall %}
 
+    {% call step("addresses") %}
+    <p>Every run needs an input and an output. {{ help.tip("Both are locations: exact places in a storage account, such as a folder, or DATABASE/SCHEMA in a warehouse.") }}</p>
+    <div class="pg-section-save"><a class="button" href="/connections/new">New storage account</a> <a class="button" href="/addresses/new">New location</a></div>
+    {% endcall %}
+
+    {% call step("image") %}
+    <form method="post" action="/install/image/build" data-assistant-form="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <p>Every run works in this image. {{ help.tip("Building it takes several minutes. You can leave this page while it runs.") }}</p>
+      {% call form.advanced("Name, folder and Dockerfile") %}
+      {% call form.fields() %}
+        {% call form.field("Image name", for_id="tag") %}<input type="text" id="tag" name="tag" class="mono" placeholder="{{ image }}" autocomplete="off" spellcheck="false">{% endcall %}
+        {% call form.field("Folder", for_id="context", help_text="The folder with the source code of Ovid2 on this server. Leave it empty to find it by itself.") %}<input type="text" id="context" name="context" class="mono" autocomplete="off" spellcheck="false">{% endcall %}
+        {% call form.field("Dockerfile", for_id="dockerfile", help_text="Leave it empty for docker/Dockerfile in that folder.") %}<input type="text" id="dockerfile" name="dockerfile" class="mono" autocomplete="off" spellcheck="false">{% endcall %}
+      {% endcall %}
+      {% endcall %}
+      {{ form.section_save("Build the image") }}
+    </form>
+    {% if builds.builds %}
+    {% call page.lines("Latest builds") %}
+      {% for b in builds.builds %}
+      {{ page.line(b.tag, "/install/image/builds/" ~ b.build_id, facts=("Build " ~ b.build_id[:8], b.submitted_at | when), badge=page.run_badge(b.status)) }}
+      {% endfor %}
+    {% endcall %}
+    {% endif %}
+    {% endcall %}
+
+    {% call step("service") %}
+    <p>Run this on the server. {{ help.tip("The command needs administrator rights (sudo), so this page cannot do it. Open this page again afterwards. The service starts pipelines by the clock and keeps running when nobody is signed in.") }}</p>
+    <pre class="code-preview" tabindex="0"><code>{{ service_command.command }}</code></pre>
+    {% endcall %}
+
+    {% call step("pipeline") %}
+    {% if pipelines %}
+    <form method="post" action="/install/pipeline/verify" data-assistant-form="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% call form.fields() %}
+        {% call form.field("Package", for_id="name", help_text="A package holds how each table is read, mapped and repaired. This looks whether it is complete.") %}
+        <select id="name" name="name">{% for p in pipelines %}<option value="{{ p.name }}">{{ p.name }} ({{ p.formatter_count | plural("formatter") }})</option>{% endfor %}</select>
+        {% endcall %}
+      {% endcall %}
+      {{ form.section_save("Check") }}
+    </form>
+    {% else %}
+    <p>A package holds how each table is made.</p>
+    <div class="pg-section-save"><a class="button" href="/pipeline-packages/new">New package</a></div>
+    {% endif %}
+    {% endcall %}
+  {% endcall %}
+  {% endcall %}
 </section>
 {% endblock %}

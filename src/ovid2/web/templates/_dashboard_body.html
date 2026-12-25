@@ -1,97 +1,55 @@
 {#
-  Dashboard body — HTMX-polled every ``poll_ms`` (default 3 s).
+  The Dashboard below its title: numbers, runs, health problems.
 
-  Same card language as every index page (U4, ``_cards.html``):
+  Part of dashboard.html, which reads it again every few seconds and compares
+  the answers: no "?" tip and no token here, they differ on every read.
 
-    - A stats strip (environment, queued, running, failed, totals).
-    - Two columns on wide viewports: recent jobs | environment checks.
-    - Recent runs (batch tracker) as compact cards.
+  Context:
+    activity  runs_svc.Activity
+    health    HealthResponse
 #}
+{% import "_page.html" as page with context %}
+{% import "_cards.html" as cards with context %}
+{% set bad = health.checks | selectattr("severity", "in", ["critical", "error"]) | list | length %}
+{% set warn = health.checks | selectattr("severity", "equalto", "warning") | list | length %}
+{% call page.numbers("Summary") %}
+  {{ page.number("Running", activity.running, "/runs?status=PROCESSING", "is-now" if activity.running) }}
+  {{ page.number("Queued", activity.queued, "/runs?status=NEW") }}
+  {{ page.number("Failed, last 7 days", activity.failed, "/runs?status=ERROR", "is-err" if activity.failed) }}
+  {{ page.number("All runs", activity.total, "/runs") }}
+  {% if bad %}
+  {{ page.number("Health problem" ~ ("s" if bad != 1), bad, "/health", "is-err") }}
+  {% elif warn %}
+  {{ page.number("Health warning" ~ ("s" if warn != 1), warn, "/health", "is-warn") }}
+  {% else %}
+  {{ page.number("Health", "OK", "/health", "is-ok") }}
+  {% endif %}
+{% endcall %}
 
-{% import "_help.html" as help %}
-{% set queued  = jobs.jobs|selectattr('status', 'equalto', 'queued')|list|length if jobs and jobs.jobs else 0 %}
-{% set running = jobs.jobs|selectattr('status', 'equalto', 'running')|list|length if jobs and jobs.jobs else 0 %}
-{% set failed  = jobs.jobs|selectattr('status', 'equalto', 'failed')|list|length if jobs and jobs.jobs else 0 %}
-
-{# "Cooking now" one-liner — only rendered when there's something.
-   Kept above the KPI cards so it's the first thing an operator sees
-   when a run is in flight. Idle dashboard remains calm. #}
-{% if cooking %}
-<div class="cooking-now" role="status" aria-live="polite">
-  <span class="cooking-now-label">Cooking now:</span>
-  {% for c in cooking[:4] %}
-    <span class="cooking-now-item">
-      <a href="/runs/{{ c.instance_id }}">{{ c.pipeline or c.instance_id[:8] }}</a>
-      {%- if c.sample and c.sample.get('tasks_active') is not none %}
-        <span class="cooking-now-pct">
-          {{ c.sample.tasks_active }} task{{ '' if c.sample.tasks_active == 1 else 's' }}
-        </span>
-      {%- endif %}
-    </span>
-  {% endfor %}
-  {% if cooking|length > 4 %}<span class="small muted">+{{ cooking|length - 4 }} more</span>{% endif %}
-</div>
+{% if activity.now.runs %}
+{% call cards.rows_group("Running now", attrs={"id": "running-now"}) %}
+  {% call cards.rows("Running now") %}
+    {% with runs = activity.now %}{% include "_runs_list_rows.html" %}{% endwith %}
+  {% endcall %}
+{% endcall %}
 {% endif %}
 
-{% import "_icons.html" as icons %}
-{% import "_cards.html" as cards with context %}
-{% set worst_tone = {"ok": "ok", "warning": "warn", "error": "err", "critical": "err"}.get(health.worst, "") %}
-{{ cards.stats([
-  {"icon": "health", "value": health.worst | upper, "label": "environment", "tone": worst_tone},
-  {"icon": "clock", "value": queued, "label": "queued", "tone": "warn" if queued else ""},
-  {"icon": "play", "value": running, "label": "running", "tone": "info" if running else ""},
-  {"icon": "zap", "value": failed, "label": "failed (recent)", "tone": "err" if failed else ""},
-  {"icon": "jobs", "value": jobs.total if jobs else 0, "label": "jobs all-time", "tone": "total"},
-  {"icon": "runs", "value": runs.total if runs else 0, "label": "batches tracked"},
-], label="Dashboard summary") }}
-
-<div class="dash-columns">
-  <section>
-    <h2 class="pl-section-title">{{ icons.icon("jobs", size=18) }} Recent jobs {{ help.tip("The ten most recent jobs submitted through the web / API job queue, newest first. Click one to open its live run console.") }}</h2>
-    {% if jobs and jobs.jobs %}
-      <div class="pl-grid">
-        {% for j in jobs.jobs %}
-          {% set tone = {"succeeded": "ok", "completed": "ok", "failed": "err", "cancelled": "off", "running": "", "queued": "warn"}.get(j.status, "") %}
-          {% call cards.card(j.pipeline, href="/runs/" ~ (j.instance_id or j.batch_id), icon="jobs",
-                             sub=j.submitted_at | localtime, pill=j.status, pill_cls="is-" ~ tone if tone else "", tone=tone) %}
-            <div class="pl-flow">{{ cards.node("folder", j.batch_id or "—", title="Batch (input location)") }}</div>
-          {% endcall %}
-        {% endfor %}
-      </div>
-    {% else %}
-      {{ cards.empty("No jobs yet", art=("folder", "play", "database"), new_url="/submit", new_label="Run a pipeline") }}
-    {% endif %}
-  </section>
-
-  <section>
-    <h2 class="pl-section-title">{{ icons.icon("health", size=18) }} Environment checks {{ help.tip("Host-side doctor checks (Docker, Spark image, config, credentials). Open Health for every check and its fix hint.") }}</h2>
-    <div class="pl-grid">
-      {% for check in health.checks[:6] %}
-        {% set tone = {"ok": "ok", "warning": "warn", "error": "err", "critical": "err"}.get(check.severity, "") %}
-        {% call cards.card(check.name, icon="shield-check", pill=check.severity, pill_cls="is-" ~ tone if tone else "", tone=tone) %}
-          <p class="pl-card-note">{{ check.message }}</p>
-        {% endcall %}
-      {% endfor %}
-    </div>
-    <p class="more"><a href="/health">all checks &rarr;</a></p>
-  </section>
-</div>
-
-<section>
-  <h2 class="pl-section-title">{{ icons.icon("runs", size=18) }} Recent runs {{ help.tip("Batches registered with the batch tracker — every pipeline run records its received time and status here, including scheduler-triggered runs.") }}</h2>
-  {% if runs.runs %}
-    <div class="pl-grid">
-      {% for run in runs.runs %}
-        {% set st = run.status | lower %}
-        {% set tone = {"succeeded": "ok", "completed": "ok", "success": "ok", "failed": "err", "error": "err"}.get(st, "") %}
-        {% call cards.card(run.pipeline or run.batch_id, href="/runs/" ~ run.batch_id, icon="runs",
-                           sub=run.received_time | localtime, pill=run.status, pill_cls="is-" ~ tone if tone else "", tone=tone) %}
-          <div class="pl-flow">{{ cards.node("folder", run.batch_id, title="Batch") }}</div>
-        {% endcall %}
-      {% endfor %}
-    </div>
-    <p class="more"><a href="/runs">all runs &rarr;</a></p>
+{% set all_runs %}<a href="/runs">All runs</a>{% endset %}
+{% call cards.rows_group("Recent runs", actions=all_runs, attrs={"id": "recent-runs"}) %}
+  {% if activity.recent.runs %}
+  {% call cards.rows("Recent runs") %}
+    {% with runs = activity.recent %}{% include "_runs_list_rows.html" %}{% endwith %}
+  {% endcall %}
   {% else %}
-    <p class="empty">No runs yet.</p>
+  <p class="empty">{{ "No finished runs yet" if activity.now.runs else "No runs yet" }}</p>
   {% endif %}
-</section>
+{% endcall %}
+
+{% if bad or warn %}
+{% set all_checks %}<a href="/health">All checks</a>{% endset %}
+{% call cards.rows_group("Health", actions=all_checks, attrs={"id": "health-problems"}) %}
+  {% call cards.rows("Health") %}
+    {% with checks = health.checks | rejectattr("severity", "equalto", "ok") | list %}{% include "_health_rows.html" %}{% endwith %}
+  {% endcall %}
+{% endcall %}
+{% endif %}

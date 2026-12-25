@@ -22,9 +22,9 @@ package. Then choose the database at run time.
 
 ### Web
 
-Open **Run a pipeline**, choose **Health**, and pick `pcornet_edc` under *Reusable
-EDC / health labels*. For the source, choose a storage account, then the
-database and the schema. Then choose the output.
+Open **Run a pipeline**, choose **Health**, and pick `pcornet_edc`. For
+the input, open a storage account and choose the database and the schema.
+Then choose the output.
 
 ### CLI
 
@@ -77,10 +77,39 @@ that lists check ids. Cycles share checks, so next quarter's cycle is a
 new manifest and needs no code change. See
 [Validate & test](../06-authoring/validate-and-test.md#add-a-report-cycle).
 
-## Freshness and trends
+## Numbers behind the checks
 
-Pass `--prev_input_address` (the previous refresh) to enable the freshness
-and volume-trend panel.
+A run of the whole package `dcq_v7_03` first counts what the checks and the
+[PCORnet EDC report](../05-data/report-studio.md#the-pcornet-edc-report)
+need: records and patients per table, values per field, date ranges, records
+per month. Every check reads these counts, so a check and the report cannot
+disagree, and each table is read once.
+
+The counts are saved as the table `dcq_characterization` beside
+`dcq_results`. They are totals, never patient rows.
+
+Records older than ten years before the **query date** are left out, as in
+the SAS package. The query date also decides which month is *Month -0*. It is
+today unless you set **Query date** on the run form, `--as_of 2026-01-15` on
+the command line or `as_of` in the API and in `submit_health`. Set it to
+repeat an earlier run.
+
+Two checks can report *not applicable* because of the storage: DC 1.04 needs
+declared column types, and DC 1.15 needs the field lengths of SAS files. DC
+1.16 and 1.20 need the LOINC class list; without it they are *not
+applicable* too.
+
+## Previous refresh
+
+DC 4.01 to 4.03 and the freshness panel compare with the previous refresh.
+Choose **Previous refresh** on the run form or pass `--prev_input_address`.
+It is either
+
+- the previous CDM tables, or
+- a folder with the `dcq_characterization` table of the previous run. The
+  old CDM tables are then not needed.
+
+Without a previous refresh these checks are *not applicable*.
 
 ## Any engine
 

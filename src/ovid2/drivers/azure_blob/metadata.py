@@ -170,20 +170,23 @@ def connection_fields() -> ConnectionFieldSpec:
                 name="account_name",
                 required=False,
                 help=(
-                    "Storage account name (required unless a connection_string secret is provided)."
+                    "The name of the storage account in Azure. Needed unless you give "
+                    "a connection string."
                 ),
             ),
             FieldSpec(
                 name="container_default",
                 required=False,
-                help=("Default container (address may override). Probed by test() when set."),
+                help=(
+                    "Used when a location does not name a container. The test also looks into it."
+                ),
             ),
             FieldSpec(
                 name="endpoint_suffix",
                 required=False,
                 help=(
-                    "e.g. core.windows.net (Azure Public), "
-                    "core.usgovcloudapi.net, core.chinacloudapi.cn."
+                    "Only for national clouds, for example core.usgovcloudapi.net. "
+                    "Leave it empty for core.windows.net."
                 ),
             ),
         ),
@@ -191,43 +194,41 @@ def connection_fields() -> ConnectionFieldSpec:
             FieldSpec(
                 name="connection_string",
                 required=False,
-                help=(
-                    "Full connection string from the Azure portal "
-                    "(Access keys). Overrides every other auth mode."
-                ),
+                help="The whole connection string from the Azure portal (Access keys).",
             ),
             FieldSpec(
                 name="account_key",
                 required=False,
-                help=("Storage account key. Mutually exclusive with sas_token / SPN."),
+                help="A key of the storage account from the Azure portal (Access keys).",
             ),
             FieldSpec(
                 name="sas_token",
                 required=False,
-                help="SAS token (with or without leading '?').",
+                help=("A shared access signature, with or without the question mark at its start."),
             ),
             FieldSpec(
                 name="tenant_id",
                 required=False,
-                help="Azure AD tenant id for service-principal auth.",
+                help="The Azure tenant. It goes with the client ID and the client secret.",
             ),
             FieldSpec(
                 name="client_id",
                 required=False,
-                help=("Azure AD app registration client id (with tenant_id + client_secret)."),
+                help=(
+                    "The ID of the app that signs in. It goes with the tenant ID and "
+                    "the client secret."
+                ),
             ),
             FieldSpec(
                 name="client_secret",
                 required=False,
-                help="Azure AD app registration client secret.",
+                help="The secret of that app.",
             ),
         ),
         note=(
-            "Leave every secret blank to authenticate with this host's "
-            "managed identity (equivalent to `azcopy login --identity`). "
-            "Any populated secret takes precedence in the documented "
-            "order: connection_string > account_key > sas_token > "
-            "service_principal > managed identity."
+            "Fill in one way to sign in. With none, Ovid2 uses the managed identity "
+            "of this server. With several, the first of these is used: connection "
+            "string, account key, SAS token, client secret."
         ),
     )
 
@@ -243,13 +244,13 @@ def location_fields() -> tuple[LocationField, ...]:
             name="container",
             required=False,
             widget="str",
-            help=("Container name. Falls back to the connection's container_default when blank."),
+            help="Leave it empty to use the default container of the storage account.",
         ),
         LocationField(
             name="path",
             required=False,
             widget="str",
-            help="Blob-name prefix within the container.",
+            help="The folder in the container. Leave it empty to use all of it.",
         ),
         LocationField(
             name="format",
@@ -257,21 +258,14 @@ def location_fields() -> tuple[LocationField, ...]:
             widget="choices",
             choices=FILE_FORMATS,
             default="parquet",
-            help="File format (parquet, csv, json, …).",
+            help="How the files are stored.",
         ),
         LocationField(
             name="single_file",
             required=False,
             widget="bool",
             default=False,
-            help=(
-                "CSV only: when true, stitch the Spark part-files into "
-                "one ``{table}.csv`` blob via a server-side ADLS block "
-                "commit (``Put Block From URL``, no bytes through the "
-                "driver). Default is false — downstream consumers "
-                "(Snowflake, Databricks Autoloader, Synapse external "
-                "tables) accept the raw part directory natively."
-            ),
+            help="Only for CSV: write each table as one file instead of many parts.",
         ),
     )
 

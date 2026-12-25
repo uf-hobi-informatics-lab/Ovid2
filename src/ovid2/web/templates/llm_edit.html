@@ -1,71 +1,54 @@
 {% extends "base.html" %}
-{% block title %}{{ 'New LLM' if mode == 'new' else 'Edit LLM ' + name }} &mdash; Ovid2{% endblock %}
-{% block content %}
-{% import "_help.html" as help %}
-{% import "_field.html" as fld %}
 {% import "_form.html" as form with context %}
+{% import "_field.html" as fld with context %}
+{% set new = mode == "new" %}
+{% block title %}{{ "New LLM" if new else "Edit " ~ name }} &mdash; Ovid2{% endblock %}
+{% block content %}
+{#
+  A language model — a form page (rule U4). The fields come from the
+  registry of its provider (_field.html); a new one starts with the provider.
+#}
 <section class="page form-page">
-  {{ form.page_head(('New LLM connection' if mode == 'new' else 'Edit LLM: ' ~ name),
-                    back_url="/llms", back_label="all LLMs", help_text=spec.note or "", error=error) }}
+  {{ form.page_head("New LLM" if new else "Edit " ~ name, item=not new, parent="LLMs", back_url="/llms", error=error,
+                    help_text=spec.note or "") }}
+  {% if new %}<form method="get" action="/llms/new" id="provider-form" hidden></form>{% endif %}
 
-  {% if mode == 'new' %}
-    <form method="get" action="/llms/new" id="provider-form" hidden></form>
-  {% endif %}
-
-  <form data-assistant-form method="post" action="{% if mode == 'new' %}/llms{% else %}/llms/{{ name }}{% endif %}" class="edit-form" autocomplete="off">
+  <form method="post" action="/llms{{ "" if new else "/" ~ name }}" class="edit-form" autocomplete="off" data-assistant-form data-keep-typed>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="provider" value="{{ provider }}">
 
-    {% call form.section("Basics", icon="llm") %}
-      {% if mode == 'new' %}
-        <div class="form-row">
-          <label for="provider_selector">Provider {{ help.tip("Changing the provider shows that provider's fields.") }}</label>
-          <select id="provider_selector" name="provider" form="provider-form" onchange="this.form.submit()">
-            {% for p in providers %}
-              <option value="{{ p }}" {% if provider == p %}selected{% endif %}>{{ p }}</option>
+    {% call form.section("Basics") %}
+      {% call form.fields() %}
+        {{ form.name_field(name, refs="Agent Ovid's settings", example="system1" if provider == "jev" else "general") }}
+        {% if new %}
+        {% call form.reload_field("Provider", "provider", "provider-form") %}
+          {% for t in providers %}<option value="{{ t }}"{{ " selected" if t == provider }}>{{ t | type_name }}</option>{% endfor %}
+        {% endcall %}
+        {% else %}
+        {{ form.fixed_field("Provider", provider | type_name, help_text="The provider cannot be changed. Make a new LLM instead.") }}
+        {% endif %}
+        {% call form.field("Role", for_id="role", help_text="System 1 decides quickly what you want Agent Ovid to do. General answers open questions.") %}
+          <select id="role" name="role">
+            {% for r in spec.roles %}
+            <option value="{{ r }}"{{ " selected" if role == r }}>{{ "System 1" if r == "system1" else "General" }}</option>
             {% endfor %}
           </select>
-        </div>
-        <div class="form-row">
-          <label for="name">Name</label>
-          <input type="text" id="name" name="name" required pattern="[A-Za-z0-9._-]+"
-                 placeholder="{{ 'system1' if provider == 'jev' else 'general' }}">
-        </div>
-      {% else %}
-        {{ form.rename_row(name, "the assistant routing that uses it") }}
-      {% endif %}
-      <div class="form-row">
-        <label for="role">Role</label>
-        <select id="role" name="role">
-          {% for r in spec.roles %}
-            <option value="{{ r }}" {% if role == r %}selected{% endif %}>{{ 'System 1 (decisions)' if r == 'system1' else 'General (open questions)' }}</option>
-          {% endfor %}
-        </select>
-      </div>
+        {% endcall %}
+      {% endcall %}
     {% endcall %}
 
-    {% call form.section("Settings", icon="sliders") %}
-      {{ fld.table(spec.args, args, "arg_", mode=mode) }}
+    {% call form.section("Settings", help_text="A field left empty uses the value shown in grey.") %}
+      {% call form.fields() %}{{ fld.all(spec.args, args, "arg_", mode=mode) }}{% endcall %}
     {% endcall %}
 
     {% if spec.secrets %}
-      {% call form.section("Credentials", help_text="Saved to $XDG_CONFIG_HOME/ovid2/secrets.d/llm_<name>.json (mode 0600)." ~ (" Leave a field as *** to keep the stored value." if mode == 'edit' else ""), icon="secrets") %}
-        {{ fld.table(spec.secrets, secrets, "sec_", secret=true, mode=mode) }}
-      {% endcall %}
+    {% set secrets_help %}Stored in a file that only Ovid2 can read, and never shown again.{% if not new %} <code>***</code> stands for the stored value: leave it to keep it.{% endif %}{% endset %}
+    {% call form.section("Credentials", help_text=secrets_help) %}
+      {% call form.fields() %}{{ fld.all(spec.secrets, secrets, "sec_", secret=True, mode=mode) }}{% endcall %}
+    {% endcall %}
     {% endif %}
 
-    {% call form.actions("Save", cancel_url=("/llms/" ~ name) if mode == 'edit' else "/llms") %}
-      {% if mode == 'edit' %}
-        <button type="submit" form="delete-form" class="button danger">Delete</button>
-      {% endif %}
-    {% endcall %}
+    {{ form.actions("Create" if new else "Save", cancel_url="/llms" if new else "/llms/" ~ name) }}
   </form>
-
-  {% if mode == 'edit' %}
-    <form method="post" action="/llms/{{ name }}/delete" id="delete-form" hidden
-          onsubmit="return confirm('Delete LLM connection {{ name }}?')">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    </form>
-  {% endif %}
 </section>
 {% endblock %}

@@ -2,32 +2,89 @@ id: "1.05"
 name: DC 1.05
 part: part1
 edc_table: Table IIA
-description: Primary key of a table is not unique
-operator: pk_uniqueness
+description: >-
+  Tables have primary key definition errors
+operator: edc_ratio
 source_tables:
+  - HARVEST
   - DEMOGRAPHIC
   - ENROLLMENT
   - ENCOUNTER
   - DIAGNOSIS
   - PROCEDURES
+  - DEATH
   - VITAL
   - LAB_RESULT_CM
   - PRESCRIBING
   - DISPENSING
-  - DEATH
   - CONDITION
   - PRO_CM
+  - PCORNET_TRIAL
   - DEATH_CAUSE
+  - PROVIDER
   - MED_ADMIN
   - OBS_CLIN
   - OBS_GEN
-  - PROVIDER
   - HASH_TOKEN
+  - LDS_ADDRESS_HISTORY
   - IMMUNIZATION
-params: {}
+  - LAB_HISTORY
+  - EXTERNAL_MEDS
+  - PAT_RELATIONSHIP
+params:
+  percent: false
+  items:
+    - {table: HARVEST, field: NETWORKID+DATAMARTID, of: {d: HARVEST_L3_N, s: ALL_N, minus: {d: HARVEST_L3_N,
+          s: DISTINCT_N}}}
+    - {table: DEMOGRAPHIC, field: PATID, of: {d: DEM_L3_N, t: DEMOGRAPHIC, v: PATID, s: ALL_N, minus: {
+          d: DEM_L3_N, t: DEMOGRAPHIC, v: PATID, s: DISTINCT_N}}}
+    - {table: ENROLLMENT, field: ENROLLID, of: {d: ENR_L3_N, t: ENROLLMENT, v: ENROLLID, s: ALL_N,
+        minus: {d: ENR_L3_N, t: ENROLLMENT, v: ENROLLID, s: DISTINCT_N}}}
+    - {table: ENCOUNTER, field: ENCOUNTERID, of: {d: ENC_L3_N, t: ENCOUNTER, v: ENCOUNTERID, s: ALL_N,
+        minus: {d: ENC_L3_N, t: ENCOUNTER, v: ENCOUNTERID, s: DISTINCT_N}}}
+    - {table: DIAGNOSIS, field: DIAGNOSISID, of: {d: DIA_L3_N, t: DIAGNOSIS, v: DIAGNOSISID, s: ALL_N,
+        minus: {d: DIA_L3_N, t: DIAGNOSIS, v: DIAGNOSISID, s: DISTINCT_N}}}
+    - {table: PROCEDURES, field: PROCEDURESID, of: {d: PRO_L3_N, t: PROCEDURES, v: PROCEDURESID, s: ALL_N,
+        minus: {d: PRO_L3_N, t: PROCEDURES, v: PROCEDURESID, s: DISTINCT_N}}}
+    - {table: DEATH, field: DEATHID, of: {d: DEATH_L3_N, t: DEATH, v: DEATHID, s: ALL_N, minus: {
+          d: DEATH_L3_N, t: DEATH, v: DEATHID, s: DISTINCT_N}}}
+    - {table: VITAL, field: VITALID, of: {d: VIT_L3_N, t: VITAL, v: VITALID, s: ALL_N, minus: {d: VIT_L3_N,
+          t: VITAL, v: VITALID, s: DISTINCT_N}}}
+    - {table: LAB_RESULT_CM, field: LAB_RESULT_CM_ID, of: {d: LAB_L3_N, t: LAB_RESULT_CM, v: LAB_RESULT_CM_ID,
+        s: ALL_N, minus: {d: LAB_L3_N, t: LAB_RESULT_CM, v: LAB_RESULT_CM_ID, s: DISTINCT_N}}}
+    - {table: PRESCRIBING, field: PRESCRIBINGID, of: {d: PRES_L3_N, t: PRESCRIBING, v: PRESCRIBINGID,
+        s: ALL_N, minus: {d: PRES_L3_N, t: PRESCRIBING, v: PRESCRIBINGID, s: DISTINCT_N}}}
+    - {table: DISPENSING, field: DISPENSINGID, of: {d: DISP_L3_N, t: DISPENSING, v: DISPENSINGID,
+        s: ALL_N, minus: {d: DISP_L3_N, t: DISPENSING, v: DISPENSINGID, s: DISTINCT_N}}}
+    - {table: CONDITION, field: CONDITIONID, of: {d: COND_L3_N, t: CONDITION, v: CONDITIONID, s: ALL_N,
+        minus: {d: COND_L3_N, t: CONDITION, v: CONDITIONID, s: DISTINCT_N}}}
+    - {table: PRO_CM, field: PRO_CM_ID, of: {d: PROCM_L3_N, t: PRO_CM, v: PRO_CM_ID, s: ALL_N, minus: {
+          d: PROCM_L3_N, t: PRO_CM, v: PRO_CM_ID, s: DISTINCT_N}}}
+    - {table: PCORNET_TRIAL, field: TRIAL_KEY, of: {d: TRIAL_L3_N, t: PCORNET_TRIAL, v: TRIAL_KEY,
+        s: ALL_N, minus: {d: TRIAL_L3_N, t: PCORNET_TRIAL, v: TRIAL_KEY, s: DISTINCT_N}}}
+    - {table: DEATH_CAUSE, field: DEATHCID, of: {d: DEATHC_L3_N, t: DEATH_CAUSE, v: DEATHCID, s: ALL_N,
+        minus: {d: DEATHC_L3_N, t: DEATH_CAUSE, v: DEATHCID, s: DISTINCT_N}}}
+    - {table: PROVIDER, field: PROVIDERID, of: {d: PROV_L3_N, t: PROVIDER, v: PROVIDERID, s: ALL_N,
+        minus: {d: PROV_L3_N, t: PROVIDER, v: PROVIDERID, s: DISTINCT_N}}}
+    - {table: MED_ADMIN, field: MEDADMINID, of: {d: MEDADM_L3_N, t: MED_ADMIN, v: MEDADMINID, s: ALL_N,
+        minus: {d: MEDADM_L3_N, t: MED_ADMIN, v: MEDADMINID, s: DISTINCT_N}}}
+    - {table: OBS_CLIN, field: OBSCLINID, of: {d: OBSCLIN_L3_N, t: OBS_CLIN, v: OBSCLINID, s: ALL_N,
+        minus: {d: OBSCLIN_L3_N, t: OBS_CLIN, v: OBSCLINID, s: DISTINCT_N}}}
+    - {table: OBS_GEN, field: OBSGENID, of: {d: OBSGEN_L3_N, t: OBS_GEN, v: OBSGENID, s: ALL_N, minus: {
+          d: OBSGEN_L3_N, t: OBS_GEN, v: OBSGENID, s: DISTINCT_N}}}
+    - {table: HASH_TOKEN, field: HASHID, of: {d: HASH_L3_N, t: HASH_TOKEN, v: HASHID, s: ALL_N, minus: {
+          d: HASH_L3_N, t: HASH_TOKEN, v: HASHID, s: DISTINCT_N}}}
+    - {table: LDS_ADDRESS_HISTORY, field: ADDRESSID, of: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY,
+        v: ADDRESSID, s: ALL_N, minus: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY, v: ADDRESSID, s: DISTINCT_N}}}
+    - {table: IMMUNIZATION, field: IMMUNIZATIONID, of: {d: IMMUNE_L3_N, t: IMMUNIZATION, v: IMMUNIZATIONID,
+        s: ALL_N, minus: {d: IMMUNE_L3_N, t: IMMUNIZATION, v: IMMUNIZATIONID, s: DISTINCT_N}}}
+    - {table: LAB_HISTORY, field: LABHISTORYID, of: {d: LABHIST_L3_N, t: LAB_HISTORY, v: LABHISTORYID,
+        s: ALL_N, minus: {d: LABHIST_L3_N, t: LAB_HISTORY, v: LABHISTORYID, s: DISTINCT_N}}}
+    - {table: EXTERNAL_MEDS, field: EXTMEDID, of: {d: EXTMED_L3_N, t: EXTERNAL_MEDS, v: EXTMEDID,
+        s: ALL_N, minus: {d: EXTMED_L3_N, t: EXTERNAL_MEDS, v: EXTMEDID, s: DISTINCT_N}}}
+    - {table: PAT_RELATIONSHIP, field: PATRELID, of: {d: PATREL_L3_N, t: PAT_RELATIONSHIP, v: PATRELID,
+        s: ALL_N, minus: {d: PATREL_L3_N, t: PAT_RELATIONSHIP, v: PATRELID, s: DISTINCT_N}}}
 metrics:
-  - ROW_COUNT
-  - DISTINCT_PK_COUNT
   - DUPLICATE_PK_COUNT
 exception_metrics:
   - DUPLICATE_PK_COUNT
@@ -44,8 +101,9 @@ remediation:
     key.
   transforms: [dedup]
 doc_summary: >-
-  DC 1.05 (Table IIA): the CDM-declared composite primary key of each table
-  is unique (distinct-key count equals row count).
+  DC 1.05 (Table IIA): the primary key of each table is unique within the
+  characterized records: the count of all key values equals the count of
+  distinct ones.
 doc_interpretation: >-
-  DUPLICATE_PK_COUNT > 0 (EXCEPTION) means the table's primary key is not
-  unique — duplicate key tuples are present.
+  DUPLICATE_PK_COUNT > 0 (EXCEPTION) means that many records repeat a primary
+  key.

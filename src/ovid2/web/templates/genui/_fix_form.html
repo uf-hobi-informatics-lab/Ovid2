@@ -1,22 +1,23 @@
 {#- Generative UI: fix_form. The fixer is one the failed check recommends;
-    the before / after chain is read and built by genui_svc. Apply sends the
+    the chain before and after is read and built by genui_svc. Apply sends the
     new fixer_configs.yaml to the existing PUT route on the human's click. -#}
-{% import "_cards.html" as cards %}
+{% import "_page.html" as page %}
 {% import "_help.html" as help %}
 <div data-genui="fix_form">
-{% call cards.card(c.package ~ " · " ~ c.table, href="/pipelines", icon="wand", sub="Fixer chain", pill="already there" if c.present else "1 fixer to add", pill_cls="is-ok" if c.present else "is-warn") %}
-  <div class="pl-flow">
+{% call page.card(c.package, href="/pipeline-packages/" ~ c.package, sub="Fixers of " ~ c.table,
+                  badge=page.badge("Already there", "is-on") if c.present else page.badge("1 to add")) %}
+  {% call page.lines("Fixers") %}
     {%- for e in c.before %}
-    {%- if not loop.first %}{{ cards.link() }}{% endif %}{{ cards.node("wand", e) }}
+    {{ page.line(e) }}
     {%- endfor %}
     {%- if not c.present %}
-    {%- if c.before %}{{ cards.link() }}{% endif %}{{ cards.node("plus", c.added, primary=True, title="Added by this fix") }}
+    {{ page.line(c.added, badge=page.badge("New")) }}
     {%- endif %}
-  </div>
+  {% endcall %}
   {%- if c.action %}
-  <div class="form-actions">
+  <div class="pg-card-actions">
     <button type="button" class="button primary" data-genui-action="{{ action_json }}" data-assistant-control="off">Apply</button>
-    {{ help.tip(((c.hint ~ " ") if c.hint else "") ~ "Nothing changes until you press Apply. Re-run afterwards to see the effect.") }}
+    {{ help.tip(((c.hint ~ " ") if c.hint else "") ~ "Nothing changes until you press Apply. Run the pipeline again to see the effect.") }}
   </div>
   {%- endif %}
 {% endcall %}

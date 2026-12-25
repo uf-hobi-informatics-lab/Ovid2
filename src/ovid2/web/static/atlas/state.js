@@ -3,13 +3,14 @@
  *
  * One plain object every module reads; ``emit(topic)`` notifies the
  * subscribers (the canvas re-renders on "graph" / "view", the dock on
- * "select" / "live"). View state (layers, pinned nodes, "running on top",
- * dock size, overlays) persists per browser in localStorage and can be
+ * "select" / "live"). View state (layers, pinned nodes, dock size,
+ * overlays) persists per browser in localStorage and can be
  * saved as a *shared* workspace view (PUT /api/v1/atlas/layouts).
  *
  * v2 (lane board): the free-canvas camera (zoom / offsets / mode /
  * expanded) is gone; the key moved so a stale v1 camera never comes back.
- * Older shared views still load — their camera keys are ignored.
+ * Older shared views still load — their camera keys and ``float_running``
+ * (lines keep their place now) are ignored.
  */
 
 const STORE_KEY = "ovid2.atlas.v2";
@@ -23,7 +24,9 @@ const saved = (() => {
  * What the user collapsed, per browser (never part of a shared view):
  * ``groups`` / ``lanes`` hold collapsed group keys and lane ids,
  * ``panel`` the collapsed sections of the bottom panel (``history``,
- * ``tables``, ``events``, …). Restored on every visit.
+ * ``tables``, ``events``, …). ``past`` lists the lines whose past runs are
+ * open, ``past_off`` is true when the board shows no past runs at all.
+ * Restored on every visit.
  */
 const UI_KEY = "ovid2.navigator.ui.v1";
 const savedUi = (() => {
@@ -35,7 +38,6 @@ export const state = {
   byId: new Map(),
   layers: new Set(saved.layers || ["algorithm", "compute", "storage"]),
   pinned: new Set(saved.pinned || []),
-  floatRunning: saved.float_running !== false, // "running on top", on by default
   overlays: new Set(saved.overlays || ["presence"]),
   dock: Object.assign({ size: 300, side: "bottom", min: false, max: false }, saved.dock || {}),
   selected: null,
@@ -58,6 +60,7 @@ export const state = {
     lanes: new Set(savedUi.lanes || []),
     panel: new Set(savedUi.panel || []),
   },
+  past: { open: new Set(savedUi.past || []), show: savedUi.past_off !== true },
   runs: new Map(), // config id → [run_brief] (newest first)
   runSel: new Map(), // config id → instance id the user picked (absent = follow the latest)
 };
@@ -69,6 +72,8 @@ export function persistUi() {
       groups: [...state.collapsed.groups],
       lanes: [...state.collapsed.lanes].slice(-500),
       panel: [...state.collapsed.panel],
+      past: [...state.past.open].slice(-500),
+      past_off: !state.past.show,
     }));
   } catch (_e) { /* storage full / disabled */ }
 }
@@ -106,7 +111,6 @@ export function viewState() {
   return {
     layers: [...state.layers],
     pinned: [...state.pinned].slice(-200),
-    float_running: !!state.floatRunning,
     overlays: [...state.overlays],
     dock: state.dock,
   };
@@ -116,7 +120,6 @@ export function applyView(v) {
   if (!v || typeof v !== "object") return;
   if (Array.isArray(v.layers)) state.layers = new Set(v.layers);
   if (Array.isArray(v.pinned)) state.pinned = new Set(v.pinned);
-  if (typeof v.float_running === "boolean") state.floatRunning = v.float_running;
   if (Array.isArray(v.overlays)) state.overlays = new Set(v.overlays);
   if (v.dock && typeof v.dock === "object") state.dock = Object.assign(state.dock, v.dock);
 }

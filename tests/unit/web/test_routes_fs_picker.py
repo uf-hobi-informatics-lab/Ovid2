@@ -80,7 +80,7 @@ class TestFsPickerPartial:
             params={"target": "arg_host_path", "path": str(target)},
         )
         assert response.status_code == 200
-        assert "Choose this directory" in response.text
+        assert "Choose this folder" in response.text
         assert "kid" in response.text
 
     def test_picker_partial_shows_error_on_403(self, isolated_xdg: Path, web_client) -> None:

@@ -98,7 +98,7 @@ def test_sentinel_keeps_existing_key(isolated_xdg: Path) -> None:
 
 
 def test_validation(isolated_xdg: Path) -> None:
-    with pytest.raises(llms_svc.LlmError, match="require the 'model'"):
+    with pytest.raises(llms_svc.LlmError, match="Fill in Model"):
         llms_svc.write_llm(
             "x",
             LlmWrite(
@@ -107,7 +107,7 @@ def test_validation(isolated_xdg: Path) -> None:
                 secrets={"api_key": "k"},
             ),
         )
-    with pytest.raises(llms_svc.LlmError, match="require"):
+    with pytest.raises(llms_svc.LlmError, match="Fill in API key"):
         llms_svc.write_llm(
             "x",
             LlmWrite(provider="openai_compatible", args={"base_url": "https://a/v1", "model": "m"}),
@@ -260,7 +260,7 @@ def test_html_pages_render(client: TestClient, gateway: str) -> None:
     )
     assert r.status_code == 303 and r.headers["location"].startswith("/llms/nemo")
     detail = client.get("/llms/nemo").text
-    assert "sk-test" not in detail and "***" in detail
+    assert "sk-test" not in detail and "Set, not shown" in detail
     r = client.post(
         "/llms/routing",
         data={
@@ -278,16 +278,19 @@ def test_html_pages_render(client: TestClient, gateway: str) -> None:
     assert "Routing" in client.get("/llms").text
 
 
-def test_llms_page_stacked_boxes(client: TestClient) -> None:
-    """LLM connections render as stacked boxes; routing is its own panel."""
+def test_llms_page_is_a_list_and_the_routing(client: TestClient) -> None:
+    """Every LLM is a row; which one answers is a flow below them."""
     llms_svc.write_llm("nemo", _nemo("https://gw.example/v1"))
     _route(enabled=True, general="nemo")
     html = client.get("/llms").text
-    assert "pl-panel" in html and 'action="/llms/routing"' in html
-    assert 'data-llm-row="nemo"' in html and 'data-llm-role="general"' in html
-    assert 'data-llm-cell="nemo"' in html and 'data-test-llm="nemo"' in html
-    assert "general-test-model" in html and "https://gw.example/v1" in html
-    assert 'class="pl-grid"' in html and "<table" not in html.split("</form>")[-1]
+    row = html.split('data-llm-row="nemo"')[1].split("</li>")[0]
+    assert 'data-llm-role="general"' in row
+    assert 'data-test-cell="nemo"' in row and 'data-test-llm="nemo"' in row
+    assert "general-test-model, https://gw.example/v1" in row
+    assert "OpenAI-compatible, general, in use" in row
+    routing = html.split('action="/llms/routing"')[1].split("</form>")[0]
+    for box in ("System 1", "Confidence needed", "General"):
+        assert f">{box}</label>" in routing
 
 
 def test_routing_rejects_unknown(client: TestClient) -> None:

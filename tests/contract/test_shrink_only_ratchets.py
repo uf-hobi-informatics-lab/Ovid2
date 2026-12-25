@@ -13,6 +13,8 @@ _OWNERS: dict[str, str] = {
     "cross_pipeline_imports": "test_no_runtime_pyspark_in_shared.py",
     "algorithm_backend_imports": "test_algorithms_engine_and_storage_free.py",
     "unmarked_js_controls": "test_assistant_control_coverage.py",
+    "pages_off_the_page_kit": "test_ui_layout.py",
+    "fixed_text_sizes": "test_ui_layout.py",
 }
 
 

@@ -419,6 +419,10 @@ def _line_like(
     stack: str | None = None,
 ) -> Spec:
     x = _x_axis(cols, p["x"], p.get("x_title"))
+    if p.get("x_dates") == "month" and x["type"] == "temporal":
+        seen = len({str(r.get(p["x"]))[:7] for r in rows})
+        step = next((s for s in (1, 3, 6) if seen <= 12 * s), 12)
+        x["axis"] = {"format": "%b %Y", "tickCount": {"interval": "month", "step": step}}
     y = _measure(
         cols, p["y"], p.get("agg", "sum"), title=p.get("y_title"), log=bool(p.get("log_scale"))
     )
@@ -440,7 +444,34 @@ def _line_like(
     enc = _drop_none(
         {"x": x, "y": y, "color": color, "tooltip": _tooltip(cols, p, [x, y, color or {}])}
     )
-    return {**_base(rows, p), "mark": mark_def, "encoding": enc}
+    base = _base(rows, p)
+    if mark != "line":
+        return {**base, "mark": mark_def, "encoding": enc}
+    low, high = p.get("y_min"), p.get("y_max")
+    if low is not None or high is not None:
+        limits = {"domainMin": low, "domainMax": high, "clamp": True}
+        y["scale"] = {**y.get("scale", {}), **_drop_none(limits)}
+    extra: list[dict[str, Any]] = []
+    if p.get("zero_line"):
+        extra.append(
+            {
+                "data": {"values": [{}]},
+                "mark": {"type": "rule", "color": theme.colors["muted"], "strokeWidth": 1},
+                "encoding": {"y": {"datum": 0}},
+            }
+        )
+    if p.get("circle"):
+        ring = {"type": "point", "filled": False, "size": 160, "strokeWidth": 1.6}
+        extra.append(
+            {
+                "transform": [{"filter": {"field": p["circle"], "equal": True}}],
+                "mark": {**ring, "color": theme.colors["text"]},
+                "encoding": _drop_none({"x": x, "y": y, "detail": color and dict(color)}),
+            }
+        )
+    if not extra:
+        return {**base, "mark": mark_def, "encoding": enc}
+    return {**base, "layer": [{"mark": mark_def, "encoding": enc}, *extra]}
 
 
 def _line(p: Mapping[str, Any], rows: list[dict[str, Any]], cols: Cols, theme: ReportTheme) -> Spec:

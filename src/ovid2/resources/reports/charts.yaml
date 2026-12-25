@@ -203,6 +203,11 @@ charts:
         series: {type: string, x-field: [nominal, ordinal, boolean, text]}
         agg: *agg
         points: {type: boolean, default: true}
+        circle: {type: string, x-field: [boolean], description: "Column that says which points get a circle around them."}
+        zero_line: {type: boolean, default: false, description: "Draw a line at 0."}
+        y_min: {type: number}
+        y_max: {type: number}
+        x_dates: {type: string, enum: [auto, month], default: auto, description: "How a time axis writes its dates: by itself, or as month and year (Aug 2021)."}
         interpolate: {type: string, enum: [linear, monotone, step-after], default: linear}
         color_scheme: *color_scheme
         log_scale: *log_scale
@@ -570,6 +575,38 @@ charts:
       properties:
         columns: {type: array, minItems: 1, maxItems: 20, items: {type: string}, x-fields: []}
         status_column: {type: string, x-field: [nominal, ordinal, text, boolean]}
+        level_by: {type: string, x-field: [quantitative],
+                   description: "Column with the indent of each row: 0 for a heading, 1 for a row under it."}
         max_rows: {type: integer, minimum: 1, maximum: 2000, default: 200}
         zebra: {type: boolean, default: true}
-        number_format: {type: string, enum: [number, integer, compact, raw], default: number}
+        number_format: {type: string, enum: &number_formats [number, integer, compact, decimals_1, decimals_2, raw], default: number}
+        blank: {type: string, maxLength: 12, description: "Shown where there is no value, for example ---."}
+        column_options:
+          type: array
+          maxItems: 20
+          description: How single columns look.
+          items:
+            type: object
+            additionalProperties: false
+            required: [column]
+            properties:
+              column: {type: string, x-field: []}
+              title: {type: string, maxLength: 80}
+              format: {type: string, enum: *number_formats}
+              align: {type: string, enum: [left, center, right]}
+              width: {type: number, minimum: 0.2, maximum: 20, description: "Share of the table's width next to the other columns (1 = the same)."}
+              blank: {type: string, maxLength: 12, description: "Shown in this column where there is no value."}
+              hide_empty: {type: boolean, description: "Leave this column out when it has no value at all."}
+              flag: {type: string, x-field: [nominal, ordinal, text],
+                     description: "Column that names a status of the theme; the cell is highlighted in its colour."}
+        column_groups:
+          type: array
+          maxItems: 10
+          description: Titles over several columns.
+          items:
+            type: object
+            additionalProperties: false
+            required: [title, columns]
+            properties:
+              title: {type: string, minLength: 1, maxLength: 80}
+              columns: {type: array, minItems: 1, maxItems: 20, items: {type: string}, x-fields: []}

@@ -8,7 +8,7 @@ audience: [user, admin]
 Everything the panel does goes through the same `/api/v1` REST API that
 the MCP server and scripts use, so nothing is possible only in the browser.
 
-## Layout
+## Layout of the panel
 
 | Region | Contents |
 | --- | --- |
@@ -61,7 +61,7 @@ changes colour but does not move.
 
 ### The left menu
 
-The menu is compact, so the whole list fits on a typical laptop screen.
+The menu is compact: every entry fits on a screen that is 900 pixels high.
 The *Navigation* size in the [Appearance](appearance.md) panel still
 overrides the default text size.
 
@@ -90,14 +90,14 @@ Which links you see depends on your [role](../08-operations/auth.md).
 
 | Group | Page | What it is for | Guide |
 | --- | --- | --- | --- |
-| Run | Dashboard | queue, recent jobs and runs, environment checks | [Dashboard](dashboard.md) |
-| | Run a pipeline | the graphical job builder: Input → pipeline → Output | [Submit](submit.md) |
-| | Runs | history, live run pages, reports | [Jobs & runs](jobs.md) |
+| Run | Dashboard | what runs now, recent runs, health warnings | [Dashboard](dashboard.md) |
+| | Run a pipeline | start a run: Input → Pipeline → Output | [Run a pipeline](submit.md) |
+| | Runs | every run, with its live console and report | [Runs](jobs.md) |
 | Build | Pipelines | saved pipelines: run, edit, schedule | [Pipelines](pipelines.md) |
 | | Workflows | chain pipelines on a canvas; triggers, runs, rollback | [Workflows](workflows.md) |
-| | Packages | the code behind pipelines, the pipeline builder, **Delete package** | [Pipeline packages](pipelines.md#pipeline-packages) |
+| | Packages | what runs for each table, and the pipeline builder | [Pipeline packages](pipelines.md#pipeline-packages) |
 | | Transforms | the reusable transform library (UDFs) | [Transform library](pipelines.md#transform-library) |
-| | Navigator | one line per workflow and pipeline, fitted to the page; each workflow a coloured 3D slab | [Navigator](navigator.md) |
+| | Navigator | one line per workflow and pipeline, with the past runs of each | [Navigator](navigator.md) |
 | Data | Data Space | browse, inspect and export any table | [Data Space](dataspace.md) |
 | | Reports | design, organise, share and export research reports | [Report Studio](../05-data/report-studio.md) |
 | Connect | Storage | storage accounts, and saved input / output **Locations** | [Storage & engines](storage-and-warehouses.md) |
@@ -131,31 +131,53 @@ descriptions there, so the forms themselves stay short.
 When you create, edit or run a pipeline, the form shows only the fields
 that matter for the job type, engine and trigger you picked. For example,
 *Workers* shows only for Spark engines (never for copy / move, DuckDB or
-Snowpark), and *Transformations*
-disappears for data-health jobs. Rarely used options, such as mirroring
-events to stderr or extra bind mounts, sit under **Advanced**. When a field
+Snowpark), and *Stages*
+disappears for data-health jobs. Rarely used options sit under
+**Advanced**. When a field
 must be one of a known set (a CDM, engine, table, column, file format,
 role or secret file), it is a drop-down list rather than a text box.
 
 ## Every page looks the same
 
-Every list page uses the same layout: a header with one **+ New** button
-and a **?**, a strip of counts, then one card per item with its parts
-drawn as a small flow (for a secret: its key names and what uses it; for a
-package: formatters → mappers → database). Every create or edit form has
-a back link, titled sections, an **Advanced** section for rare options and
-one action bar at the bottom.
+There are four kinds of page, and each kind always has the same parts in the
+same places:
+
+| Kind | From top to bottom |
+| --- | --- |
+| **List** (Pipelines, Storage, Secrets, …) | the title with one **New …** button; a bar with search, **Filters** and the count; one row per item |
+| **Item** (one pipeline, one run, one engine, …) | the title with the item's state and its buttons; the flow *input → engine → output*; a few facts; then titled sections |
+| **Form** (everything that creates or edits) | the title; the flow, where there is one; groups of fields; the save bar at the bottom |
+| **Tool** (Data Space, Navigator, a workflow, a report) | the title with its buttons; then the tool itself |
+
+A row shows the item's name over one line about it, then when it last did
+something, its state, and its actions: the main one as an icon, the rest
+behind **⋯**. Click anywhere on the row to open the item.
+
+The save bar stays in view. While something is missing it names the fields;
+click a name to go to it. The pipeline builder, a workflow and a report ask
+before you leave them with unsaved changes.
+
+What an action did is said in one line under the title. When a second person
+has to agree first (some deletions), that line says so and names the
+request.
+
+### States and times
+
+A state has the same word and colour everywhere, for example *Succeeded*,
+*Failed* or *Enabled*. Times are written the way you say them, such as
+*Today 2:04 AM* or *Dec 3, 9:15 PM*, in the time zone set in *Settings*.
+Hover over a time to see it exactly.
 
 ## Input and Output
 
 Everywhere a run reads or writes data, the two sides are called **Input**
 and **Output**, and every page uses the same **location picker**:
 
-- pick a **saved location**, or open a storage account and press **use**
-  on the exact place — a folder, or a `DATABASE/SCHEMA` in a warehouse;
-- where a pipeline allows it, tick **Choose at run time** to be asked on
+- choose a **saved location**, or open a storage account and press **Use**
+  on the exact place: a folder, or a `DATABASE/SCHEMA` in a warehouse;
+- where a pipeline allows it, take **Choose at run time** to be asked on
   every run;
-- storage that is read-only is not offered as an Output.
+- storage that is read-only is not offered as an output.
 
 The picker only offers places that are valid. Saved locations are listed
 on **Storage → Locations**.
@@ -164,11 +186,11 @@ on **Storage → Locations**.
 
 <div class="cards">
   <a class="card" href="dashboard.md"><strong>Dashboard</strong><span>The at-a-glance view.</span></a>
-  <a class="card" href="submit.md"><strong>Submit</strong><span>Build and launch a job visually.</span></a>
-  <a class="card" href="pipelines.md"><strong>Pipelines</strong><span>Saved configs and pipeline packages.</span></a>
+  <a class="card" href="submit.md"><strong>Run a pipeline</strong><span>Input, pipeline, output, go.</span></a>
+  <a class="card" href="pipelines.md"><strong>Pipelines</strong><span>Saved pipelines, packages and transforms.</span></a>
   <a class="card" href="workflows.md"><strong>Workflows</strong><span>Chain pipelines on a canvas.</span></a>
   <a class="card" href="navigator.md"><strong>Navigator</strong><span>The whole workspace as one live board.</span></a>
-  <a class="card" href="jobs.md"><strong>Jobs & runs</strong><span>History, live canvas, reports.</span></a>
+  <a class="card" href="jobs.md"><strong>Runs</strong><span>Every run, its live console and its report.</span></a>
   <a class="card" href="dataspace.md"><strong>Data Space</strong><span>Browse, inspect and export tables.</span></a>
   <a class="card" href="storage-and-warehouses.md"><strong>Storage & engines</strong><span>Storage accounts, locations, engines.</span></a>
   <a class="card" href="configure.md"><strong>Configure</strong><span>LLMs, secrets, CDMs, settings, setup wizard.</span></a>

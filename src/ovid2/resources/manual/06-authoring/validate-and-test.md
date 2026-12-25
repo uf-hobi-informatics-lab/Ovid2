@@ -19,7 +19,7 @@ ovid2 pipeline tables myhospital                # the canonical table list
 - every fixer name is registered and in scope for the CDM;
 - `output_columns_from` matches the CDM's fields.
 
-In the web panel, **Validate** on a package page runs the same checks.
+In the web panel, **Check all** on a package's page runs the same checks.
 
 ## Test on a sample
 

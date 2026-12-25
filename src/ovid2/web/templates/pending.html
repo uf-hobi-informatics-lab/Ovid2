@@ -10,7 +10,8 @@
   never trapped in a redirect loop.
 
   Context:
-    email — the visitor's email address when known, else None.
+    email    — the visitor's email address when known, else None.
+    disabled — an administrator switched the account off.
 #}
 <!DOCTYPE html>
 <html lang="en">
@@ -18,7 +19,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Awaiting approval &mdash; Ovid2</title>
+  <title>{{ "Account disabled" if disabled else "Waiting for approval" }} &mdash; Ovid2</title>
   <link rel="icon" type="image/svg+xml" href="/branding/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="/branding/favicon.png">
   {% include "_appearance_prepaint.html" %}
@@ -30,22 +31,16 @@
     <section class="login-card" aria-labelledby="pending-heading">
       <header class="login-header">
         <ovid-mark class="login-mark" size="64" state="idle" silent aria-label="Ovid2"></ovid-mark>
-        <h1 id="pending-heading">Awaiting approval</h1>
+        <h1 id="pending-heading">{{ "Account disabled" if disabled else "Waiting for approval" }}</h1>
       </header>
 
-      <p class="note">
-        Your account is <strong>pending approval</strong>. You have signed in
-        successfully{% if email %} as <code>{{ email }}</code>{% endif %}, but
-        an administrator has not yet granted your account a role.
-      </p>
-      <p class="note small">
-        Once an administrator activates your account you will be able to access
-        the control panel. If you believe this is taking too long, contact an
-        Ovid2 administrator.
-      </p>
+      {% if disabled %}
+      <p>{% if email %}<strong>{{ email }}</strong> can no longer{% else %}You can no longer{% endif %} use Ovid2. Ask an administrator if this is a mistake.</p>
+      {% else %}
+      <p>{% if email %}You are signed in as <strong>{{ email }}</strong>. {% endif %}You can use Ovid2 as soon as an administrator activates your account.</p>
+      {% endif %}
 
-      <hr class="login-sep" aria-hidden="true">
-      <a class="button block" href="/logout">Sign out</a>
+      <div class="login-providers"><a class="button" href="/logout">Sign out</a></div>
     </section>
     <footer class="site-credit-standalone">{% include "_credit.html" %}</footer>
   </main>

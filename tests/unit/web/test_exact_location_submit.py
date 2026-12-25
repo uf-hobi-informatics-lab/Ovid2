@@ -98,7 +98,7 @@ def test_legacy_input_keeps_the_supplied_label(setup: str) -> None:
 
 @pytest.mark.unit
 def test_legacy_input_without_label_is_rejected(setup: str) -> None:
-    with pytest.raises(jobs_svc.SubmitError, match="could not be derived"):
+    with pytest.raises(jobs_svc.SubmitError, match="does not know the path of this input"):
         jobs_svc.submit(_req(setup, input_address="legacy_in", batch_id=""))
 
 
@@ -268,7 +268,7 @@ def test_submit_form_renders_confirmation(setup: str, web_client, monkeypatch) -
     }
     r = web_client.post("/submit", data=form, follow_redirects=False)
     assert r.status_code == 409
-    assert "Overwrite existing data?" in r.text
+    assert "Overwrite the output?" in r.text
     assert 'name="confirm_overwrite" value="true"' in r.text
     assert 'name="output_address" value="out_exact"' in r.text  # fields re-posted
     r = web_client.post(
@@ -284,7 +284,8 @@ def test_submit_page_shows_derived_batch_for_saved_address(setup: str, web_clien
     # location picker through the API (rule U5).
     opts = web_client.get("/api/v1/addresses:options").json()
     assert any(s["batch"] == "inbox/landing/2026_03" for s in opts["saved"])
-    assert 'id="batch-field" readonly' in body
+    # The batch id follows the input; nobody types it.
+    assert '<input type="hidden" name="batch_id" id="batch-field"' in body
     assert 'name="sf_schema"' not in body and 'name="sf_database"' not in body
 
 
@@ -345,8 +346,8 @@ def test_run_page_carries_overwrite_popup(setup: str, web_client, monkeypatch) -
     set_output_tables(monkeypatch, [])
     draft = jobs_svc.create_draft(_req(setup))
     page = web_client.get(f"/runs/{draft.instance_id}").text
-    assert "data-overwrite-modal" in page and "data-overwrite-confirm" in page
+    assert 'id="overwrite-output"' in page and "data-overwrite-confirm" in page
     done = jobs_svc.submit(_req(setup))
     jobs_svc.mark_terminal(done.job_id, status=jobs_svc.STATUS_DONE)
     page = web_client.get(f"/runs/{done.instance_id}").text
-    assert "data-overwrite-modal" in page and 'data-action="rerun"' in page
+    assert 'id="overwrite-output"' in page and 'data-action="rerun"' in page

@@ -1,42 +1,23 @@
 # Conformance fixture — data only (tests/integration/_conformance.py).
-dataset: pcornet_small
+dataset: edc_small
+note: Metric rows on the shared edc_small dataset; checked by hand against its rows, identical on PySpark and DuckDB.
 expected:
-  columns:
-  - source_table
-  - metric
-  - value_num
-  - value_str
-  - exception_flag
+  columns: [source_table, metric, value_num, value_str, exception_flag]
   rows:
-  - - DIAGNOSIS
-    - MONTHLY_VOLUME_OUTLIER
-    - 0.0
-    - null
-    - false
-  - - ENCOUNTER
-    - MONTHLY_VOLUME_OUTLIER
-    - 0.0
-    - null
-    - false
-  - - LAB_RESULT_CM
-    - MONTHLY_VOLUME_OUTLIER
-    - 0.0
-    - null
-    - false
-  - - PRESCRIBING
-    - MONTHLY_VOLUME_OUTLIER
-    - 0.0
-    - null
-    - false
-  - - PROCEDURES
-    - MONTHLY_VOLUME_OUTLIER
-    - 0.0
-    - null
-    - false
-  - - VITAL
-    - MONTHLY_VOLUME_OUTLIER
-    - 0.0
-    - null
-    - false
-note: "metric rows on the shared pcornet_small dataset \u2014 expected = PySpark reference, identical\
-  \ on DuckDB when recorded"
+  - [DIAGNOSIS, MONTHS_JUDGED, 0.0, null, false]
+  - [DIAGNOSIS, MONTHS_JUDGED, 1.0, null, false]
+  - [DIAGNOSIS, MONTHS_JUDGED, 1.0, null, false]
+  - [DIAGNOSIS, MONTHS_JUDGED, 2.0, null, false]
+  - [ENCOUNTER, MONTHS_JUDGED, 0.0, null, false]
+  - [ENCOUNTER, MONTHS_JUDGED, 0.0, null, false]
+  - [ENCOUNTER, MONTHS_JUDGED, 1.0, null, false]
+  - [ENCOUNTER, MONTHS_JUDGED, 1.0, null, false]
+  - [ENCOUNTER, MONTHS_JUDGED, 3.0, null, false]
+  - [EXTERNAL_MEDS, MONTHS_JUDGED, 0.0, null, false]
+  - [LAB_RESULT_CM, MONTHS_JUDGED, 1.0, null, false]
+  - [MED_ADMIN, MONTHS_JUDGED, 0.0, null, false]
+  - [PRESCRIBING, MONTHS_JUDGED, 0.0, null, false]
+  - [PROCEDURES, MONTHS_JUDGED, 0.0, null, false]
+  - [PROCEDURES, MONTHS_JUDGED, 3.0, null, false]
+  - [PRO_CM, MONTHS_JUDGED, 0.0, null, false]
+  - [VITAL, MONTHS_JUDGED, 2.0, null, false]

@@ -10,7 +10,7 @@ audience: [admin]
 | --- | --- | --- |
 | Service journals | `journalctl -u ovid2-web -u ovid2-web-worker -u ovid2-mcp` | process logs, start-up errors, scope warnings |
 | Run event logs | `/var/run/ovid2/events-<instance_id>.jsonl` | the structured event stream of every run |
-| Job consoles | the run page's *Console*; files in the web log dir (`OVID2_WEB_LOG_DIR`) | subprocess stdout and stderr |
+| Job consoles | **Worker log** on the run page; files in the web log dir (`OVID2_WEB_LOG_DIR`) | subprocess stdout and stderr |
 | Event archive | the archive dir (`OVID2_ARCHIVE_DIR`), one JSONL per day | long-term event history |
 | Audit log | the `web_audit` table in `scheduler.db` | who did what, when, and the outcome |
 | Rotated files | `/var/log/ovid2/` | managed by `/etc/logrotate.d/ovid2` |

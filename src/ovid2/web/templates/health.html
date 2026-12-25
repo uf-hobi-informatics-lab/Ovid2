@@ -1,47 +1,22 @@
 {% extends "base.html" %}
+{% import "_page.html" as page with context %}
+{% import "_cards.html" as cards with context %}
 {% block title %}Health &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_icons.html" as icons %}
-{% import "_help.html" as help %}
-{% import "_cards.html" as cards with context %}
 {#
-  Environment diagnostics — same card language as every index page (U4).
-  A stats strip by severity, then one group per severity (problems first),
-  each check a tile with its message and a "How to fix" tip.
+  Health — a list page (rule U4): what ``ovid2 doctor`` finds on this
+  computer, problems first, each with what to do about it.
 #}
-{% set sev_order = [("critical", "Critical", "zap", "err"), ("error", "Problems", "zap", "err"),
-                    ("warning", "Warnings", "hand", "warn"), ("ok", "Passing", "check", "ok")] %}
-{% set known = sev_order | map(attribute=0) | list %}
-<section class="page pl-page">
-  {% call cards.header("Health", meta="Environment diagnostics", help_text="Host-side doctor checks: Docker, the Spark image, configuration and credentials. Problems are listed first; each check's ? tells you how to fix it.",
-                       help_label="What is checked?") %}
-    <span class="badge severity-{{ health.worst }}">worst: {{ health.worst|upper }}</span>
+{% set bad = health.checks | selectattr("severity", "in", ["critical", "error"]) | list | length %}
+{% set warn = health.checks | selectattr("severity", "equalto", "warning") | list | length %}
+<section class="page">
+  {% call cards.header("Health", help_text="Looks at the computer Ovid2 runs on: Docker and its image, folders, Python packages, secrets and the scheduler. The same list as the command ovid2 doctor.",
+                       help_label="What is checked?") %}{% endcall %}
+  {{ cards.bar(health.checks | length | plural("check") ~ (", " ~ bad | plural("problem") if bad else "")
+               ~ (", " ~ warn | plural("warning") if warn else "") ~ (", all passed" if not bad and not warn else ""),
+               placeholder="Search checks") }}
+  {% call cards.rows("Checks") %}
+    {% with checks = health.checks %}{% include "_health_rows.html" %}{% endwith %}
   {% endcall %}
-
-  {% set stat_items = [{"icon": "health", "value": health.checks | length, "label": "checks", "tone": "total"}] %}
-  {% for key, title, ic, tone in sev_order %}
-    {% set n = health.checks | selectattr("severity", "equalto", key) | list | length %}
-    {% if n or key in ("ok", "warning", "error") %}
-      {% set _ = stat_items.append({"icon": ic, "value": n, "label": title, "tone": tone if n else ""}) %}
-    {% endif %}
-  {% endfor %}
-  {{ cards.stats(stat_items, label="Health summary") }}
-  {{ cards.filter("Filter checks…") }}
-
-  {% set other = health.checks | rejectattr("severity", "in", known) | list %}
-  {% for key, title, ic, tone in sev_order + ([("other", "Other", "help", "")] if other else []) %}
-    {% set rows = other if key == "other" else (health.checks | selectattr("severity", "equalto", key) | list) %}
-    {% if rows %}
-      {% call cards.group(title, rows | length, icon=ic, key=key, open=(key != "ok"), tiles=True) %}
-        {% for check in rows %}
-          {% call cards.card(check.name, icon="shield-check", pill=check.severity | upper,
-                             pill_cls="is-" ~ tone if tone else "", tone=tone,
-                             attrs='data-check="' ~ check.name ~ '"') %}
-            <p class="pl-card-note">{{ check.message }}{% if check.hint %} {{ help.tip(check.hint, label="How to fix") }}{% endif %}</p>
-          {% endcall %}
-        {% endfor %}
-      {% endcall %}
-    {% endif %}
-  {% endfor %}
 </section>
 {% endblock %}

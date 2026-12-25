@@ -95,53 +95,65 @@ _FIELD_SPECS: dict[str, dict[str, Any]] = {
             {
                 "name": "base_url",
                 "required": True,
-                "help": "OpenAI-compatible API root (ends in /v1), e.g. "
-                "https://api.openai.com/v1 or http://localhost:11434/v1.",
+                "help": (
+                    "The web address of the service up to and including /v1, for "
+                    "example https://api.openai.com/v1 or http://localhost:11434/v1."
+                ),
             },
             {
                 "name": "model",
                 "required": True,
-                "help": "Model id exactly as the endpoint lists it (GET /v1/models).",
+                "help": "The ID of the model, exactly as the service lists it (GET /v1/models).",
             },
             *_COMMON_TUNING,
             {
                 "name": "context_window",
                 "required": False,
                 "default": "128000",
-                "help": "Context window in tokens; older turns are trimmed to fit.",
+                "help": (
+                    "How much of a conversation the model reads, in tokens. The "
+                    "oldest messages are left out when it is full."
+                ),
             },
             {
                 "name": "ca_bundle",
                 "required": False,
-                "help": "Optional path to a CA bundle for TLS-intercepting proxies.",
+                "help": (
+                    "A file with the certificates to trust. Only for networks that "
+                    "look into encrypted traffic."
+                ),
             },
             {
                 "name": "router_temperature",
                 "required": False,
                 "default": "0",
-                "help": "Sampling temperature when this connection acts as System 1 "
-                "(the operation router). Keep 0 so routing is repeatable.",
+                "help": (
+                    "The temperature when this model is System 1, which decides what "
+                    "a message asks for. Keep 0, so that it decides the same way each "
+                    "time."
+                ),
             },
             {
                 "name": "router_max_tokens",
                 "required": False,
                 "default": "4096",
-                "help": "Token budget for the router's reply when acting as System 1 "
-                "(reasoning models spend part of it thinking before the JSON).",
+                "help": (
+                    "The longest answer when this model is System 1. A model that "
+                    "thinks first needs part of it for that."
+                ),
             },
         ],
         "secrets": [
             {
                 "name": "api_key",
                 "required": True,
-                "help": "Endpoint API key (sent as 'Authorization: Bearer ...'). "
-                "Use a service-account key scoped to this model.",
+                "help": "The key of the service. Use one that is made for this model only.",
             },
         ],
         "note": (
-            "Works with any OpenAI-compatible /v1/chat/completions "
-            "endpoint: OpenAI, vLLM, NIM, LiteLLM, Ollama, or an "
-            "institutional AI gateway."
+            "Works with every service that speaks the OpenAI chat API "
+            "(/v1/chat/completions): OpenAI, vLLM, NIM, LiteLLM, Ollama or the "
+            "gateway of an institution."
         ),
     },
     "jev": {
@@ -149,38 +161,38 @@ _FIELD_SPECS: dict[str, dict[str, Any]] = {
             {
                 "name": "base_url",
                 "required": True,
-                "help": "JEV decision endpoint root (provided when JEV ships).",
+                "help": "The web address of the JEV service.",
             },
             {
                 "name": "model",
                 "required": False,
-                "help": "JEV model / policy id, if the endpoint hosts several.",
+                "help": "The model or policy to use, when the service has several.",
             },
             {
                 "name": "confidence_threshold",
                 "required": False,
                 "default": "0.7",
-                "help": "Decisions below this confidence fall back to the general LLM.",
+                "help": (
+                    "From 0 to 1. A decision JEV is less sure about goes to the general model."
+                ),
             },
             {
                 "name": "timeout_s",
                 "required": False,
                 "default": "15",
-                "help": "Per-request timeout in seconds (System 1 should be fast).",
+                "help": "How long to wait for a decision.",
             },
         ],
         "secrets": [
             {
                 "name": "api_key",
                 "required": False,
-                "help": "JEV API key / token (if the endpoint requires one).",
+                "help": "The key of the service, if it needs one.",
             },
         ],
         "note": (
-            "JEV (System 1) is not available yet: the connection can be "
-            "saved now, and probing/chat will report 'not_implemented' "
-            "until the JEV provider lands. The router then falls back "
-            "to the general LLM."
+            "JEV is not available yet. You can save its settings now. Until it is "
+            "there, a test fails and Agent Ovid uses the general model."
         ),
     },
 }

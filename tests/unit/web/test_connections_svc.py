@@ -455,3 +455,34 @@ def test_test_connection_via_driver_unreachable_dir(
     report = connections_svc.test_connection_via_driver("c_missing")
     assert report.ok is False
     assert report.code == "unreachable"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("kind", "args", "text"),
+    [
+        ("disc", {"host_path": "/data/clinic", "mount_mode": "ro"}, "/data/clinic"),
+        # A file from before mounts names the folder ``root_path``.
+        ("disc", {"root_path": "/data/old"}, "/data/old"),
+        ("postgres", {"host": "db.example.org", "database": "claims"}, "db.example.org, claims"),
+        ("s3", {"region": "us-east-1"}, "us-east-1"),
+        ("snowflake", {"user": "loader"}, ""),
+        ("tape_robot", {"host": "x"}, ""),
+    ],
+)
+def test_place_text_says_where_an_account_is(
+    isolated_xdg: Path, kind: str, args: dict[str, object], text: str
+) -> None:
+    folder = isolated_xdg / "config" / "ovid2" / "connections"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "acct.json").write_text(json.dumps({"type": kind, "args": args}), encoding="utf-8")
+    assert connections_svc.place_text("acct") == text
+
+
+@pytest.mark.unit
+def test_place_text_of_an_unknown_or_broken_account(isolated_xdg: Path) -> None:
+    folder = isolated_xdg / "config" / "ovid2" / "connections"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "broken.json").write_text("{", encoding="utf-8")
+    assert connections_svc.place_text("missing") == ""
+    assert connections_svc.place_text("broken") == ""

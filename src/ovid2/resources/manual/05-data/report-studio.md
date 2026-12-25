@@ -18,11 +18,17 @@ survive a reboot even though run artifacts do not.
 | Kind | Produced by | Datasets |
 | --- | --- | --- |
 | `health` | `health` / `dq_checks` runs | summary, status mix, per-part outcomes, checks, metrics, exceptions, per-table |
+| `edc` | `health` / `dq_checks` runs of the whole package `dcq_v7_03` | one per table and chart of the PCORnet EDC report |
 | `analysis` | `analysis` runs (`monthly_counts`, `distinct_values`) | monthly volumes, column profile, top values, table rows |
 | `run_summary` | every run (event log) | stages, tables, fixes, timings |
-| `health_trend` | **Build trend** on 2+ health sources | results run-over-run |
+| `health_trend` | **New trend** from two or more health checks | results run-over-run |
 
-To add an older run, open the **Sources** tab and enter its instance id. You
+One run can leave several sources. The **Results** tab shows them as one
+result per run, with the templates that result can fill. Press **+** to make
+a report from it.
+
+To add an older run, open the **Results** tab and press **Add an older
+run**. You
 can also press **Open in Report Studio** on a run's health report.
 
 Columns that may carry raw source values (for example the analysis *top
@@ -31,22 +37,68 @@ without the *view pipeline data* capability and for the assistant.
 
 ## Creating a report
 
-Choose **New report**, then pick a source and a starting point:
+Choose **New report**. Pick a finished run under **Result**; next to it are
+only the templates that result can fill, the best one already chosen:
 
-- a **recommended template**, such as *EDC submission summary*, *Data-quality
+- a **recommended template**, such as *PCORnet EDC report*, *EDC submission summary*, *Data-quality
   deep dive*, *Monthly volume and value profile*, *Run performance* or
   *Refresh-over-refresh trend*;
 - one of **your templates** (or a template shared with everyone);
-- a **blank** report.
+- an **empty report**.
 
-Give it a folder (for example `EDC/2026`) and tags to organise the library.
-The library has *All*, *My reports*, *Shared with me*, *Favourites*
-(the star) and *Archived* views, plus search and tag filters.
+**Create** opens the report filled with the numbers of that result. When an
+EDC checks run cannot fill the *PCORnet EDC report*, the window says so.
+
+Under **Advanced**, give it a folder (for example `EDC/2026`) and tags to organise the library.
+In the list, **Filters** shows all reports, your own, the ones shared with
+you, your favourites (the star) or the archived ones, and narrows by folder
+and tag.
+
+### The PCORnet EDC report
+
+The template *PCORnet EDC report* follows the Empirical Data Curation
+report of the PCORnet query package v7.03: the exception summary, Tables IA
+to VC and the trend charts, with the same titles, order and highlighting.
+
+1. Run **EDC checks** with the package `dcq_v7_03`
+   ([Health & EDC checks](../04-running-jobs/health-checks.md#numbers-behind-the-checks)).
+2. Press **Open in Report Studio** on the run's report. The run
+   and the template *PCORnet EDC report* are already chosen.
+3. Press **Create**, then **Export** → PDF.
+
+A run made before this template existed, or a run of single checks, does
+not hold the numbers the report needs. Run the checks again.
+
+Sections without data are left out: a chart of a table you do not fill, or
+Tables VA to VC when no previous refresh was given. Checks that could not
+run are listed with the reason under the exception summary. Small counts
+are shown, as in the original. To hide them, set **Hide small counts up
+to**; percentages worked out from a hidden count are hidden with it.
+
+> [!NOTE]
+> The report helps you prepare a refresh. It does not replace the report the
+> PCORnet Coordinating Center makes from your approved query response. Compare
+> the numbers with that report before you rely on them.
 
 ## Designing a report
 
-The Studio has three panes:
+The Studio has one bar on top, and below it the outline, the canvas and,
+when you ask for it, the settings:
 
+- **Bar.** Undo and redo, then what you can format, which depends on what is
+  selected:
+  - **a block**: text colour, accent and background; alignment and text size;
+    *Box* (emphasis: plain, card, outline or filled; border; padding); width.
+  - **a section**: the same without *Box* and width.
+  - **nothing**: the report theme.
+  - **a private note**: its colour.
+  - **while you type a longer text**: bold, italic, heading, lists, quote,
+    code and link.
+
+  Colours are theme swatches (theme roles, the palette, status colours),
+  which follow the report theme when you switch it, or a custom fixed colour.
+  ↺ in a menu takes back one setting; *Reset* clears all formatting of the
+  selection. On the right are **View**, the zoom and **Settings**.
 - **Outline.** Drag a section or block (or use ↑ / ↓) to change the stacking
   order. The **eye** hides it. Hidden items stay in the layout but are left
   out of **every export**. Your private notes are listed with a lock.
@@ -55,36 +107,32 @@ The Studio has three panes:
     introduction, section titles and descriptions, block titles and
     captions, text / callout / note bodies, info labels and values, and
     checklist items. Enter (Ctrl+Enter for multi-line text) saves and Esc
-    cancels. Multi-line text shows a small markdown bar (bold, italic,
-    heading, lists, quote, code, link).
+    cancels. For multi-line text, the bar on top holds the text buttons.
   - **Select a block** to get a floating toolbar: move up / down (it moves
-    into the neighbouring section at the ends), width, hide / show,
+    into the neighbouring section at the ends), hide / show,
     include in exports, duplicate and remove.
   - **"+" points** between blocks and at the end of each section open the
     *Add block* menu at that position.
-  - The **Continuous / Pages** switch shows the report as one sheet, or as
+  - Blocks narrower than the full width stand side by side, as in the export.
+  - Under **View**, **One sheet / Pages** shows the report as one sheet, or as
     pages at the report's page size and orientation with the PDF's margins
     and a page footer. Pages mode is close to the PDF export (fonts can
     shift a page break slightly) and stays fully editable. **Zoom** offers
-    Fit / 75 / 100 / 125 %. Both choices are remembered in this browser.
-  - **Hidden** shows hidden sections and blocks dimmed, so you can show
-    them again from the canvas. **My notes** shows or hides your private
-    notes.
+    Fit (the default) / 75 / 100 / 125 %. Both choices are remembered in this
+    browser.
+  - Under **View**, **Hidden parts** shows hidden sections and blocks
+    dimmed, so you can show them again from the canvas. **My notes** shows
+    or hides your private notes.
   - Keys: Alt+↑ / Alt+↓ move, H hides, Ctrl+D duplicates, Delete removes,
     Esc deselects.
-- **Inspector.** Settings for the selection, in tabs:
-  - **Report** — subtitle, introduction (markdown), report theme, page size
-    and orientation, table of contents, provenance footer, small-cell
-    suppression.
-  - **Content** — the selected section's or block's fields (title, width,
-    visible, include in exports, text, rows, items, tone …).
-  - **Format** — the **effective formatting** of the selection (theme,
-    font, size, text / accent / fill colour) and per-component overrides:
-    text colour, accent, background, alignment, text size, and for blocks
-    emphasis (plain, card, outline, filled), border and padding. Colours
-    are theme swatches (theme roles, the palette, status colours), which
-    follow the report theme when you switch it, or a custom fixed colour.
-    ↺ resets one setting to the theme; *Reset all formatting* clears them.
+- **Settings.** Closed at first, so the canvas has the room. **Settings** at
+  the right end of the bar opens and closes it; *Report settings* in the
+  outline and *Chart, table or KPI* in the add menu open it too. It holds:
+  - **Report** — title, subtitle, introduction (markdown), page size and
+    orientation, table of contents, where the numbers come from, and hiding
+    small counts.
+  - **Content** — the selected section's or block's fields (title, visible,
+    include in exports, text, rows, items, tone …).
   - **Data** (charts) — dataset, chart kind (the gallery), options generated
     from the chart's parameters, filters, top-N.
 
@@ -132,7 +180,7 @@ someone else saved in the meantime, Save is refused with a conflict instead
 of overwriting their work. **History** lists every version, and restoring
 one saves it again as the newest version.
 
-The **Autosave** switch in the toolbar saves your edits automatically a few
+**Autosave** under *View* saves your edits automatically a few
 seconds after you stop editing, and again when you leave the page. Each
 autosave is a version marked *Autosave* in History. Autosave pauses for the
 page (until you reload) if someone else saved in the meantime or a save
@@ -156,17 +204,34 @@ validated against the source.
 | Single value | KPI tile, gauge, progress |
 | Tables | data table (with status colouring) |
 
+A **data table** can also have, under *Data and options*:
+
+| Option | What it does |
+| --- | --- |
+| `column_options` | for one column: title, number format, alignment, width, the text for a missing value, a highlight taken from another column, or leaving the column out when it is empty |
+| `column_groups` | one title over several columns |
+| `level_by` | indents rows under a group heading |
+| `blank` | the text for a missing value in every column |
+
+A **line chart** can draw a line at zero (`zero_line`), circle the points a
+yes/no column marks (`circle`), keep a fixed range (`y_min`, `y_max`) and
+write its dates as months (`x_dates: month`).
+
+A **section** can be left out when it has no data (`hide_when_empty`), and
+can repeat its title and introduction on every page its table runs over
+(`repeat_title`).
+
 ### Report themes
 
 The report theme is **independent of the web page theme**. A report looks
 the same on every user's screen and in every export, whatever page theme
 they use. The themes are *Publication* (default), *Grayscale print*,
-*Colour-blind safe* (Okabe–Ito), *Presentation dark*, *High contrast* and
-*Journal serif*.
+*Colour-blind safe* (Okabe–Ito), *Presentation dark*, *High contrast*,
+*Journal serif* and *EDC classic* (Times, grey table headings, black rules).
 
 ### Small-cell suppression
 
-Set **Small-cell suppression** to, for example, `11` to hide every count
+Set **Hide small counts up to** to, for example, `11` to hide every count
 column (record counts) whose value lies between 1 and 10. The value is
 blanked *before* any chart, table, KPI or export is drawn, and the
 provenance footer records how many cells were suppressed.

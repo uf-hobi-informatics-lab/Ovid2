@@ -1,253 +1,74 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
-{% block title %}CDM {{ cdm.name }} &mdash; Ovid2{% endblock %}
+{% import "_page.html" as page with context %}
+{% block title %}{{ cdm.name }} &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_help.html" as help %}
 {#
-  CDM detail — same visual language as the other index pages: pl-header
-  with a back link, a stat strip, a source/flow panel, then one pl-panel
-  per section. The long lists stay as tables inside the panels.
+  One CDM (data model) — an item page (rule U4): what the registry holds for
+  it. Runs and checks read exactly this, so nothing here can be changed.
 #}
-{% set origin = "yaml" if cdm.has_yaml else "python" %}
-<section class="page pl-page" data-cdm-origin="{{ origin }}">
-  <p class="pl-back"><a href="/cdms">{{ icons.icon("chevron-left", size=14) }} all CDMs</a></p>
-  <div class="page-header pl-header">
-    <div class="pl-title">
-      <h1>CDM: <span class="mono">{{ cdm.name }}</span>
-        {% call help.tip_block(label="What is shown here?") %}
-          The state this CDM registers on its <code>CdmHandle</code>: tables
-          and composite dedup keys, identifier columns, shared views, and
-          bounded valuesets. The generic ETL engine reads all of this from
-          the registry &mdash; it never imports the CDM module directly.
-        {% endcall %}
-      </h1>
-      <p class="pl-meta">
-        {% if cdm.version %}Version <span class="mono">{{ cdm.version }}</span>{% else %}Unversioned{% endif %}
-        &middot; {{ 'YAML-authored' if cdm.has_yaml else 'Declared in Python' }}
-      </p>
-    </div>
-    <div class="page-actions">
-      <a href="/api/v1/cdms/{{ cdm.name }}" class="button small">{{ icons.icon("api", size=15) }} JSON</a>
-    </div>
-  </div>
+<section class="page" data-cdm-origin="{{ 'yaml' if cdm.has_yaml else 'python' }}">
+  {% call page.header(cdm.name, parent="CDMs", parent_url="/cdms", item=True,
+                      help_text="The tables of the data model, the columns that identify a row, and the codes a column may hold. Runs and checks read this list, so it cannot be changed here.",
+                      help_label="What is shown here?") %}
+    <a href="/api/v1/cdms/{{ cdm.name }}" class="button">{{ icons.icon("api", size=16) }} Open as JSON</a>
+  {% endcall %}
 
-  <div class="pl-stats" role="list" aria-label="CDM summary">
-    <div class="pl-stat pl-stat-total" role="listitem">
-      <span class="pl-stat-icon">{{ icons.icon("table", size=20) }}</span>
-      <span class="pl-stat-body">
-        <span class="pl-stat-value">{{ cdm.tables | length }}</span>
-        <span class="pl-stat-label">tables</span>
-      </span>
-    </div>
-    <div class="pl-stat" role="listitem">
-      <span class="pl-stat-icon">{{ icons.icon("check-square", size=20) }}</span>
-      <span class="pl-stat-body">
-        <span class="pl-stat-value">{{ cdm.valuesets | length }}</span>
-        <span class="pl-stat-label">valuesets</span>
-      </span>
-    </div>
-    <div class="pl-stat" role="listitem">
-      <span class="pl-stat-icon">{{ icons.icon("secrets", size=20) }}</span>
-      <span class="pl-stat-body">
-        <span class="pl-stat-value">{{ cdm.id_columns | length }}</span>
-        <span class="pl-stat-label">ID columns</span>
-      </span>
-    </div>
-    <div class="pl-stat" role="listitem">
-      <span class="pl-stat-icon">{{ icons.icon("eye", size=20) }}</span>
-      <span class="pl-stat-body">
-        <span class="pl-stat-value">{{ cdm.shared_views | length }}</span>
-        <span class="pl-stat-label">shared views</span>
-      </span>
-    </div>
-  </div>
+  {% call page.facts() %}
+    {{ page.fact("Version", cdm.version or "None") }}
+    {{ page.fact("Tables", cdm.tables | length) }}
+    {{ page.fact("Columns with a list of codes", cdm.valuesets | length) }}
+    {{ page.fact("Comes from", "YAML files" if cdm.has_yaml else "Python code") }}
+  {% endcall %}
 
-  <div class="pl-panel">
-    <div class="pl-panel-head">
-      <span class="pl-card-badge">{{ icons.icon("cdms", size=16) }}</span>
-      <h2>Overview</h2>
-      <span class="pl-pill pl-src-pill">{{ origin }}</span>
-    </div>
-    <div class="pl-flow" aria-label="Source to tables">
-      <div class="pl-node pl-node-engine" title="{{ cdm.yaml_dir if cdm.has_yaml else 'ovid2/cdm/' }}">
-        <span class="pl-node-icon">{{ icons.icon("file" if cdm.has_yaml else "api", size=14) }}</span>
-        <span class="pl-node-text">{% if cdm.has_yaml %}{{ cdm.yaml_dir }}{% else %}ovid2/cdm/ (Python){% endif %}</span>
-      </div>
-      <span class="pl-link" aria-hidden="true"></span>
-      <div class="pl-node {{ 'is-open' if not cdm.tables }}">
-        <span class="pl-node-icon">{{ icons.icon("table", size=14) }}</span>
-        <span class="pl-node-text">{{ cdm.tables | length }} tables</span>
-      </div>
-      <span class="pl-link" aria-hidden="true"></span>
-      <div class="pl-node {{ 'is-open' if not cdm.valuesets }}">
-        <span class="pl-node-icon">{{ icons.icon("check-square", size=14) }}</span>
-        <span class="pl-node-text">{{ cdm.valuesets | length }} valuesets</span>
-      </div>
-    </div>
-    <table class="kv-table">
-      <tbody>
-        <tr><th>Version</th><td class="mono">{{ cdm.version or '(unspecified)' }}</td></tr>
-        <tr><th>Reference tables</th>
-          <td class="mono small">
-            {% if cdm.reference_tables %}
-              {{ cdm.reference_tables|join(', ') }}
-            {% else %}&mdash;{% endif %}
-          </td>
-        </tr>
-        <tr><th>Flavour of null</th>
-          <td class="mono small">
-            {% if cdm.flavour_of_null %}
-              {% for v in cdm.flavour_of_null -%}
-                {% if v is none %}<code>(null)</code>{% else %}<code>{{ v or '(empty)' }}</code>{% endif %}{% if not loop.last %}, {% endif %}
-              {%- endfor %}
-            {% else %}&mdash;{% endif %}
-          </td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
-  <div class="pl-panel">
-  <div class="pl-panel-head">
-    <span class="pl-card-badge">{{ icons.icon("table", size=16) }}</span>
-    <h2>Tables &amp; composite keys</h2>
-    <span class="group-count">{{ cdm.tables | length }}</span>
-  </div>
-  {% if cdm.tables %}
-    <div class="table-wrap">
-    <table class="runs-table">
-      <thead>
-        <tr>
-          <th>Table</th>
-          <th>Composite key</th>
-          <th>Kind</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for t in cdm.tables %}
-          <tr>
-            <td class="mono">{{ t.name }}</td>
-            <td class="mono small">
-              {% if t.composite_key %}
-                {{ t.composite_key|join(', ') }}
-              {% else %}&mdash;{% endif %}
-            </td>
-            <td>
-              {% if t.is_reference %}
-                <span class="badge severity-ok" title="Persisted after processing">reference</span>
-              {% else %}
-                <span class="small muted">&mdash;</span>
-              {% endif %}
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    </div>
-  {% else %}
-    <p class="empty">This CDM registers no tables.</p>
-  {% endif %}
-  </div>
+  {% call page.section("Details") %}
+    {% set nulls = namespace(all=[]) %}
+    {% for v in cdm.flavour_of_null or [] %}{% set nulls.all = nulls.all + ["no value" if v is none else v or "empty text"] %}{% endfor %}
+    {{ page.kv([("Reference tables", cdm.reference_tables | join(", ") or "None", "They are kept after a run, so that later runs can look ids up in them."),
+                ("Counts as missing", nulls.all | join(", ") or "None", "The values that say there is no answer (the flavours of null)."),
+                ("Folder", cdm.yaml_dir if cdm.has_yaml else "")]) }}
+  {% endcall %}
 
-  <div class="pl-panel">
-  <div class="pl-panel-head">
-    <span class="pl-card-badge">{{ icons.icon("secrets", size=16) }}</span>
-    <h2>Identifier columns</h2>
-    <span class="group-count">{{ cdm.id_columns | length }}</span>
-  </div>
+  {% call page.section("Tables", help_text="The key is the set of columns that identifies one row. Rows that share a key are duplicates.") %}
+    {% if cdm.tables %}
+    {% call page.table(("Table", "Key", "Kept after a run"), label="Tables") %}
+      {% for t in cdm.tables %}
+      <tr><td>{{ t.name }}</td><td>{{ t.composite_key | join(", ") if t.composite_key else "None" }}</td><td>{{ "Yes" if t.is_reference else "No" }}</td></tr>
+      {% endfor %}
+    {% endcall %}
+    {% else %}
+    <p class="pg-none">This data model has no tables.</p>
+    {% endif %}
+  {% endcall %}
+
   {% if cdm.id_columns %}
-    <div class="table-wrap">
-    <table class="runs-table">
-      <thead>
-        <tr>
-          <th>Role</th>
-          <th>Column</th>
-          <th>Width</th>
-          <th>Reference table</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in cdm.id_columns %}
-          <tr>
-            <td class="mono">{{ row.role }}</td>
-            <td class="mono">{{ row.column }}</td>
-            <td>{{ row.width }}</td>
-            <td class="mono small">{{ row.reference_table or '&mdash;' | safe }}</td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    </div>
-  {% else %}
-    <p class="empty">No identifier columns declared.</p>
+  {% call page.section("Id columns", help_text="Columns that hold an id Ovid2 gives out, how long the id is, and the table that keeps the list of ids.") %}
+    {% call page.table(("Id of", "Column", "Length", "Reference table"), label="Id columns") %}
+      {% for row in cdm.id_columns %}
+      <tr><td>{{ row.role | label }}</td><td>{{ row.column }}</td><td>{{ row.width }}</td><td>{{ row.reference_table or "None" }}</td></tr>
+      {% endfor %}
+    {% endcall %}
+  {% endcall %}
   {% endif %}
-  </div>
 
-  <div class="pl-panel">
-  <div class="pl-panel-head">
-    <span class="pl-card-badge">{{ icons.icon("eye", size=16) }}</span>
-    <h2>Shared views</h2>
-    <span class="group-count">{{ cdm.shared_views | length }}</span>
-  </div>
   {% if cdm.shared_views %}
-    <div class="table-wrap">
-    <table class="runs-table">
-      <thead>
-        <tr>
-          <th>View name</th>
-          <th>Source path</th>
-          <th>Delimiter</th>
-          <th>Header</th>
-          <th>Required</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for v in cdm.shared_views %}
-          <tr>
-            <td class="mono">{{ v.view_name }}</td>
-            <td class="mono small">{{ v.source_path }}</td>
-            <td class="mono small">{{ v.delimiter|replace('\t', '\\t') }}</td>
-            <td>{{ 'yes' if v.header else 'no' }}</td>
-            <td>{{ 'yes' if v.required else 'no' }}</td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    </div>
-  {% else %}
-    <p class="empty">No shared views registered on this CDM.</p>
+  {% call page.section("Shared files", help_text="Files every run of this data model reads, such as lists of codes.") %}
+    {% call page.table(("Name", "File", "Separator", "First line", "Needed"), label="Shared files") %}
+      {% for v in cdm.shared_views %}
+      <tr><td>{{ v.view_name }}</td><td>{{ v.source_path }}</td><td>{{ "tab" if v.delimiter == "\t" else v.delimiter }}</td><td>{{ "Column names" if v.header else "Data" }}</td><td>{{ "Yes" if v.required else "No" }}</td></tr>
+      {% endfor %}
+    {% endcall %}
+  {% endcall %}
   {% endif %}
-  </div>
 
-  <div class="pl-panel">
-  <div class="pl-panel-head">
-    <span class="pl-card-badge">{{ icons.icon("check-square", size=16) }}</span>
-    <h2>Valuesets {% call help.tip_block() %}Bounded enums registered on this CDM. Full code lists live in the <a href="/api/v1/cdms/{{ cdm.name }}">API response</a> and in the semantic layer (<code>ovid2 semantic list-vocabularies</code>).{% endcall %}</h2>
-    <span class="group-count">{{ cdm.valuesets | length }}</span>
-  </div>
   {% if cdm.valuesets %}
-    <div class="table-wrap">
-    <table class="runs-table">
-      <thead>
-        <tr>
-          <th>Table</th>
-          <th>Column</th>
-          <th>Codes</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for v in cdm.valuesets %}
-          <tr>
-            <td class="mono">{{ v.table }}</td>
-            <td class="mono">{{ v.column }}</td>
-            <td>{{ v.code_count }}</td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    </div>
-  {% else %}
-    <p class="empty">No bounded valuesets registered.</p>
+  {% call page.section("Columns with a list of codes", help_text="A column may hold only the codes of its list. The codes themselves are in the JSON.") %}
+    {% call page.table(("Table", "Column", "Codes"), label="Columns with a list of codes") %}
+      {% for v in cdm.valuesets %}
+      <tr><td>{{ v.table }}</td><td>{{ v.column }}</td><td>{{ v.code_count }}</td></tr>
+      {% endfor %}
+    {% endcall %}
+  {% endcall %}
   {% endif %}
-  </div>
 </section>
 {% endblock %}

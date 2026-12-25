@@ -2,8 +2,10 @@ id: "3.11"
 name: DC 3.11
 part: part3
 edc_table: Table IVG
-description: Most recent month of VITAL/PRESCRIBING/LAB_RESULT_CM is zero or far below benchmark
-operator: monthly_volume
+description: >-
+  Vital, prescribing, or laboratory records are less than 75% complete three
+  months prior to the current month
+operator: edc_recent_month
 source_tables:
   - VITAL
   - PRESCRIBING
@@ -13,11 +15,16 @@ na_when_empty:
   - PRESCRIBING
   - VITAL
 params:
-  date_column: MEASURE_DATE
+  month: 3
+  baseline: [12, 23]
+  items:
+    - {table: VITAL, of: {d: VIT_L3_MDATE_YM}, by: c}
+    - {table: PRESCRIBING, of: {d: PRES_L3_ODATE_YM}, by: c}
+    - {table: LAB_RESULT_CM, of: {d: LAB_L3_RDATE_YM}, by: c}
 metrics:
-  - RECENT_MONTH_ROWS
+  - RECENT_MONTH_PCT
 exception_metrics:
-  - RECENT_MONTH_ROWS
+  - RECENT_MONTH_PCT
 thresholds:
   recent_month_pct_lt: 75.0
 enabled: true
@@ -28,9 +35,8 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 3.11 (Table IVG): the most recent complete month of VITAL, PRESCRIBING
-  and LAB_RESULT_CM data is non-zero and at least 75% of the trailing-12-month
-  mean.
+  DC 3.11 (Table IVG): the month three months before the run, compared with
+  the monthly average of months 12 to 23 before the run.
 doc_interpretation: >-
-  RECENT_MONTH_ROWS below the expected floor (EXCEPTION) means the latest
-  month of vitals / meds / labs is missing or truncated.
+  RECENT_MONTH_PCT below 75%, or an empty month (EXCEPTION), means recent data
+  has not arrived in full.

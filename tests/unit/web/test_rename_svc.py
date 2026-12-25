@@ -145,7 +145,7 @@ def test_rename_engine_rewrites_pipelines(env: dict[str, Path]) -> None:
         ("pipeline", "acme", "acme", None),
         ("address", "addr_a", "addr_b", "already exists"),
         ("pipeline", "acme", "bad name!", "Invalid pipeline name"),
-        ("pipeline", "nope", "x", "not found"),
+        ("pipeline", "nope", "x", "There is no pipeline"),
         ("secret", "s", "t", "cannot be renamed"),
     ],
 )
@@ -211,7 +211,7 @@ def test_edit_page_shows_name_and_post_renames(web_client: Any, env: dict[str, P
     }
     resp = web_client.post("/pipelines/acme", data=form, follow_redirects=False)
     assert resp.status_code == 303, resp.text
-    assert resp.headers["location"] == "/pipelines/acme_v2"
+    assert resp.headers["location"] == "/pipelines/acme_v2?flash=Saved."
     assert pipelines_svc.get_pipeline("acme_v2") is not None
     assert pipelines_svc.get_pipeline("acme") is None
     assert _wf_step()["pipeline"] == "acme_v2"

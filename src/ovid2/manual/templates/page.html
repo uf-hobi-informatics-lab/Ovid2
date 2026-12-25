@@ -1,9 +1,11 @@
 {#- One manual page: sidebar · article · on-this-page rail. -#}
 <div class="om-shell">
-<div class="om" data-om data-om-root="{{ surface.root }}" data-om-search-url="{{ surface.search_url() }}" data-om-suffix="{{ surface.suffix }}">
+<div class="om{{ ' om-web' if surface.name == 'web' }}" data-om data-om-root="{{ surface.root }}" data-om-search-url="{{ surface.search_url() }}" data-om-suffix="{{ surface.suffix }}">
   {% include "_sidebar.html" %}
 
-  <article class="om-article" id="om-article">
+  <article class="om-article{{ ' card' if surface.name == 'web' }}" id="om-article">
+    {#- The control panel draws the title row itself (web/templates/manual.html). #}
+    {% if surface.name != "web" %}
     <nav class="om-crumbs" aria-label="Breadcrumb">
       <a href="{{ surface.home_url() }}">Manual</a>
       <span aria-hidden="true">/</span>
@@ -13,9 +15,10 @@
       <span aria-current="page">{{ page.title }}</span>
       {% endif %}
     </nav>
+    {% endif %}
 
     <header class="om-header">
-      <h1>{{ page.title }}</h1>
+      {% if surface.name != "web" %}<h1>{{ page.title }}</h1>{% endif %}
       {% if page.summary %}<p class="om-lead">{{ page.summary|md_inline }}</p>{% endif %}
       {% if page.audience or page.generated %}
       <p class="om-badges">
@@ -47,12 +50,12 @@
     </footer>
     {% if edit_url %}
     <p class="om-edit"><a href="{{ edit_url }}" rel="noopener noreferrer">Edit this page</a> &middot; <code>{{ page.source_relpath }}</code></p>
-    {% else %}
+    {% elif surface.name != "web" %}
     <p class="om-edit">Source: <code>src/ovid2/resources/manual/{{ page.source_relpath }}</code></p>
     {% endif %}
   </article>
 
-  <nav class="om-toc" aria-label="On this page">
+  <nav class="om-toc{{ ' card card--lite' if surface.name == 'web' and rendered.toc }}" aria-label="On this page">
     {% if rendered.toc %}
     <p class="om-toc-title">On this page</p>
     <ol>

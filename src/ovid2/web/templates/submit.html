@@ -1,303 +1,153 @@
 {% extends "base.html" %}
-{% import "_icons.html" as icons %}
-{% block title %}Submit a job &mdash; Ovid2{% endblock %}
+{% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
+{% import "_form.html" as form with context %}
+{% import "_run_fields.html" as run_fields with context %}
+{% import "_io.html" as io %}
+{% block title %}Run a pipeline &mdash; Ovid2{% endblock %}
 {% block content %}
 {#
-  Job builder (/submit).
+  Run a pipeline — a form page (rule U4) for one run, now: input → pipeline
+  (type, package and engine) → output, then what to leave out.
 
-  Left: a navigator of collapsible sections (Job type & pipeline, Input,
-  Output, Options). Input / Output use the shared location picker over storage accounts →
-  folders / schemas → files / tables; clicking an item's ICON assigns it
-  (there are no "use" links). Right: a sticky pipeline graph
-  Input → Pipeline → Output whose nodes turn green as each slot is
-  assigned; Submit unlocks once every required node is green.
+  static/submit_builder.js offers the packages of the chosen type, reads
+  their tables, and says what is missing; static/field_visibility.js shows
+  only what the type and the engine use (rule U1, the run-kind registry
+  flags). The choices land in the fields POST /submit has always read.
 
-  The POST contract is unchanged — every choice lands in the same hidden
-  fields the server has always read (``pipeline``, ``kind``,
-  ``<role>_mode`` / ``<role>_address`` / ``<role>_connection`` /
-  ``<role>_location``, ``tables``, ``transformations``, ``checks`` …).
-
-  Visual language matches the Pipelines / Warehouses / Storage pages
-  (pl-header, pl-kind-tile job types, pl-card-style pipeline cards). The
-  form's ``data-kind`` (set by submit_builder.js) drives the --pk accent.
-
-  Pipeline cards carry ``data-kinds`` — the job types that have a saved
-  pipeline referencing the package — so switching job type only lists
-  packages that apply (submit_builder.js ``applyKind``).
+  ``package_kinds`` is the types a package has saved pipelines of: a package
+  is offered for those (and for the type the page was opened with).
 #}
-{% set kind_icons = {"etl": "workflow", "analysis": "chart", "dq_checks": "shield-check",
-                     "health": "activity", "copy": "copy", "move": "move"} %}
-{% import "_help.html" as help %}
-{% import "_io.html" as io %}
-<section class="page pl-page submit-page builder-page">
-  <div class="page-header pl-header">
-    <div class="pl-title">
-      <h1>Submit a job
-        {% call help.tip_block(label="How does the job builder work?") %}
-          One-off run. Build the job on the left &mdash; pick a job type and a pipeline,
-          then click an <strong>icon</strong> in the Input / Output pickers to
-          assign it (click a <strong>name</strong> to open it). The graph on
-          the right turns green as each piece is in place; Submit unlocks
-          once every required node is green.
-        {% endcall %}
-      </h1>
-    </div>
-    <div class="page-actions">
-      <a href="/runs" class="button small">{{ icons.icon("runs", size=15) }} Jobs</a>
-      <a href="/pipelines" class="button small">{{ icons.icon("layers", size=15) }} Pipelines</a>
-    </div>
-  </div>
+{% set kind = preselect_kind or "etl" %}
+{% set spec = kind_choices | selectattr("name", "equalto", kind) | first | default(kind_choices | first) %}
+{% set engine = preselect_engine or default_engine %}
+{% set engine_text = engine if engine in (engines | map(attribute="name")) else engine | type_name %}
+{% set known = (generic_labels | list) + (pipelines | map(attribute="name") | list) %}
+{% macro package_option(name, kinds, text="") %}<option value="{{ name }}" data-kinds="{{ kinds | join(' ') }}"{{ " selected" if name == preselect_pipeline }}>{{ text or name }}</option>{% endmacro %}
+<section class="page form-page" id="run-pipeline" data-kind="{{ kind }}" data-visibility-root>
+  {{ form.page_head("Run a pipeline", error=error, notice=flash,
+                    help_text="This runs once, now. To keep these settings, or to start by itself, make a new pipeline.") }}
 
-  {% if flash %}<p class="flash-ok">{{ flash }}</p>{% endif %}
-  {% if error %}<p class="flash-error">{{ error }}</p>{% endif %}
-
-  <form data-assistant-form method="post" action="/submit" class="submit-form job-builder" id="submit-form"
-        data-visibility-root
-        data-kind="{{ preselect_kind or 'etl' }}"
-        data-plan-url="/api/v1/pipeline-packages/">
+  <form method="post" action="/submit" class="edit-form" id="submit-form" data-assistant-form data-keep-typed>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {# The label of the run: the complete path of the input. The server works it out again. #}
+    <input type="hidden" name="batch_id" id="batch-field" value="{{ preselect_batch_id or '' }}" data-keep>
 
-    <div class="builder-nav" id="builder-nav">
-
-      <!-- 1. Job type + pipeline ------------------------------------- -->
-      <details class="builder-section" data-builder-section="pipeline" open>
-        <summary class="builder-summary" data-assistant-control="pipeline-section">
-          <span class="builder-step" aria-hidden="true">1</span>
-          <span class="builder-summary-title">Job &amp; pipeline</span>
-          <span class="builder-summary-value" data-summary="pipeline">not chosen</span>
-          <span class="builder-summary-chevron" aria-hidden="true">{{ icons.icon("chevron-down", size=16) }}</span>
-        </summary>
-        <div class="builder-body">
-          <p class="builder-label">Job type
-            {% call help.tip_block(label="Job types") %}
-              <span class="help-tip-list">
-              {% for k in kind_choices %}<span><strong>{{ k.label }}</strong> &mdash; {{ k.description }}</span>{% endfor %}
-              </span>
-            {% endcall %}
-          </p>
-          <div class="kind-chips" role="radiogroup" aria-label="Job type">
-            {% for k in kind_choices %}
-              {% set is_sel = (k.name == (preselect_kind or "etl")) %}
-              <label class="kind-chip pl-kind-tile" data-kind="{{ k.name }}" title="{{ k.description }}">
-                <input type="radio" name="kind" value="{{ k.name }}"{% if is_sel %} checked{% endif %}>
-                {{ icons.icon(kind_icons.get(k.name, "pipelines"), size=15) }}
-                <span class="kind-chip-label">{{ k.label }}</span>
-                {% if kind_counts.get(k.name) %}<span class="pl-kind-tile-count" title="Saved pipelines of this type">{{ kind_counts.get(k.name) }}</span>{% endif %}
-              </label>
-            {% endfor %}
-          </div>
-
-          <p class="builder-label">Pipeline</p>
-          <input type="hidden" name="pipeline" id="pipeline-field" value="{{ preselect_pipeline or '' }}">
-          {% set known = generic_labels + (pipelines | map(attribute='name') | list) %}
-          <ul class="pipeline-cards" role="listbox" aria-label="Pipeline">
-            {% if preselect_pipeline and preselect_pipeline not in known %}
-              <li class="pipeline-card" role="option" data-pipeline="{{ preselect_pipeline }}" data-group="package"
-                  data-kinds="{{ package_kinds.get(preselect_pipeline, []) | join(' ') }}" aria-selected="false">
-                <button type="button" class="tree-icon sb-card-badge" data-assistant-control="off" aria-label="Choose {{ preselect_pipeline }}">{{ icons.icon("workflow", size=16) }}<span class="tree-check" aria-hidden="true">{{ icons.icon("check", size=10) }}</span></button>
-                <span class="pipeline-card-body"><span class="pipeline-card-name">{{ preselect_pipeline }}</span><span class="pipeline-card-sub small">from pipeline</span></span>
-              </li>
-            {% endif %}
-            {% for p in pipelines %}
-              {% set pk = package_kinds.get(p.name, []) %}
-              <li class="pipeline-card" role="option" data-pipeline="{{ p.name }}" data-group="package"
-                  data-kinds="{{ pk | join(' ') }}"
-                  data-sub="{{ p.mappers_type }}" aria-selected="false">
-                <button type="button" class="tree-icon sb-card-badge" data-assistant-control="off" aria-label="Choose {{ p.name }}">{{ icons.icon("workflow", size=16) }}<span class="tree-check" aria-hidden="true">{{ icons.icon("check", size=10) }}</span></button>
-                <span class="pipeline-card-body">
-                  <span class="pipeline-card-name">{{ p.name }}</span>
-                  <span class="pipeline-card-sub small"><span class="pl-kind-label">{{ p.mappers_type or "package" }}</span>{% if p.formatter_count %} &middot; {{ p.formatter_count }} formatters{% endif %}</span>
-                </span>
-              </li>
-            {% endfor %}
-            {% for g in generic_labels %}
-              <li class="pipeline-card" role="option" data-pipeline="{{ g }}" data-group="generic"
-                  data-sub="generic label" aria-selected="false">
-                <button type="button" class="tree-icon sb-card-badge" data-assistant-control="off" aria-label="Choose {{ g }}">{{ icons.icon("shield-check", size=16) }}<span class="tree-check" aria-hidden="true">{{ icons.icon("check", size=10) }}</span></button>
-                <span class="pipeline-card-body">
-                  <span class="pipeline-card-name">{{ g }}</span>
-                  <span class="pipeline-card-sub small"><span class="pl-kind-label">generic</span> &middot; EDC / health label</span>
-                </span>
-              </li>
-            {% endfor %}
-          </ul>
-          <div class="pl-empty sb-empty" data-role="no-pipelines" hidden>
-            <div class="pl-empty-art" aria-hidden="true">
-              <span class="pl-empty-node">{{ icons.icon("folder", size=18) }}</span>
-              <span class="pl-empty-link"></span>
-              <span class="pl-empty-node pl-empty-core">{{ icons.icon("workflow", size=20) }}</span>
-              <span class="pl-empty-link"></span>
-              <span class="pl-empty-node">{{ icons.icon("database", size=18) }}</span>
-            </div>
-            <p class="muted">No <strong data-role="no-pipelines-kind">such</strong> pipelines yet.</p>
-            <a href="/pipelines/new" class="button small primary">{{ icons.icon("plus", size=14) }} Create one</a>
-          </div>
-          <label class="builder-free-name" data-role="free-name" data-show-kind-flag="is_transfer" hidden>
-            <span class="small">Job name {{ help.tip("Copy / move jobs don't need a pipeline package — give the job a name.") }}</span>
-            <input type="text" id="pipeline-free" placeholder="e.g. demo_copy" autocomplete="off">
-          </label>
-        </div>
-      </details>
-
-      <!-- 2. Input · 3. Output ------------------------------------------ -->
-      {% for role, title, step in [("input", "Input", 2), ("output", "Output", 3)] %}
-      <details class="builder-section" data-builder-section="{{ role }}">
-        <summary class="builder-summary" data-assistant-control="location-section" data-assistant-item="{{ role }}" data-assistant-label="Input / Output section">
-          <span class="builder-step" aria-hidden="true">{{ step }}</span>
-          <span class="builder-summary-title">{{ title }} {{ help.tip(("Where the run reads from" if role == "input" else "Where the run writes to") ~ ": an exact location — a folder, or DATABASE/SCHEMA in a warehouse. Pick a saved location or browse a storage account.") }}</span>
-          <span class="builder-summary-value" data-summary="{{ role }}">not chosen</span>
-          <span class="builder-summary-chevron" aria-hidden="true">{{ icons.icon("chevron-down", size=16) }}</span>
-        </summary>
-        <div class="builder-body">
-          {% set pre = preselect_input_address if role == 'input' else preselect_output_address %}
-          {{ io.browse(role, role, mode_field=role ~ "_mode", address_field=role ~ "_address", address_value=pre or "") }}
-          {% if not storage_accounts and not saved_addresses %}
-            <p class="empty small">No storage yet. Add a <a href="/connections/new">storage account</a>.</p>
-          {% endif %}
-        </div>
-      </details>
-      {% endfor %}
-
-      <!-- 4. Options (optional) --------------------------------------- -->
-      <details class="builder-section builder-optional" data-builder-section="options">
-        <summary class="builder-summary" data-assistant-control="options-section">
-          <span class="builder-step is-optional" aria-hidden="true">{{ icons.icon("sliders", size=14) }}</span>
-          <span class="builder-summary-title">Options</span>
-          <span class="builder-summary-value" data-summary="options">defaults &mdash; optional</span>
-          <span class="builder-summary-chevron" aria-hidden="true">{{ icons.icon("chevron-down", size=16) }}</span>
-        </summary>
-        <div class="builder-body">
-
-          <details class="builder-sub" id="tables-card" data-builder-sub="tables" data-show-kind-flag="tables_mode!=none">
-            <summary data-assistant-control="tables-section">{{ icons.icon("table", size=16) }} Tables <span class="count-badge" id="tables-count" hidden></span></summary>
-            <div class="picker-toolbar" id="tables-toolbar" hidden>
-              <button type="button" class="button small" data-select="all" data-assistant-control="off">Select all</button>
-              <button type="button" class="button small ghost" data-select="none" data-assistant-control="off">Select none</button>
-              <span class="picker-search">
-                {{ icons.icon("search", size=14) }}
-                <input type="text" id="tables-filter" placeholder="Filter tables&hellip;">
-              </span>
-            </div>
-            <div id="tables-list" class="check-grid">
-              <p class="note">Choose a pipeline to see its tables.</p>
-            </div>
-            <input type="hidden" name="tables" id="tables-field" value="all">
-          </details>
-
-          <details class="builder-sub" id="transformations-card" data-builder-sub="stages" data-show-kind-flag="uses_transformations">
-            <summary data-assistant-control="transformations-section">{{ icons.icon("layers", size=16) }} Transformations {{ help.tip("The ETL stages, run in order. Untick one to skip it.") }}</summary>
-            <div id="transformations-list" class="stage-list">
-              <p class="note">Choose a pipeline to see its transformation plan.</p>
-            </div>
-            <input type="hidden" name="transformations" id="transformations-field" value="all">
-          </details>
-
-          <details class="builder-sub" id="health-card" data-builder-sub="cycle" data-show-kind-flag="health_selection" hidden>
-            <summary data-assistant-control="report-cycle-section">{{ icons.icon("check", size=16) }} Report cycle</summary>
-            <label class="builder-field">Report cycle (package)
-              <select id="health-package-select" name="packages">
-                {% for pkg in health_packages %}
-                  <option value="{{ pkg.id }}"{% if loop.first %} selected{% endif %}>{{ pkg.label }} ({{ pkg.checks|length }} checks)</option>
-                {% endfor %}
-              </select>
-            </label>
-            {% if not health_packages %}<p class="note">No check packages registered.</p>{% endif %}
-          </details>
-
-          <details class="builder-sub" id="checks-card" data-builder-sub="checks" data-show-kind-flag="health_selection" hidden>
-            <summary data-assistant-control="checks-section">{{ icons.icon("check-square", size=16) }} Checks <span class="count-badge" id="checks-count" hidden></span> {{ help.tip("Leave all ticked to run the whole report cycle.") }}</summary>
-            <div class="picker-toolbar" id="checks-toolbar" hidden>
-              <button type="button" class="button small" data-select="all" data-assistant-control="off">Select all</button>
-              <button type="button" class="button small ghost" data-select="none" data-assistant-control="off">Select none</button>
-              <span class="picker-search">
-                {{ icons.icon("search", size=14) }}
-                <input type="text" id="checks-filter" placeholder="Filter checks&hellip;">
-              </span>
-            </div>
-            <div id="checks-list" class="check-grid"><p class="note">Loading checks&hellip;</p></div>
-            <input type="hidden" name="checks" id="checks-field" value="">
-          </details>
-
-          <details class="builder-sub" id="engine-subcard" data-builder-sub="engine">
-            <summary data-assistant-control="engine-section">{{ icons.icon("engines", size=16) }} Engine &amp; overrides</summary>
-            {% set chosen_engine = preselect_engine or 'pyspark' %}
-            {% set engine_names = engines | map(attribute='name') | list %}
-            <div class="engine-chips" role="radiogroup" aria-label="Engine">
-              {% set ns = namespace(matched=false) %}
-              {% for e in engines %}
-                {% if e.name == chosen_engine %}{% set ns.matched = true %}{% endif %}
-                <label class="kind-chip"><input type="radio" name="engine" value="{{ e.name }}" data-type="{{ e.type }}" data-family="{{ engine_families.get(e.type, '') }}"{% if e.name == chosen_engine %} checked{% endif %}>
-                  <span class="kind-chip-icon" data-logo="engine" data-logo-size="18"></span>
-                  <span class="kind-chip-label mono">{{ e.name }}</span></label>
-              {% endfor %}
-              {% for t in engine_types %}{% if t not in engine_names %}
-                {% if t == chosen_engine %}{% set ns.matched = true %}{% endif %}
-                <label class="kind-chip"><input type="radio" name="engine" value="{{ t }}" data-type="{{ t }}" data-family="{{ engine_families.get(t, '') }}"{% if t == chosen_engine %} checked{% endif %}>
-                  <span class="kind-chip-icon" data-logo="engine" data-logo-size="18"></span>
-                  <span class="kind-chip-label mono">{{ t }}</span></label>
-              {% endif %}{% endfor %}
-              {% if not ns.matched %}
-                <label class="kind-chip"><input type="radio" name="engine" value="{{ chosen_engine }}" data-type="{{ chosen_engine }}" data-family="{{ engine_families.get(chosen_engine, '') }}" checked>
-                  <span class="kind-chip-icon" data-logo="engine" data-logo-size="18"></span>
-                  <span class="kind-chip-label mono">{{ chosen_engine }}</span></label>
-              {% endif %}
-            </div>
-            <div class="field-grid">
-              <label id="workers-row" data-show-kind-flag="uses_engine_overrides" data-show-engine-family="spark" data-disable-hidden>Workers
-                {{ help.tip("Spark worker containers in the run's cluster. Tables run one at a time on every engine; DuckDB and Snowpark have no worker count.") }}
-                <input type="number" name="workers" value="25" min="1" max="200">
-              </label>
-            </div>
-            <label class="checkbox" id="strict-types-row" data-show-kind-flag="allows_strict_types" hidden>
-              <input type="checkbox" name="strict_types" value="true"> Strict CDM type check
-              {{ help.tip("Fail the move when a column's type does not match the CDM declaration.") }}
-            </label>
-            <details class="builder-sub builder-advanced" id="advanced-subcard" data-show-kind-flag="uses_engine_overrides|allows_extra_mounts">
-              <summary data-assistant-control="advanced">{{ icons.icon("sliders", size=14) }} Advanced</summary>
-              <label id="sf-account-row" class="builder-field" data-show-kind-flag="uses_engine_overrides" data-show-engine-family="snowpark">Snowflake ACCOUNT override
-                {{ help.tip("Run against a different Snowflake account than the warehouse's connection.") }}
-                <input type="text" name="sf_account" placeholder="optional">
-              </label>
-              <label class="checkbox" id="stderr-log-row" data-show-kind-flag="uses_engine_overrides">
-                <input type="checkbox" name="stderr_log" value="true"> Mirror events to stderr
-              </label>
-              <label id="extra-mounts-row" class="builder-field" data-show-kind-flag="allows_extra_mounts" hidden>
-                Extra bind mounts {{ help.tip("One per line: /host/path:/container/path[:rw|ro].") }}
-                <textarea name="extra_mounts" rows="3" placeholder="/host/path:/container/path[:rw|ro]"></textarea>
-              </label>
-            </details>
-          </details>
-        </div>
-      </details>
+    <div class="pg-flow" role="group" aria-label="Flow">
+      {{ form.flow_side("input", "Input", value=preselect_input_address | location) }}
+      {{ page.flow_arrow() }}
+      {{ form.flow_side("pipeline", "Pipeline", value=(preselect_pipeline ~ " on " ~ engine_text) if preselect_pipeline) }}
+      {{ page.flow_arrow() }}
+      {{ form.flow_side("output", "Output", value=preselect_output_address | location) }}
     </div>
+    {% call form.flow_panel("input", "Input", help_text=run_fields.side_help("input", may_wait=False)) %}
+      {{ io.browse("input", "input", mode_field="input_mode", address_field="input_address", address_value=preselect_input_address or "") }}
+    {% endcall %}
+    {% call form.flow_panel("pipeline", "Pipeline", help_text="What is done to the data, and the engine that does it.") %}
+      {% call form.fields() %}
+        {% call form.field("Type", for_id="kind", help_text=run_fields.type_help(kind_choices)) %}
+        <select id="kind" name="kind">
+          {% for k in kind_choices %}
+          <option value="{{ k.name }}" title="{{ k.description }}"{{ " selected" if k.name == kind }}>{{ k.label }}</option>
+          {% endfor %}
+        </select>
+        {% endcall %}
 
-    <!-- Right: the job graph ----------------------------------------- -->
-    <aside class="builder-graph" id="job-graph" aria-label="Job graph">
-      <svg class="job-graph-svg" width="480" height="190" role="group" aria-label="Input to pipeline to output"></svg>
-      <div class="graph-chips" data-role="graph-chips"></div>
-      <label class="builder-batch">
-        <span class="builder-label">Batch id {{ help.tip("Set by the input you choose — the complete path of the folder / schema it reads.") }}</span>
-        {# The batch id is the complete Data Space path of the chosen input
-           (storage account + folder / DATABASE/SCHEMA). It is derived — the
-           server re-derives it — and never appended to any address: every
-           address is the exact location its data is read from / written to. #}
-        <input type="text" name="batch_id" id="batch-field" readonly
-               placeholder="set by the input you choose"
-               value="{{ preselect_batch_id or '' }}" autocomplete="off"
-               title="The complete path of the input folder / schema">
-      </label>
-      <p class="graph-status small" data-role="graph-status" aria-live="polite"></p>
-      <div class="submit-actions">
-        <button type="submit" class="button primary" id="builder-submit" disabled>
-          {{ icons.icon("submit", size=16) }} Submit job
-        </button>
-      </div>
-    </aside>
+        {% call form.field("Package", for_id="package", help_text="The packages that have a pipeline of this type. A health check needs only the data model.",
+                           attrs={"data-show-kind-flag": "!is_transfer", "data-disable-hidden": ""}) %}
+        <select id="package" name="pipeline">
+          <option value="">Choose a package</option>
+          {% if preselect_pipeline and not spec.is_transfer and preselect_pipeline not in known %}
+          {{ package_option(preselect_pipeline, package_kinds.get(preselect_pipeline, [])) }}
+          {% endif %}
+          {% for g, model in generic_labels.items() %}
+          {{ package_option(g, health_kinds, text=g ~ " (" ~ model ~ ")") }}
+          {% endfor %}
+          {% for p in pipelines %}
+          {{ package_option(p.name, package_kinds.get(p.name, [])) }}
+          {% endfor %}
+        </select>
+        {% endcall %}
+
+        {% call form.field("Name", for_id="pipeline-free", help_text="What the run is called in the list of runs.",
+                           attrs={"data-show-kind-flag": "is_transfer", "data-disable-hidden": ""}) %}
+        <input type="text" id="pipeline-free" name="pipeline" value="{{ preselect_pipeline if spec.is_transfer }}" maxlength="128"
+               autocomplete="off" spellcheck="false" placeholder="copy_to_archive">
+        {% endcall %}
+
+        {% call form.field("Engine", for_id="engine", help_text="What does the computing.") %}
+        <select id="engine" name="engine">{{ run_fields.engine_options(engines, engine_types, engine_families, chosen=engine) }}</select>
+        {% endcall %}
+      {% endcall %}
+      <p class="pg-note" data-no-package hidden>No package has a pipeline of this type yet. <a href="/pipelines/new">New pipeline</a></p>
+    {% endcall %}
+    {% call form.flow_panel("output", "Output", help_text=run_fields.side_help("output", may_wait=False)) %}
+      {{ io.browse("output", "output", mode_field="output_mode", address_field="output_address", address_value=preselect_output_address or "") }}
+    {% endcall %}
+
+    {% set named = preselect_tables | reject("equalto", "all") | list %}
+    {% call form.section("Tables", help_text="The tables of the data model the package is set up for, or the tables of the input for a copy.",
+                         attrs='id="tables-block" data-show-kind-flag="tables_mode!=none" data-disable-hidden') %}
+      {{ form.choice("tables_mode", [("all", "All of them"), ("pick", "Pick tables")], value="pick" if named else "all", label="Tables to run") }}
+      <p class="pg-note" data-tables-note role="status"></p>
+      <div class="pg-ticks" id="tables-list" role="group" aria-label="Tables"></div>
+      <div class="pg-inline" data-tables-by-name hidden><span><input type="text" id="tables-named" value="{{ named | join(' ') }}" aria-label="Tables"
+           autocomplete="off" spellcheck="false" placeholder="demographic encounter diagnosis"></span></div>
+      <input type="hidden" name="tables" id="tables-field" value="{{ named | join(' ') or 'all' }}" data-keep>
+    {% endcall %}
+
+    {% call run_fields.stages(transformation_stages, chosen=preselect_stages) %}
+      <details class="pg-more" data-fixes hidden>
+        <summary data-assistant-control="fix-details" data-assistant-label="What the Fix stage does">What Fix does</summary>
+        {% call page.table(["Table", "Fixes, in this order"], label="What Fix does") %}{% endcall %}
+      </details>
+    {% endcall %}
+
+    {% call form.section("Checks", help_text="The checks of the report. Pick some to run only those.",
+                         attrs='id="checks-block" data-show-kind-flag="health_selection" data-disable-hidden') %}
+      {% call form.fields() %}
+        {% call form.field("Report cycle", for_id="health-package-select", help_text="Each cycle is one release of the report's checks.") %}
+        <select id="health-package-select" name="packages">
+          {% for c in health_packages %}
+          <option value="{{ c.id }}" data-checks="{{ c.checks | join(' ') }}"{{ " selected" if c.id in preselect_cycles }}>{{ c.label }} ({{ c.checks | length | plural("check") }})</option>
+          {% else %}
+          <option value="">No report cycles are registered</option>
+          {% endfor %}
+        </select>
+        {% endcall %}
+        {% call form.field("Which checks") %}
+        {{ form.choice("checks_mode", [("cycle", "The whole cycle"), ("pick", "Pick checks")], value="cycle", label="Which checks") }}
+        {% endcall %}
+      {% endcall %}
+      <p class="pg-note" data-checks-note role="status"></p>
+      <div class="pg-choices" id="checks-list" role="group" aria-label="Checks" hidden></div>
+      <input type="hidden" name="checks" id="checks-field" value="" data-keep>
+    {% endcall %}
+
+    {{ run_fields.engine_settings(preselect_workers or default_workers) }}
+
+    {% call form.advanced(attrs={"data-show-kind-flag": "uses_engine_overrides|allows_extra_mounts|health_selection"}) %}
+      <p class="pg-check" id="strict-types-row" data-show-kind-flag="allows_strict_types"><label><input type="checkbox" name="strict_types" value="true"> Stop when a column has another type</label> {{ help.tip("The run fails when the type of a column is not the one the data model declares.") }}</p>
+      {{ run_fields.stderr_log() }}
+      {% call form.field("Query date", for_id="as_of", help_text="The day the checks count back from. Empty means the day of the run. Set it to repeat a report of an earlier day.",
+                         attrs={"id": "as-of-row", "data-show-kind-flag": "health_selection", "data-disable-hidden": ""}) %}
+      <input type="date" id="as_of" name="as_of" value="">
+      {% endcall %}
+      {% call form.field("Previous refresh", wide=True, help_text="What the checks of persistence compare with: the output of an earlier checks run, or the tables of the earlier refresh. Without it those checks do not apply.",
+                         attrs={"id": "prev-input-row", "data-show-kind-flag": "health_selection", "data-disable-hidden": ""}) %}
+      {{ io.browse("input", "prev_input", mode_field="prev_input_mode", address_field="prev_input_address", slot="previous", label="Previous refresh") }}
+      {% endcall %}
+      {% call form.field("More folders for the run", for_id="extra_mounts", wide=True, help_text="One per line: /host/path:/container/path, with :ro or :rw at the end.",
+                         attrs={"id": "extra-mounts-row", "data-show-kind-flag": "allows_extra_mounts"}) %}
+      <textarea id="extra_mounts" name="extra_mounts" rows="3" class="mono" spellcheck="false" placeholder="/host/path:/container/path:ro"></textarea>
+      {% endcall %}
+    {% endcall %}
+
+    {% call form.actions("Run", attrs={"id": "builder-submit"}) %}{{ form.todo() }}{% endcall %}
   </form>
 </section>
 
+<script src="/static/location_picker.js" type="module"></script>
+<script src="/static/submit_builder.js" type="module"></script>
 <script type="application/json" id="kind-flags">{{ kind_choices | tojson }}</script>
-<script src="/static/submit_plan.js" defer></script>
-<script type="module" src="/static/location_picker.js"></script>
-<script type="module" src="/static/submit_builder.js"></script>
 {% endblock %}

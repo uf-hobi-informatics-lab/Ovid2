@@ -203,7 +203,7 @@ def test_submit_health_warehouse_empty_location_rejected(
         ),
         encoding="utf-8",
     )
-    with pytest.raises(jobs_svc.SubmitError, match="no runnable root"):
+    with pytest.raises(jobs_svc.SubmitError, match="Choose a database and a schema"):
         jobs_svc.submit(
             JobSubmitRequest(
                 kind="health",
@@ -316,7 +316,7 @@ def test_submit_copy_move_without_package_ok(registered_pipeline: str) -> None:
 @pytest.mark.unit
 def test_submit_analysis_without_package_rejected(registered_pipeline: str) -> None:
     """analysis still requires an installed package."""
-    with pytest.raises(jobs_svc.SubmitError, match="is not installed under ovid2_pipelines"):
+    with pytest.raises(jobs_svc.SubmitError, match="no pipeline package called"):
         jobs_svc.submit(
             JobSubmitRequest(
                 kind="analysis",
@@ -356,7 +356,7 @@ def test_submit_dq_checks_package_free_forwards_cycle(registered_pipeline: str) 
 @pytest.mark.unit
 def test_submit_copy_rejects_all_tables(registered_pipeline: str) -> None:
     """`ovid2 tools copy` has no ``all`` sentinel; ``['all']`` must fail early."""
-    with pytest.raises(jobs_svc.SubmitError, match="explicit `tables` list"):
+    with pytest.raises(jobs_svc.SubmitError, match="cannot list the tables of this input"):
         jobs_svc.submit(
             JobSubmitRequest(
                 kind="copy",
@@ -727,7 +727,7 @@ def test_submit_move_kind_ok(registered_pipeline: str) -> None:
 @pytest.mark.unit
 def test_submit_move_rejects_all_tables(registered_pipeline: str) -> None:
     """``ovid2 tools move`` has no ``all`` sentinel — parity with copy."""
-    with pytest.raises(jobs_svc.SubmitError, match="explicit `tables` list"):
+    with pytest.raises(jobs_svc.SubmitError, match="cannot list the tables of this input"):
         jobs_svc.submit(
             JobSubmitRequest(
                 kind="move",
@@ -1106,7 +1106,7 @@ def test_discard_draft_deletes_and_refuses_non_draft(registered_pipeline: str) -
     jobs_svc.discard_draft(draft.job_id)
     assert jobs_svc.get_job(draft.job_id) is None
     queued = jobs_svc.submit(_make_request(registered_pipeline))
-    with pytest.raises(jobs_svc.SubmitError, match="cannot be discarded"):
+    with pytest.raises(jobs_svc.SubmitError, match="Only a draft can be discarded"):
         jobs_svc.discard_draft(queued.job_id)
 
 
@@ -1185,7 +1185,7 @@ def test_submit_all_listing_error_is_actionable(
         "ovid2.web.services._broker.run_tool_json",
         lambda *_a, **_k: {"ok": False, "code": "error", "message": "no batch folder for x"},
     )
-    with pytest.raises(jobs_svc.SubmitError, match=r"could not expand.*no batch folder"):
+    with pytest.raises(jobs_svc.SubmitError, match=r"cannot be listed.*no batch folder"):
         jobs_svc.submit(_copy_all_request(registered_pipeline))
 
 

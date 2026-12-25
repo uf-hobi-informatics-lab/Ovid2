@@ -1,115 +1,185 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% import "_cards.html" as cards with context %}
+{% import "_form.html" as form with context %}
 {% import "_help.html" as help %}
 {% block title %}Reports &mdash; Ovid2{% endblock %}
 {% block content %}
 {#
-  Report Studio library (adr-report-studio.md).
+  Reports — a list page (rule U4; adr-report-studio.md). Two tabs: the
+  reports, and the results of finished runs they are drawn from. A run may
+  leave several report sources; here they are one result.
 
-  Left: scopes (all / mine / shared with me / favourites / archived) and the
-  caller's folders. Main: report cards with search, tag and source filters.
-  Second tab: report *sources* — durable, aggregated datasets ingested from
-  finished runs (health / analysis / run summary / trends) — each with
-  "Create report" from a recommended template.
-
-  Driven by static/report_library.js over /api/v1/reports* and
-  /api/v1/report-sources*. ?ingest=<instance_id> ingests that run first
-  (the "Open in Report Studio" link on a health report).
+  static/report_library.js fills both lists over /api/v1/reports* and
+  /api/v1/report-results. It clones the two rows in the <template>s below,
+  so a row here is the same row as on every other list. ?tab=sources opens
+  the second tab, ?ingest=<instance_id> adds that run's results first (the
+  link on a health report), ?source=<id> opens "New report" for its result.
+  In that window the templates follow the chosen result.
 #}
-<section class="page pl-page rs-page" id="report-library"
+{% set what %}
+  <strong>Charts, numbers, tables and text about finished runs.</strong>
+  A <strong>report</strong> is drawn from the summed-up <strong>results</strong>
+  of one run, never its rows. Choose a result, then one of the templates it
+  can fill; after that move, hide and add parts. A report has its own theme, so an export looks
+  the same for everyone, and nobody else sees it until you share it.
+{% endset %}
+<section class="page" id="report-library"
          data-can-write="{{ 'true' if can_write else 'false' }}"
          data-ingest="{{ request.query_params.get('ingest', '') }}"
          data-source="{{ initial_source }}">
-  <header class="page-header pl-header">
-    <div class="pl-title">
-      <h1>Reports
-        {% call help.tip_block(label="Report Studio") %}
-          <strong>Organise, design, share and export research reports.</strong>
-          A <strong>report</strong> is a layout of sections and blocks (charts, KPI
-          tiles, tables, text) drawn from a <strong>report source</strong>: the
-          aggregated results of a finished run. Start from a recommended template,
-          then reorder, hide, restyle and add blocks from the chart library. The
-          report theme is independent of the page theme, so exports look the same
-          for everyone. Reports are private until you share them.
-        {% endcall %}
-      </h1>
-    </div>
-    <div class="page-actions">
-      <button type="button" class="button" data-tab-btn="sources" data-assistant-control="show-sources" data-assistant-item="header">{{ icons.icon("database", size=15) }} Sources</button>
-      <button type="button" class="button primary" data-new-report data-assistant-control="off" {% if not can_write %}disabled title="Requires the run-reports capability"{% endif %}>{{ icons.icon("plus", size=15) }} New report</button>
-    </div>
-  </header>
-
-  <div class="rs-notice" data-notice hidden></div>
-
-  <div class="rs-layout">
-    <nav class="rs-side" aria-label="Report library">
-      <p class="rs-side-group">Library</p>
-      <button type="button" class="rs-side-item" data-scope="all" data-assistant-control="scope" data-assistant-item="all" aria-current="true">{{ icons.icon("layers", size=15) }}<span>All reports</span><span class="rs-count" data-count="all"></span></button>
-      <button type="button" class="rs-side-item" data-scope="mine" data-assistant-control="scope" data-assistant-item="mine">{{ icons.icon("file", size=15) }}<span>My reports</span></button>
-      <button type="button" class="rs-side-item" data-scope="shared" data-assistant-control="scope" data-assistant-item="shared">{{ icons.icon("share", size=15) }}<span>Shared with me</span></button>
-      <button type="button" class="rs-side-item" data-scope="favorites" data-assistant-control="scope" data-assistant-item="favorites">{{ icons.icon("star", size=15) }}<span>Favourites</span></button>
-      <button type="button" class="rs-side-item" data-scope="archived" data-assistant-control="scope" data-assistant-item="archived">{{ icons.icon("trash", size=15) }}<span>Archived</span></button>
-      <p class="rs-side-group">Folders</p>
-      <div data-folders><p class="note small">No folders yet.</p></div>
-      <p class="rs-side-group">Data</p>
-      <button type="button" class="rs-side-item" data-tab-btn="sources" data-assistant-control="show-sources" data-assistant-item="sidebar">{{ icons.icon("database", size=15) }}<span>Report sources</span></button>
-    </nav>
-
-    <div class="rs-main">
-      <div data-tab="reports">
-        <div class="rs-toolbar">
-          <input type="search" class="rs-search" placeholder="Search title, description, tags…" aria-label="Search reports" data-q data-url-filter>
-          <select data-tag data-assistant-control="tag-filter" aria-label="Filter by tag"><option value="">Any tag</option></select>
-          <select data-sort data-assistant-control="sort" aria-label="Sort">
-            <option value="updated">Recently updated</option>
-            <option value="title">Title</option>
-            <option value="created">Recently created</option>
-          </select>
-        </div>
-        <div class="rs-grid" data-reports><p class="note">Loading…</p></div>
-      </div>
-
-      <div data-tab="sources" hidden>
-        <div class="rs-toolbar">
-          <input type="search" class="rs-search" placeholder="Search sources (title, batch, id)…" aria-label="Search sources" data-src-q>
-          <select data-src-kind data-assistant-control="source-kind" aria-label="Source kind"><option value="">All kinds</option></select>
-          <button type="button" class="button small" data-trend data-assistant-control="off" {% if not can_write %}disabled{% endif %} title="Combine 2+ health sources into a trend source">{{ icons.icon("activity", size=14) }} Build trend</button>
-          <button type="button" class="button small" data-tab-btn="reports" data-assistant-control="back-to-reports">{{ icons.icon("chevron-left", size=14) }} Back to reports</button>
-        </div>
-        <p class="rs-ingest-row">
-          <select class="mono rs-ingest" data-ingest-id data-assistant-control="off" aria-label="Run to ingest">
-            <option value="">(choose a past run)</option>
-            {% for r in ingestable_runs %}<option value="{{ r.instance_id }}">{{ r.instance_id }} &middot; {{ r.pipeline or '?' }} &middot; {{ r.status | lower }}</option>{% endfor %}
-          </select>
-          <button type="button" class="button small" data-ingest-btn data-assistant-control="off" {% if not can_write %}disabled{% endif %}>Ingest</button>
-          {{ help.tip("Sources are created automatically when a run finishes. Ingest an older run to add its artifacts as a source.") }}
-        </p>
-        <div class="rs-sources" data-sources><p class="note">Loading…</p></div>
-      </div>
-    </div>
+  {% call cards.header("Reports", help_text=what, help_label="What is a report?") %}
+    {% if can_write %}
+    <button type="button" class="button primary" data-new-report data-assistant-control="off">{{ icons.icon("plus", size=16) }} New report</button>
+    {% endif %}
+  {% endcall %}
+  <div class="page-tabs" role="tablist" aria-label="Reports">
+    <button type="button" class="page-tab" role="tab" id="tab-reports" data-tab-btn="reports" aria-controls="panel-reports" aria-selected="true"
+            data-assistant-control="reports-tab" data-assistant-item="reports" data-assistant-label="Reports or the results they are drawn from">Reports</button>
+    <button type="button" class="page-tab" role="tab" id="tab-sources" data-tab-btn="sources" aria-controls="panel-sources" aria-selected="false"
+            data-assistant-control="reports-tab" data-assistant-item="sources">Results</button>
   </div>
 
-  <dialog class="rs-dialog" data-new-dialog>
-    <form method="dialog" class="rs-dialog-body" data-new-form>
-      <h2>New report</h2>
-      <label>Source
-        <select name="source_id" required data-new-source></select>
-      </label>
-      <label>Start from <span data-new-template-desc></span>
-        <select name="template_id" data-new-template></select>
-      </label>
-      <label>Title <input type="text" name="title" maxlength="160" placeholder="Defaults to the template title"></label>
-      <label>Folder <input type="text" name="folder" maxlength="120" placeholder="e.g. EDC/2026" list="rs-folder-list" data-allow-new></label>
-      <datalist id="rs-folder-list" data-folder-list></datalist>
-      <label>Tags <input type="text" name="tags" placeholder="comma separated"></label>
-      <ul class="pb-errors" data-new-errors hidden></ul>
-      <div class="rs-dialog-actions">
-        <button type="button" class="button" value="cancel" data-close data-assistant-control="off">Cancel</button>
-        <button type="submit" class="button primary" value="ok" data-assistant-control="off">{{ icons.icon("check", size=14) }} Create</button>
+  <div data-tab="reports" role="tabpanel" id="panel-reports" aria-labelledby="tab-reports">
+    {% call cards.bar("", placeholder="Search reports", label="Search reports", own=True, search_attrs={"data-q": ""}) %}
+      {% call cards.filters() %}
+        <div class="pg-field">
+          <label class="pg-field-label" for="rep-scope">Show</label>
+          <select id="rep-scope" data-scope data-assistant-control="filter-show">
+            <option value="">All reports</option>
+            <option value="mine">My reports</option>
+            <option value="shared">Shared with me</option>
+            <option value="favorites">Favourites</option>
+            <option value="archived">Archived</option>
+          </select>
+        </div>
+        <div class="pg-field">
+          <label class="pg-field-label" for="rep-folder">Folder</label>
+          <select id="rep-folder" data-folder data-assistant-control="filter-folder"><option value="">Any folder</option></select>
+        </div>
+        <div class="pg-field">
+          <label class="pg-field-label" for="rep-tag">Tag</label>
+          <select id="rep-tag" data-tag data-assistant-control="filter-tag"><option value="">Any tag</option></select>
+        </div>
+        <div class="pg-field">
+          <label class="pg-field-label" for="rep-sort">Sort by</label>
+          <select id="rep-sort" data-sort data-assistant-control="sort">
+            <option value="updated">Last changed</option>
+            <option value="created">Newest</option>
+            <option value="title">Title</option>
+          </select>
+        </div>
+      {% endcall %}
+    {% endcall %}
+    {% call cards.rows("Reports", attrs={"data-reports": ""}) %}{% endcall %}
+    <p class="empty" data-none="reports" hidden>No reports match.</p>
+    <div data-empty="reports" hidden>
+      {{ cards.empty("No reports yet", help_text="A report is drawn from the results of a finished run. Every health check, analysis and pipeline run adds its results under Results.") }}
+    </div>
+    <template data-row="report">
+      {% call cards.row("{}", href="#", sub="{}", meta="{}", badge=page.badge("{}")) %}
+        <button type="button" class="icon-button" data-favourite aria-pressed="false" title="Favourite" aria-label="Favourite {}"
+                data-assistant-control="off">{{ icons.icon("star", size=18) }}</button>
+        <button type="button" class="button" data-restore aria-label="Restore {}" data-assistant-control="off">Restore</button>
+      {% endcall %}
+    </template>
+  </div>
+
+  <div data-tab="sources" role="tabpanel" id="panel-sources" aria-labelledby="tab-sources" hidden>
+    {% call cards.bar("", placeholder="Search results", label="Search results", own=True, in_url=False, search_attrs={"data-src-q": ""}) %}
+      {% call cards.filters() %}
+        <div class="pg-field">
+          <label class="pg-field-label" for="src-kind">Kind</label>
+          <select id="src-kind" data-src-kind data-assistant-control="filter-kind"><option value="">Any kind</option></select>
+        </div>
+      {% endcall %}
+      {% if can_write %}
+      {% if ingestable_runs %}
+      <button type="button" class="button" data-dialog-open="add-run" data-assistant-control="off">{{ icons.icon("history", size=16) }} Add an older run</button>
+      {% endif %}
+      <button type="button" class="button" data-trend data-assistant-control="off">{{ icons.icon("activity", size=16) }} New trend</button>
+      {% endif %}
+    {% endcall %}
+    {% call cards.rows("Results", attrs={"data-sources": ""}) %}{% endcall %}
+    <p class="empty" data-none="sources" hidden>No results match.</p>
+    <div data-empty="sources" hidden>
+      {{ cards.empty("No results yet", help_text="The results of a run appear here when it finishes. You can also add an older run.") }}
+    </div>
+    <template data-row="source">
+      {% call cards.row("{}", sub="{}", meta="{}") %}
+        {% if can_write %}
+        <button type="button" class="icon-button is-main" data-report-from title="New report" aria-label="New report from {}"
+                data-assistant-control="off">{{ icons.icon("plus", size=18) }}</button>
+        {% endif %}
+        {% call page.menu("More for {}", item="{}") %}
+          <button type="button" class="pg-menu-item" data-reports-on data-assistant-control="off">{{ icons.icon("report", size=16) }} Reports drawn from it</button>
+          {{ page.menu_link("Open the run", "#", "jobs") }}
+        {% endcall %}
+      {% endcall %}
+    </template>
+  </div>
+
+  {% if can_write %}
+  {% call page.dialog("new-report", "New report", wide=True) %}
+  <form method="dialog" data-new-form>
+    <div class="pg-match">
+      <div class="pg-match-side" role="radiogroup" aria-labelledby="new-result-label">
+        <div class="pg-field-label"><span id="new-result-label">Result</span> {{ help.tip("What a finished run left. The newest is on top.") }}</div>
+        <input type="search" placeholder="Search results" aria-label="Search results" autocomplete="off" data-new-q>
+        <div class="pg-match-list" data-new-results></div>
+        <p class="pg-none" data-new-none hidden>No results match.</p>
       </div>
-    </form>
-  </dialog>
+      <div class="pg-match-side" role="radiogroup" aria-labelledby="new-template-label">
+        <div class="pg-field-label"><span id="new-template-label">Templates for this result</span></div>
+        <div class="pg-match-list" data-new-templates></div>
+        <p class="pg-note" data-new-missing hidden></p>
+      </div>
+    </div>
+    {% call form.fields() %}
+      {% call form.field("Title", for_id="new-title", wide=True) %}
+        <input type="text" id="new-title" name="title" maxlength="160" placeholder="The template's title">
+      {% endcall %}
+    {% endcall %}
+    {% call form.advanced() %}
+      {% call form.fields() %}
+        {% call form.field("Folder", for_id="new-folder") %}
+          <input type="text" id="new-folder" name="folder" maxlength="120" placeholder="clinic/2026" list="rs-folder-list" data-allow-new>
+          <datalist id="rs-folder-list" data-folder-list></datalist>
+        {% endcall %}
+        {% call form.field("Tags", for_id="new-tags", help_text="Separated by commas.") %}
+          <input type="text" id="new-tags" name="tags">
+        {% endcall %}
+      {% endcall %}
+    {% endcall %}
+    <ul class="flash error pg-errors" data-new-errors role="alert" hidden></ul>
+    {{ page.dialog_actions("Create") }}
+  </form>
+  {% endcall %}
+
+  {% if ingestable_runs %}
+  {% call page.dialog("add-run", "Add an older run", help_text="Every run adds its results by itself when it finishes. This adds a run from before that, or one whose results were deleted.") %}
+  <form method="dialog" data-ingest-form>
+    {% call form.field("Run", for_id="ingest-id", required=True) %}
+      <select id="ingest-id" name="instance_id" required data-assistant-control="off">
+        {% for r in ingestable_runs %}
+        <option value="{{ r.instance_id }}">{{ r.config or r.pipeline or "Unnamed" }}, {{ (r.status | run_status).label | lower }}, {{ (r.started_at or r.received_time) | when | in_sentence }}</option>
+        {% endfor %}
+      </select>
+    {% endcall %}
+    {{ page.dialog_actions("Add") }}
+  </form>
+  {% endcall %}
+  {% endif %}
+
+  {% call page.dialog("new-trend", "New trend", help_text="Shows how the results of two or more health checks change over time. The trend becomes a result of its own.") %}
+  <form method="dialog" data-trend-form>
+    <div class="pg-choices" data-trend-choices role="group" aria-label="Health checks"></div>
+    <p class="pg-note is-error" data-trend-error role="alert" hidden></p>
+    {{ page.dialog_actions("Create") }}
+  </form>
+  {% endcall %}
+  {% endif %}
 </section>
 <script src="/static/report_library.js" defer></script>
 {% endblock %}

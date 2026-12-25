@@ -69,80 +69,78 @@ IDENTITY_FIELDS: tuple[IdentityField, ...] = (
         "cdm",
         "Target CDM",
         "cdm",
-        "A CDM registered in ovid2.cdm.registry; the pipeline config's `cdm` must agree.",
+        "A data model that is installed. The pipeline has to name the same one",
     ),
     IdentityField(
         "NETWORKID",
         "Network id",
         "harvest",
-        "HARVEST.NETWORKID; prefix of DATAMARTID ($OVID2_NETWORK_ID when set).",
+        "HARVEST.NETWORKID, which is also how DATAMARTID starts ($OVID2_NETWORK_ID when set)",
     ),
-    IdentityField("NETWORK_NAME", "Network name", "harvest", "HARVEST.NETWORK_NAME."),
+    IdentityField("NETWORK_NAME", "Network name", "harvest", "HARVEST.NETWORK_NAME"),
     IdentityField(
         "DATAMARTID",
         "Datamart id",
         "harvest",
-        "HARVEST.DATAMARTID — the network-assigned id; composite key with NETWORKID.",
+        "HARVEST.DATAMARTID, the id the network gave the datamart",
         derive="datamart_id",
     ),
     IdentityField(
-        "DATAMART_NAME", "Datamart name", "harvest", "HARVEST.DATAMART_NAME.", derive="name"
+        "DATAMART_NAME", "Datamart name", "harvest", "HARVEST.DATAMART_NAME", derive="name"
     ),
-    IdentityField(
-        "DATAMART_PLATFORM", "Datamart platform", "harvest", "HARVEST.DATAMART_PLATFORM."
-    ),
+    IdentityField("DATAMART_PLATFORM", "Datamart platform", "harvest", "HARVEST.DATAMART_PLATFORM"),
     IdentityField(
         "DEFAULT_PIPELINE_DB_NAME",
         "Default database",
         "warehouse",
-        "A Snowflake database that exists; fallback when the output address names none.",
+        "A Snowflake database that exists. It is used when the output location names none",
         derive="db",
     ),
     IdentityField(
         "MERGE_DATABASE_NAME",
         "Merge database",
         "warehouse",
-        "Snowflake database the merge upload writes into.",
+        "The Snowflake database a merging upload writes into",
         derive="db",
     ),
     IdentityField(
-        "MERGE_SCHEMA_NAME", "Merge schema", "warehouse", "Schema in the merge database."
+        "MERGE_SCHEMA_NAME", "Merge schema", "warehouse", "A schema in the merge database"
     ),
     IdentityField(
         "DEFAULT_UPLOAD_TYPE",
         "Upload type",
         "warehouse",
-        "Merge into existing tables or replace them.",
+        "What an upload does with the tables that exist",
         choices=("merge", "no_merge"),
     ),
     IdentityField(
         "DATAVANT_KEY",
         "Datavant site key",
         "datavant",
-        "Datavant `--from` site key; dv_credentials.txt in $OVID2_CREDENTIALS_DIR must cover it.",
+        "The site key Datavant tokens are made from. dv_credentials.txt in $OVID2_CREDENTIALS_DIR has to cover it",
         derive="lower",
     ),
     IdentityField(
         "CDM_SOURCE_NAME",
         "CDM source name",
         "omop_source",
-        "OMOP cdm_source.cdm_source_name.",
+        "OMOP cdm_source.cdm_source_name",
         derive="omop_source_name",
     ),
     IdentityField(
         "CDM_SOURCE_ABBREVIATION",
         "CDM source abbreviation",
         "omop_source",
-        "OMOP cdm_source.cdm_source_abbreviation.",
+        "OMOP cdm_source.cdm_source_abbreviation",
         derive="upper",
     ),
-    IdentityField("CDM_HOLDER", "CDM holder", "omop_source", "OMOP cdm_source.cdm_holder."),
+    IdentityField("CDM_HOLDER", "CDM holder", "omop_source", "OMOP cdm_source.cdm_holder"),
     IdentityField(
         "DEDUP_ON_CONFLICT",
         "Key conflicts",
         "etl",
-        "Rows that share a complete composite key but differ elsewhere: hold_out writes "
-        "them all to <table>_key_conflicts; keep_least keeps the least row.",
+        "What happens to rows that share a complete key but differ elsewhere. Rows set aside "
+        "are written to <table>_key_conflicts",
         choices=("hold_out", "keep_least"),
     ),
 )

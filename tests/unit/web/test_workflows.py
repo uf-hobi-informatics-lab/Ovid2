@@ -473,7 +473,9 @@ def test_html_pages_render_and_nav_entry(api: Any) -> None:
     api.post("/api/v1/workflows/wf", json=_body())
     page = api.get("/workflows")
     assert page.status_code == 200
-    assert "data-wf-mini=" in page.text and "/workflows/wf/duplicate" in page.text
+    row = page.text.split('data-name="wf"')[1].split("</li>")[0]
+    # The steps in the order they start, then the actions.
+    assert 'class="pg-flowline"' in row and "/workflows/wf/duplicate" in row
     editor = api.get("/workflows/wf")
     assert editor.status_code == 200
     assert 'id="wf-catalog"' in editor.text and "workflow_canvas.js" in editor.text
@@ -496,6 +498,25 @@ def test_html_pages_render_and_nav_entry(api: Any) -> None:
     assert tog.status_code == 303
     gone = api.post("/workflows/wf9/delete", follow_redirects=False)
     assert gone.status_code == 303 and workflows_svc.get_workflow("wf9") is None
+
+
+@pytest.mark.unit
+def test_a_row_shows_the_steps_in_the_order_they_start() -> None:
+    from ovid2.web.models import WorkflowSummary
+    from ovid2.web.routes.workflows_html import _step_order
+
+    chain = _chain()
+    row = WorkflowSummary(name="wf", steps=chain.steps, edges=chain.edges)
+    # p_bc and p_d both wait for p_ab only, so they start together.
+    assert _step_order(row) == [["p_ab"], ["p_bc", "p_d"]]
+    late = WorkflowEdge(source="s2", target="s3", type="after")
+    row = WorkflowSummary(name="wf", steps=chain.steps, edges=[*chain.edges, late])
+    assert _step_order(row) == [["p_ab"], ["p_bc"], ["p_d"]]
+    # A circle cannot be saved; if one slips in the row still ends.
+    circle = WorkflowEdge(source="s3", target="s1", type="after")
+    row = WorkflowSummary(name="wf", steps=chain.steps, edges=[*chain.edges, circle])
+    assert sorted(n for turn in _step_order(row) for n in turn) == ["p_ab", "p_bc", "p_d"]
+    assert _step_order(WorkflowSummary(name="wf")) == []
 
 
 @pytest.mark.unit

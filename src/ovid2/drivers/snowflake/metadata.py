@@ -55,49 +55,49 @@ def connection_fields() -> ConnectionFieldSpec:
             FieldSpec(
                 name="account",
                 required=True,
-                help="Snowflake account identifier.",
+                help="The account identifier, for example myorg-myaccount.",
             ),
             FieldSpec(
                 name="user",
                 required=True,
-                help="Login user.",
+                help="The user Ovid2 signs in as.",
             ),
             FieldSpec(
                 name="warehouse",
                 required=False,
-                help="Default warehouse (optional).",
+                help=("The warehouse that runs the queries. Leave it empty to use the user's own."),
             ),
             FieldSpec(
                 name="role",
                 required=False,
-                help="Default role (optional).",
+                help="The role to work with. Leave it empty to use the user's own.",
             ),
             FieldSpec(
                 name="authenticator",
                 required=False,
                 widget="choices",
                 choices=SNOWFLAKE_AUTHENTICATORS,
-                help="Snowflake authenticator (blank = connector default).",
+                help="How to sign in. Leave it empty for Snowflake's default.",
             ),
             FieldSpec(
                 name="credentials_dir",
                 required=False,
                 default=DEFAULT_CREDENTIALS_DIR,
-                help=("Directory containing the RSA key + passphrase files."),
+                help="The folder with the private key and its passphrase.",
             ),
             FieldSpec(
                 name="private_key_file",
                 required=False,
                 default=DEFAULT_PRIVATE_KEY_FILE,
-                help=("Filename of the .p8 private key inside credentials_dir."),
+                help="The name of the private key file (.p8) in that folder.",
             ),
             FieldSpec(
                 name="private_key_passphrase_file",
                 required=False,
                 default=DEFAULT_PASSPHRASE_FILE,
                 help=(
-                    "Filename of the passphrase file inside "
-                    "credentials_dir. Leave blank for an unencrypted key."
+                    "The name of the file with the key's passphrase in that folder. "
+                    "Leave it empty when the key has none."
                 ),
             ),
         ),
@@ -106,8 +106,7 @@ def connection_fields() -> ConnectionFieldSpec:
                 name="password",
                 required=False,
                 help=(
-                    "Password (only for password-auth accounts; leave "
-                    "blank when using key-pair auth)."
+                    "Only for users who sign in with a password. Leave it empty when you use a key."
                 ),
             ),
         ),
@@ -125,13 +124,13 @@ def location_fields() -> tuple[LocationField, ...]:
             name="database",
             required=True,
             widget="str",
-            help="Snowflake database this address reads/writes.",
+            help="The database with the tables.",
         ),
         LocationField(
             name="schema",
             required=False,
             widget="str",
-            help="Default schema within the database (optional).",
+            help="The schema with the tables. Leave it empty to use the default one.",
         ),
     )
 

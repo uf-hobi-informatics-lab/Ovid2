@@ -1,0 +1,54 @@
+id: "1.03"
+name: DC 1.03
+part: part1
+edc_table: Table IID
+description: >-
+  Required fields are not present
+operator: edc_structure
+source_tables:
+  - HARVEST
+  - DEMOGRAPHIC
+  - ENROLLMENT
+  - ENCOUNTER
+  - DIAGNOSIS
+  - PROCEDURES
+  - DEATH
+  - VITAL
+  - LAB_RESULT_CM
+  - PRESCRIBING
+  - DISPENSING
+  - CONDITION
+  - PRO_CM
+  - PCORNET_TRIAL
+  - DEATH_CAUSE
+  - PROVIDER
+  - MED_ADMIN
+  - OBS_CLIN
+  - OBS_GEN
+  - HASH_TOKEN
+  - LDS_ADDRESS_HISTORY
+  - IMMUNIZATION
+  - LAB_HISTORY
+  - EXTERNAL_MEDS
+  - PAT_RELATIONSHIP
+params:
+  problem: ABSENT
+metrics:
+  - ABSENT_FIELDS
+exception_metrics:
+  - ABSENT_FIELDS
+thresholds:
+  absent_fields_gt: 0
+enabled: true
+severity: blocker
+applies_to_cdms: [pcornet_7_0]
+remediation:
+  hint: >-
+    The table lacks fields the CDM defines. Add them to the formatter spec,
+    empty when the source has no such data.
+doc_summary: >-
+  DC 1.03 (Table IID): every table has every field the CDM defines (RAW_
+  fields are optional).
+doc_interpretation: >-
+  ABSENT_FIELDS above zero (EXCEPTION) means the table lacks CDM fields; the
+  details name them.

@@ -60,6 +60,10 @@ ArgvBuilder = Literal[
     "etl", "health", "copy", "move", "export", "workflow_storage", "workflow_probe"
 ]
 
+#: Tables a health-shaped run writes at its output: the check results and the
+#: numbers behind them (saved when a run covers a whole EDC package).
+HEALTH_OUTPUT_TABLES: tuple[str, str] = ("dcq_results", "dcq_characterization")
+
 #: How the ``tables`` field is interpreted for a kind.
 #:
 #: - ``all``      — the ``["all"]`` sentinel is allowed (etl / analysis).

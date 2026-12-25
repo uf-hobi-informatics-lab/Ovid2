@@ -1,31 +1,24 @@
 {#- Generative UI: check_table. Rows come from the run's repair context
-    (aggregate only, no row values); the model only named the run. -#}
-{% import "_cards.html" as cards %}
-{% import "_help.html" as help %}
+    (counts only, no row values); the model only named the run. -#}
+{% import "_page.html" as page %}
 <div data-genui="check_table" data-genui-stage='{{ c.ids | tojson }}'>
-{% call cards.card(c.pipeline or c.instance_id, href=c.href, icon="shield-check", sub="Health report", pill=c.failures ~ " failed", pill_cls="is-err" if c.failures else "is-ok", tone="err" if c.failures else "ok") %}
+{% call page.card(c.pipeline or c.instance_id, href=c.href, sub="Health report",
+                  badge=page.badge(c.failures | plural("failed check"), "severity-error" if c.failures else "is-on")) %}
   {%- if c.rows %}
-  <table class="health-metric-table">
-    <thead>
-      <tr><th>Check</th><th>Severity</th><th>Source table</th><th>Metric</th><th>Columns</th><th>Value</th><th>Threshold</th><th>Fix</th></tr>
-    </thead>
-    <tbody>
-      {%- for r in c.rows %}
-      <tr class="health-metric-exc">
-        <td class="mono small">{{ r.check }}</td>
-        <td class="mono small">{{ r.severity }}</td>
-        <td class="mono small">{{ r.table or "—" }}</td>
-        <td class="mono small">{{ r.metric or "—" }}</td>
-        <td class="mono small">{{ r.columns or "—" }}</td>
-        <td class="mono small">{{ r.value if r.value is not none else "—" }}</td>
-        <td class="mono small">{{ r.threshold if r.threshold is not none else "—" }}</td>
-        <td class="mono small">{{ r.fix or "—" }}{% if r.hint %} {{ help.tip(r.hint) }}{% endif %}</td>
-      </tr>
-      {%- endfor %}
-    </tbody>
-  </table>
+  {% call page.folds("Failed checks") %}
+    {%- for r in c.rows %}
+    {% set name = r.check | lower if r.check is upper and " " not in r.check else r.check %}
+    {% call page.fold(name | label, sub=[r.table, r.columns] | select | join(": "), item=r.check_id,
+                      badge=page.badge(r.severity | label, "severity-" ~ {"blocker": "error", "warning": "warning"}.get(r.severity, "ok"))) %}
+      {{ page.kv([("Measured", (r.metric | string | label) if r.metric else ""),
+                  ("Result", r.value | number if r.value is not none else ""),
+                  ("Limit", r.threshold | number if r.threshold is not none else ""),
+                  ("Fix", r.fix, r.hint)]) }}
+    {% endcall %}
+    {%- endfor %}
+  {% endcall %}
   {%- else %}
-  <p class="small">No failed checks.</p>
+  <p class="pg-none">No failed checks.</p>
   {%- endif %}
 {% endcall %}
 </div>

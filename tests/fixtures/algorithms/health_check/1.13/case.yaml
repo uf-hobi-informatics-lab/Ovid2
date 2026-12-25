@@ -1,22 +1,24 @@
 # Conformance fixture — data only (tests/integration/_conformance.py).
-dataset: pcornet_small
+dataset: edc_small
+note: Metric rows on the shared edc_small dataset; checked by hand against its rows, identical on PySpark and DuckDB.
 expected:
-  columns:
-  - source_table
-  - metric
-  - value_num
-  - value_str
-  - exception_flag
+  columns: [source_table, metric, value_num, value_str, exception_flag]
   rows:
-  - - DIAGNOSIS
-    - BAD_CODE_TYPE_PCT
-    - 25.0
-    - null
-    - true
-  - - PROCEDURES
-    - BAD_CODE_TYPE_PCT
-    - 0.0
-    - null
-    - false
-note: "metric rows on the shared pcornet_small dataset \u2014 expected = PySpark reference, identical\
-  \ on DuckDB when recorded"
+  - [CONDITION, BAD_CODE_PCT, 0.0, null, false]
+  - [CONDITION, BAD_CODE_PCT, 0.0, null, false]
+  - [DIAGNOSIS, BAD_CODE_PCT, 0.0, null, false]
+  - [DIAGNOSIS, BAD_CODE_PCT, 8.33, null, true]
+  - [DISPENSING, BAD_CODE_PCT, 33.33, null, true]
+  - [EXTERNAL_MEDS, BAD_CODE_PCT, 0.0, null, false]
+  - [IMMUNIZATION, BAD_CODE_PCT, 50.0, null, true]
+  - [LAB_HISTORY, BAD_CODE_PCT, 0.0, null, false]
+  - [LAB_RESULT_CM, BAD_CODE_PCT, 20.0, null, true]
+  - [MED_ADMIN, BAD_CODE_PCT, 0.0, null, false]
+  - [MED_ADMIN, BAD_CODE_PCT, 0.0, null, false]
+  - [OBS_CLIN, BAD_CODE_PCT, 0.0, null, false]
+  - [OBS_CLIN, BAD_CODE_PCT, 0.0, null, false]
+  - [OBS_GEN, BAD_CODE_PCT, 0.0, null, false]
+  - [PRESCRIBING, BAD_CODE_PCT, 33.33, null, true]
+  - [PROCEDURES, BAD_CODE_PCT, 0.0, null, false]
+  - [PROCEDURES, BAD_CODE_PCT, 25.0, null, true]
+  - [PRO_CM, BAD_CODE_PCT, 0.0, null, false]

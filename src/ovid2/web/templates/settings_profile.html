@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
+{% import "_form.html" as form with context %}
+{% block title %}{{ name }} &mdash; Ovid2{% endblock %}
+{% block content %}
+{#
+  One settings profile — a form page (rule U4; adr-settings-profiles.md).
+  static/settings_profiles.js draws the fields from the profile schema
+  (static/schema_form.js), or edits the same document as YAML, over
+  /api/v1/settings/profiles. "Preview changes" saves and then lists what
+  applying the profile would change; only Apply touches the installation.
+#}
+<section class="page form-page" id="profile-editor" data-name="{{ name }}">
+  {{ form.page_head(name, parent="Profiles", back_url="/settings/profiles", item=True,
+                    badge=page.badge("Active", "is-on", {"id": "sp-active", "hidden": not active}),
+                    help_text="Saving changes nothing but this document. Preview the changes to see what applying it would do, then apply it.") }}
+  <div class="page-tabs" role="tablist" aria-label="Edit as">
+    <button type="button" class="page-tab" role="tab" data-tab="form" aria-selected="true" data-assistant-control="profile-tab" data-assistant-item="form" data-assistant-label="Profile view">Form</button>
+    <button type="button" class="page-tab" role="tab" data-tab="yaml" aria-selected="false" data-assistant-control="profile-tab" data-assistant-item="yaml" data-assistant-label="Profile view">YAML</button>
+  </div>
+
+  <form class="edit-form" id="sp-edit" data-assistant-form="off">
+    {% call form.fields(attrs={"id": "sp-form", "data-panel": "form"}) %}{% endcall %}
+    <div id="sp-yaml" data-panel="yaml" hidden>
+      <textarea id="sp-yaml-text" class="mono" rows="28" spellcheck="false" aria-label="Profile YAML"></textarea>
+    </div>
+    {% call form.actions("Save", cancel_url="/settings/profiles", attrs={"data-assistant-control": "off"}) %}
+      <button type="button" class="button" id="sp-preview" data-assistant-control="off">Preview changes</button>
+      <span class="pg-status" id="sp-status" role="status"></span>
+    {% endcall %}
+  </form>
+
+  {% call page.section("Findings", id="sp-issues", attrs={"hidden": True}) %}
+    {% call page.table(["Level", "Where", "Finding"]) %}{% endcall %}
+  {% endcall %}
+
+  {% call page.section("What applying would change", id="sp-diff", attrs={"hidden": True},
+                       help_text="Compared with the settings as they are now. Storage accounts, locations, engines and models are added or updated, never deleted. The global settings are replaced; leave out Sign-in to keep it as it is.") %}
+    <p class="pg-none" id="sp-nochange" hidden>Nothing would change.</p>
+    {% call page.table(["Setting", "Now", "After"]) %}{% endcall %}
+    <div id="sp-auth-off" hidden>
+      <p class="flash error" role="alert">This profile switches sign-in off. After that, everyone who can reach this panel is a full administrator. An administrator has to approve this step as well.</p>
+      <p class="pg-check"><label><input type="checkbox" id="sp-auth-confirm" data-assistant-control="off"> I understand. Ask for the approval and switch sign-in off.</label></p>
+    </div>
+    <div class="pg-section-save"><button type="button" class="button primary" id="sp-apply" data-assistant-control="off" disabled>Apply profile</button></div>
+  {% endcall %}
+
+  {% call page.section("Waiting for a terminal", id="sp-runtime", attrs={"hidden": True},
+                       help_text="Runtime settings come from the environment file that the services read when they start. The panel never writes that file. Apply them on the server with this command, then restart the services.") %}
+    <p>Run on the server: <code>ovid2 profile apply {{ name }}</code></p>
+    {% call page.table(["Setting", "Now", "After"]) %}{% endcall %}
+  {% endcall %}
+
+  <script type="application/json" id="sp-choices">{{ {"choices": choices, "labels": labels} | tojson }}</script>
+</section>
+<script src="/static/settings_profiles.js" type="module"></script>
+{% endblock %}

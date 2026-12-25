@@ -98,14 +98,14 @@ def test_save_refused_for_invalid_yaml(pipeline_writable: str) -> None:
 def test_save_refused_for_schema_error(pipeline_writable: str) -> None:
     """Missing required ``v`` key triggers a schema violation."""
     bad = "formatter: bad\nadapter: source_passthrough\n"
-    with pytest.raises(formatters_svc.FormatterError, match="Schema"):
+    with pytest.raises(formatters_svc.FormatterError, match="'sources' is a required property"):
         formatters_svc.save_formatter(pipeline_writable, "bad", FormatterWrite(raw_text=bad))
 
 
 @pytest.mark.unit
 def test_save_refused_for_python_dict(pipeline_writable: str) -> None:
     """A ``legacy.py`` on disk shadows any YAML write attempt."""
-    with pytest.raises(formatters_svc.FormatterError, match="Python-dict"):
+    with pytest.raises(formatters_svc.FormatterError, match="is written in Python"):
         formatters_svc.save_formatter(
             pipeline_writable,
             "legacy",

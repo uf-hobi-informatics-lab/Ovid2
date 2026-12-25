@@ -7,21 +7,31 @@ description: >-
   dc_summary_* exception blocks (edc_report.sas v7.03), PCORnet CDM only.
   Ships alongside the Ovid2-native health panels that back the same
   metrics natively.
+characterization: dcq_v7_03
 checks:
   # --- Part 1: structural integrity / conformance (Tables ID–IIG) --------- #
   - "1.01"   # Table IID  — required table present
   - "1.02"   # Table IID  — required table populated
+  - "1.03"   # Table IID  — CDM field absent
+  - "1.04"   # Table IID  — field stored with the wrong type
   - "1.05"   # Table IIA  — primary key not unique
   - "1.06"   # Table IIB  — value out of CDM valueset
   - "1.07"   # Table IIC  — required NOT NULL field missing
   - "1.08"   # Table IIE  — orphan PATID (any)
   - "1.09"   # Table IIE  — orphan ENCOUNTERID (>5%)
+  - "1.10"   # Table IIE  — ENC_TYPE / ADMIT_DATE copied wrongly
+  - "1.11"   # Table IIE  — ENCOUNTERID shared by patients (>5%)
   - "1.12"   # Table IIE  — orphan PROVIDERID (any)
   - "1.13"   # Table IIF  — bad code type (>5%)
   - "1.14"   # Table IIE  — DEMOGRAPHIC PATID missing from HASH_TOKEN
-  - "1.17"   # Table IID  — ZIP / FIPS-location conformance (any bad value)
+  - "1.15"   # Table IID  — id field lengths (SAS storage only)
+  - "1.16"   # Table IIF  — LOINC class in the wrong table (any)
+  - "1.17"   # Table IID  — ZIP code conformance (any bad value)
   - "1.18"   # Table ID   — no valid data-refresh date
+  - "1.19"   # Table IIE  — hash token shared by patients (>10%)
   - "1.20"   # Table IIG  — panel LOINC share (>5%)
+  - "1.21"   # Table IID  — FIPS / RUCA conformance (any bad value)
+  - "1.22"   # Table IID  — several current addresses (any)
   # --- Part 2: temporal / plausibility (Tables IIIA–IIIG) ----------------- #
   - "2.01"   # Table IIIA — future-date share (>5%)
   - "2.02"   # Table IIIB — implausible low/high numeric (>10%)

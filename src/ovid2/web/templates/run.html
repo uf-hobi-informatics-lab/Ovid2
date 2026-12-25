@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% block title %}{{ run_name }} &mdash; Ovid2{% endblock %}
+{% block content %}
+{#
+  One run (rule U4, a tool page): the runs on the left, the open run on the
+  right — its name, its flow, then the live console, which takes the rest of
+  the window.
+
+  The open run sits in #run-detail-region, so live.js can swap in another
+  one (a row of the list, Rerun, back / forward) without reloading the page:
+  the same block is what /runs/{id} answers to a background request
+  (run_detail.html). runs_list.js keeps the list up to date. Without scripts
+  the rows are links and the filters open the Runs page.
+#}
+<section class="page runs-workspace">
+  <aside class="run-list" aria-label="Runs">
+    <div class="run-list-head">
+      <h2>Runs</h2>
+      {% if has_cap(request, "submit_jobs") %}
+      <a href="/submit" class="button primary">{{ icons.icon("play", size=16) }} Run a pipeline</a>
+      {% endif %}
+    </div>
+    <form method="get" action="/runs" class="run-list-filters" data-runs-filter
+          hx-get="/partials/runs/list" hx-trigger="submit, change" hx-target="#runs-list" hx-swap="innerHTML">
+      <input type="hidden" name="view" value="side">
+      <select name="status" aria-label="Status">
+        <option value="">Any status</option>
+        {% for opt in ["DRAFT", "NEW", "PROCESSING", "PROCESSED", "ERROR", "CANCELLED"] %}
+        <option value="{{ opt }}">{{ (opt | run_status).label }}</option>
+        {% endfor %}
+      </select>
+      <select name="pipeline" aria-label="Pipeline">
+        <option value="">Any pipeline</option>
+        {% for n in pipeline_names %}<option value="{{ n }}">{{ n }}</option>{% endfor %}
+      </select>
+      <noscript><button type="submit" class="button">Apply</button></noscript>
+    </form>
+    <ul class="run-list-items" id="runs-list" data-open-run="{{ instance_id }}">
+      {% include "_run_side_rows.html" with context %}
+    </ul>
+  </aside>
+  <div class="run-detail-region" id="run-detail-region">
+    {% include "_run_console.html" with context %}
+  </div>
+</section>
+<script src="/static/runs_list.js" defer></script>
+{% endblock %}

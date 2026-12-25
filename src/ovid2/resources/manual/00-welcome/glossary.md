@@ -70,6 +70,11 @@ Context window
   assistant's context meter.
   → [Sessions, history & context](../07-assistant/sessions.md#the-context-meter)
 
+Characterization
+: The counts behind the EDC checks and the PCORnet EDC report, saved by an EDC
+  checks run as `dcq_characterization`.
+  → [Numbers behind the checks](../04-running-jobs/health-checks.md#numbers-behind-the-checks)
+
 Contract test
 : A test under `tests/contract/` that enforces a repository-wide
   invariant. → [Invariants](../09-developers/invariants.md)

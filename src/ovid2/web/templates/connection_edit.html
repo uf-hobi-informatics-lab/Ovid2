@@ -1,74 +1,48 @@
 {% extends "base.html" %}
-{% block title %}{{ 'New storage account' if mode == 'new' else 'Edit storage account ' + name }} &mdash; Ovid2{% endblock %}
-{% block content %}
-{% import "_help.html" as help %}
-{% import "_field.html" as fld %}
 {% import "_form.html" as form with context %}
+{% import "_field.html" as fld with context %}
+{% set new = mode == "new" %}
+{% block title %}{{ "New storage account" if new else "Edit " ~ name }} &mdash; Ovid2{% endblock %}
+{% block content %}
+{#
+  A storage account — a form page (rule U4). The fields come from the
+  registry of its type (_field.html); a new one starts with the type.
+#}
 <section class="page form-page">
-  {{ form.page_head(('New storage account' if mode == 'new' else 'Edit storage account: ' ~ name),
-                    back_url="/storage", back_label="all storage accounts",
-                    help_text="A storage account is how Ovid2 reaches one system where data lives. Runs then pick an exact location (folder or DATABASE/SCHEMA) inside it as their input or output.",
-                    error=error) }}
+  {{ form.page_head("New storage account" if new else "Edit " ~ name, item=not new, parent="Storage", back_url="/storage", error=error,
+                    help_text="A storage account is one system where data lives, and how Ovid2 signs in to it. A pipeline then reads from or writes to one exact place in it.") }}
+  {% if new %}<form method="get" action="/connections/new" id="type-form" hidden></form>{% endif %}
 
-  {# The type selector re-renders the page through this GET form (U1). #}
-  <form method="get" action="/connections/new" id="type-form" hidden></form>
-
-  <form data-assistant-form method="post"
-        action="{% if mode == 'new' %}/connections{% else %}/connections/{{ name }}{% endif %}"
-        class="edit-form">
+  <form method="post" action="/connections{{ "" if new else "/" ~ name }}" class="edit-form" data-assistant-form data-keep-typed>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="type" value="{{ type }}">
 
-    {% call form.section("Basics", icon="database") %}
-      {% if mode == 'new' %}
-        <div class="form-row">
-          <label for="type_selector">Storage type {{ help.tip("Change the type to reveal the matching fields.") }}</label>
-          <select id="type_selector" name="type" form="type-form" onchange="this.form.submit()">
-            {% for t in all_types %}
-              <option value="{{ t }}" {% if type == t %}selected{% endif %}>{{ t }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="form-row">
-          <label for="name">Name</label>
-          <input type="text" id="name" name="name" required
-                 pattern="[A-Za-z0-9._-]+"
-                 placeholder="e.g. sf_prod, s3_ingest">
-        </div>
-      {% else %}
-        {{ form.rename_row(name, "the locations inside it") }}
-        <div class="form-row"><label>Storage type</label><span class="mono">{{ type }}</span></div>
-      {% endif %}
+    {% call form.section("Basics") %}
+      {% call form.fields() %}
+        {{ form.name_field(name, refs="the locations inside it", example="clinic-files", help_text="What pipelines and locations call it.") }}
+        {% if new %}
+        {% call form.reload_field("Type", "type", "type-form") %}
+          {% for t in all_types %}<option value="{{ t }}"{{ " selected" if t == type }}>{{ t | type_name }}</option>{% endfor %}
+        {% endcall %}
+        {% else %}
+        {{ form.fixed_field("Type", type | type_name, help_text="The type cannot be changed. Make a new storage account instead.") }}
+        {% endif %}
+      {% endcall %}
     {% endcall %}
 
-    {% call form.section("Connection", help_text=spec.note or "", icon="sliders") %}
-      {{ fld.table(spec.args, args, "arg_", mode=mode) }}
+    {% call form.section("Connection", help_text=spec.note or "") %}
+      {% call form.fields() %}{{ fld.all(spec.args, args, "arg_", mode=mode) }}{% endcall %}
     {% endcall %}
 
     {% if spec.secrets %}
-      {% call form.section("Credentials", help_text="Values are written to $XDG_CONFIG_HOME/ovid2/secrets.d/ with mode 0600. Leave a field at *** to preserve the existing value.", icon="secrets") %}
-        {{ fld.table(spec.secrets, secrets, "sec_", secret=true, mode=mode) }}
-      {% endcall %}
+    {% set secrets_help %}Stored in a file that only Ovid2 can read, and never shown again.{% if not new %} <code>***</code> stands for the stored value: leave it to keep it.{% endif %}{% endset %}
+    {% call form.section("Credentials", help_text=secrets_help) %}
+      {% call form.fields() %}{{ fld.all(spec.secrets, secrets, "sec_", secret=True, mode=mode) }}{% endcall %}
+    {% endcall %}
     {% endif %}
 
-    {% call form.actions("Save", cancel_url=("/connections/" ~ name) if mode == 'edit' else "/storage") %}
-      {% if mode == 'edit' %}
-        <button type="submit" form="test-form" class="button">Test storage account</button>
-        {{ help.tip("Probes the saved configuration with a lightweight round-trip (SELECT 1, HEAD on a bucket, or a stat on a filesystem root). Unsaved edits are not tested — save first, then test.") }}
-      {% endif %}
-    {% endcall %}
+    {{ form.actions("Create" if new else "Save", cancel_url="/storage" if new else "/connections/" ~ name) }}
   </form>
-
-  {% if mode == 'edit' %}
-    <form method="post" action="/connections/{{ name }}/test" id="test-form" hidden>
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    </form>
-  {% endif %}
+  {{ fld.folder_window(spec.args) }}
 </section>
-
-{# Filesystem picker modal. Populated by /fs/picker HTMX responses. #}
-<div id="fs-picker-modal"
-     class="fs-picker-modal"
-     style="display: none; position: fixed; inset: 0; z-index: 500;
-            background: rgba(0,0,0,0.35); overflow: auto;"></div>
 {% endblock %}

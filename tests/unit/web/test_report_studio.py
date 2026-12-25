@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -17,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.responses import Response
 
-from ovid2.reports.samples import analysis_records, health_report
+from ovid2.reports.samples import analysis_records, edc_report, health_report
 from ovid2.web import db as web_db
 from ovid2.web.app import create_app
 from ovid2.web.auth import cookie as cookie_mod
@@ -270,7 +271,7 @@ def test_html_pages(client: TestClient, source_id: str) -> None:
 def test_studio_has_autosave_toggle(client: TestClient, source_id: str) -> None:
     rid = client.post("/api/v1/reports", json={"source_id": source_id}).json()["report_id"]
     page = client.get(f"/reports/{rid}").text
-    head = page.split('class="rs-studio-head"', 1)[1].split("</header>", 1)[0]
+    head = page.split('class="page-header"', 1)[1].split('class="rs-studio-grid"', 1)[0]
     assert 'type="checkbox" role="switch" data-autosave' in head
     assert "data-save-state" in head and "data-save" in head
 
@@ -553,9 +554,55 @@ def test_studio_page_has_interactive_chrome(client: TestClient, source_id: str) 
         "data-toggle-private",
         "data-inspector-tabs",
         "data-add-notes-section",
-        "data-export-dialog",
+        'id="rs-export"',
     ):
         assert marker in page, marker
+
+
+def test_studio_formats_on_top_and_opens_settings_on_request(
+    client: TestClient, source_id: str
+) -> None:
+    rid = client.post("/api/v1/reports", json={"source_id": source_id}).json()["report_id"]
+    page = client.get(f"/reports/{rid}").text
+    bar, below = page.split('class="rs-bar"', 1)[1].split('class="rs-studio-grid"', 1)
+    for marker in ("data-undo", "data-format-bar", "data-view-switch", "data-zoom"):
+        assert marker in bar, marker
+    assert re.search(r'data-settings aria-expanded="false" aria-controls="rs-settings"', bar)
+    # A refused change must be visible while the settings are closed.
+    assert "data-errors" in bar and "data-errors" not in below
+    pane = re.search(r'<aside[^>]*id="rs-settings"[^>]*>', below)
+    assert pane is not None and pane.group(0).endswith(" hidden>")
+    assert '<option value="fit" selected>' in bar
+    js = client.get("/static/report_studio.js").text
+    assert 'getItem(ZOOM_KEY) || "fit"' in js
+
+
+def test_view_only_studio_cannot_edit(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_health()
+    client.post("/api/v1/report-sources/ingest", json={"instance_id": IID})
+    _enable_auth(monkeypatch)
+    _a, alice = _cookie(Role.PIPELINE_OPERATOR, "alice")
+    bob_id, bob = _cookie(Role.VIEWER, "bob")
+    owner = _as(client, alice)
+    rid = owner.post("/api/v1/reports", json={"source_id": f"health-{IID}"}).json()["report_id"]
+    shared = owner.put(
+        f"/api/v1/reports/{rid}/shares",
+        json={"principal_kind": "user", "principal": bob_id, "permission": "view"},
+    )
+    assert shared.status_code == 200, shared.text
+    page = _as(client, bob).get(f"/reports/{rid}").text
+    assert 'data-can-edit="false"' in page
+    for marker in ("data-undo", "data-toggle-hidden", "data-save "):
+        assert marker not in page, marker
+    for marker in ("data-toggle-private", "data-zoom", 'id="rs-settings"'):
+        assert marker in page, marker
+
+
+def test_insert_points_do_not_break_the_rows(client: TestClient) -> None:
+    """A "+" inside the grid took a whole row, so blocks never stood side by side."""
+    js = client.get("/static/report_studio.js").text
+    grid = js[js.index("function wireGrid(") : js.index("function addPoint(")]
+    assert "card.appendChild(addPoint(s, i))" in grid and "insertBefore" not in grid
 
 
 def test_ops_style_and_free_blocks_render_modes(client: TestClient, source_id: str) -> None:
@@ -782,3 +829,110 @@ def test_export_includes_only_own_exportable_private_notes(
     assert (
         "PRIV-IN" in with_notes and "PRIV-OUT" not in with_notes and "SCREEN-ONLY" not in with_notes
     )
+
+
+def test_an_edc_run_gives_its_own_source_and_template(client: TestClient) -> None:
+    """A run that saved its numbers can be opened as the PCORnet EDC report."""
+    (_work() / f"health-report-{IID}.json").write_text(
+        json.dumps(edc_report(IID)), encoding="utf-8"
+    )
+    stored = report_sources_svc.ingest_for_instance(IID)
+    assert {"health", "edc"} <= {s["kind"] for s in stored}
+    made = client.post(
+        "/api/v1/reports", json={"source_id": f"edc-{IID}", "template_id": "edc.edc_report"}
+    )
+    assert made.status_code in (200, 201), made.text
+    page = client.get(f"/reports/{made.json()['report_id']}")
+    assert page.status_code == 200 and "PCORnet" in page.text
+
+
+def test_a_run_without_its_numbers_has_no_edc_source() -> None:
+    _write_health()
+    assert "edc" not in {s["kind"] for s in report_sources_svc.ingest_for_instance(IID)}
+
+
+# ---------------------------------------------------------------------------
+# Results: the sources of one run, with the templates they can fill
+# ---------------------------------------------------------------------------
+
+
+def _job(iid: str, kind: str, config: str | None = None, workspace: str = "default") -> None:
+    args = {"kind": kind, **({"config": config} if config else {})}
+    with web_db.connect() as conn:
+        conn.execute(
+            "INSERT INTO web_jobs (job_id, submitted_at, submitted_by, pipeline, batch_id, input_address, "
+            "output_address, tables_json, transformations_json, extra_args_json, status, instance_id, workspace_id) "
+            "VALUES (?, '2026-01-01', 'u', 'demo', 'acct/site/raw', 'i', 'o', '[]', '[]', ?, 'done', ?, ?)",
+            (f"job-{iid}", json.dumps(args), iid, workspace),
+        )
+
+
+def _results(client: TestClient, query: str = "") -> list[dict[str, object]]:
+    r = client.get(f"/api/v1/report-results{query}")
+    assert r.status_code == 200, r.text
+    return r.json()["results"]
+
+
+def test_one_run_is_one_result_and_templates_name_their_source(client: TestClient) -> None:
+    from ovid2.reports.sources import ADAPTERS
+
+    report_sources_svc.store_source(
+        ADAPTERS["health"].build(health_report(IID, 1), key=IID), actor="t"
+    )
+    report_sources_svc.store_source(ADAPTERS["edc"].build(edc_report(IID), key=IID), actor="t")
+    (result,) = _results(client)
+    assert result["result_id"] == IID
+    assert [s["kind"] for s in result["sources"]] == ["edc", "health"]
+    pairs = {t["template_id"]: t["source_id"] for t in result["templates"]}
+    assert next(iter(pairs)) == "edc.edc_report"
+    assert pairs["edc.edc_report"] == f"edc-{IID}"
+    assert pairs["health.edc_summary"] == f"health-{IID}"
+    assert not any(t.startswith("run_summary.") for t in pairs)
+    # No job record (a run started in a terminal): the sources give the name.
+    assert str(result["name"]).startswith("DQ checks") and result["missing"] == []
+    # Every offered pair really makes a report.
+    for template_id, source in pairs.items():
+        made = client.post(
+            "/api/v1/reports", json={"source_id": source, "template_id": template_id}
+        )
+        assert made.status_code == 201, made.text
+
+
+def test_checks_run_without_edc_numbers_says_so(client: TestClient, source_id: str) -> None:
+    (plain,) = _results(client)
+    assert plain["missing"] == [] and str(plain["name"]).startswith("Health")
+    _job(IID, "dq_checks", config="weekly")
+    (result,) = _results(client)
+    assert result["name"] == "DQ checks, weekly"
+    assert "Run all the EDC checks again" in result["missing"][0]
+    assert "edc.edc_report" not in {t["template_id"] for t in result["templates"]}
+
+
+def test_results_filters_and_trend(client: TestClient, source_id: str) -> None:
+    _write_health(IID2, passed=2)
+    client.post("/api/v1/report-sources/ingest", json={"instance_id": IID2})
+    client.post("/api/v1/report-sources/trend", json={"source_ids": [source_id, f"health-{IID2}"]})
+    assert len(_results(client)) == 3
+    (trend,) = _results(client, "?kind=health_trend")
+    assert trend["instance_id"] is None and trend["templates"][0]["template_id"].startswith(
+        "health_trend."
+    )
+    assert [r["result_id"] for r in _results(client, f"?instance_id={IID2}")] == [IID2]
+    # The trend's id ends in its last run's id, so the words find both.
+    assert {r["result_id"] for r in _results(client, f"?q={IID2}")} == {IID2, trend["result_id"]}
+    assert _results(client, "?q=nothing-like-this") == []
+
+
+def test_results_stay_in_their_workspace_and_templates_private(source_id: str) -> None:
+    owner = reports_svc.Principal.of("ann", "operator")
+    made = reports_svc.create_report(owner, source_id=source_id)
+    tpl = reports_svc.save_as_template(made["report_id"], owner, name="Ann's")["template_id"]
+
+    def offered(user: str) -> set[str]:
+        page = reports_svc.results_with_templates(reports_svc.Principal.of(user, "operator"))
+        return {t["template_id"] for r in page["results"] for t in r["templates"]}
+
+    assert tpl in offered("ann") and tpl not in offered("bob")
+    with web_db.connect() as conn:
+        conn.execute("UPDATE web_report_sources SET workspace_id = 'other'")
+    assert offered("ann") == set()

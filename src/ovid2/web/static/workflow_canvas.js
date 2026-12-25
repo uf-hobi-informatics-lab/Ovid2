@@ -56,6 +56,7 @@ function commit(mutator, { record = true } = {}) {
     redo.length = 0;
   }
   mutator(state);
+  flash(""); // what was said is about the workflow before this change
   render();
 }
 
@@ -64,6 +65,18 @@ function dirty() {
 }
 
 /* ------------------------------------------------------------------ helpers */
+
+/* What the operator reads: "Copy" for a kind, "Amazon S3" for a storage type. */
+const kindName = (kind) => (kindSpec(kind) || {}).label || kind || "";
+const LATER = "choose at run time";
+
+/* What starts the workflow, in words: the server's as long as it is unchanged. */
+const savedTrigger = JSON.stringify(state.trigger);
+const startsText = (trigger) => (JSON.stringify(trigger) === savedTrigger ? root.dataset.starts : "");
+
+function showName() {
+  $(".page-header .page-name").textContent = state.name || "New workflow";
+}
 
 function kindSpec(kind) {
   return (window.Ovid2Visibility && window.Ovid2Visibility.kindSpec(kind)) ||
@@ -125,14 +138,9 @@ function wouldCycle(from, to) {
 }
 
 function flash(msg, kind = "ok") {
-  const ok = $("[data-wf-flash]");
-  const err = $("[data-wf-error]");
-  ok.hidden = err.hidden = true;
-  if (!msg) return;
-  const el = kind === "ok" ? ok : err;
-  el.textContent = msg;
-  el.hidden = false;
-  if (kind === "ok") window.setTimeout(() => { el.hidden = true; }, 4000);
+  window.clearTimeout(flash.timer);
+  window.Ovid2Say(msg, kind === "ok" ? "ok" : "error");
+  if (msg && kind === "ok") flash.timer = window.setTimeout(() => window.Ovid2Say(""), 4000);
 }
 
 async function api(method, path, body) {
@@ -148,7 +156,7 @@ async function api(method, path, body) {
     const d = data && data.detail;
     const msg = typeof d === "string" ? d
       : d && d.status === "awaiting_approval"
-        ? `Awaiting human approval (${d.approval_id}) — approve it on the Approvals page, then retry.`
+        ? window.Ovid2Words.waiting(d.approval_id)
         : JSON.stringify(d || data || r.statusText);
     const err = new Error(msg);
     err.status = r.status;
@@ -209,7 +217,7 @@ const pz = new PanZoom(svg, layer, (k) => { zoomLabel.textContent = `${Math.roun
 
 /* What the graph shows for each step / link (also what sizes them). */
 function graphCtx() {
-  return { pipelines: PIPES, resolveIO, edgeLabel: (e) => edgeChip(e) };
+  return { pipelines: PIPES, resolveIO, edgeLabel: (e) => edgeChip(e), startsText };
 }
 
 /* Width every component needs for its whole text. */
@@ -229,8 +237,7 @@ function render() {
   // The canvas is as large as the graph; the stage scrolls when it is larger.
   pz.setContent(bounds(state.steps, state.edges, pos, sizes), { growOnly: !!(drag && drag.mode === "move") });
   $("[data-wf-empty]").hidden = state.steps.length > 0;
-  $("[data-wf-dirty]").textContent = dirty() ? "Unsaved changes" : (isNew() ? "" : "Saved");
-  $("[data-wf-dirty]").classList.toggle("is-dirty", dirty());
+  $("[data-wf-dirty]").hidden = !dirty();
   $("[data-wf-act=undo]").disabled = !undo.length;
   $("[data-wf-act=redo]").disabled = !redo.length;
   renderInspector();
@@ -382,7 +389,7 @@ function renderPalette() {
   const q = ($("[data-wf-palette-filter]").value || "").toLowerCase();
   list.innerHTML = "";
   for (const p of catalog.pipelines || []) {
-    if (q && !`${p.name} ${p.kind} ${p.description}`.toLowerCase().includes(q)) continue;
+    if (q && !`${p.name} ${kindName(p.kind)} ${p.description}`.toLowerCase().includes(q)) continue;
     const li = document.createElement("li");
     li.className = "wf-palette-item";
     li.dataset.kind = p.kind;
@@ -390,8 +397,8 @@ function renderPalette() {
     li.innerHTML =
       `<span class="wf-palette-accent" aria-hidden="true"></span>` +
       `<span class="wf-palette-body"><span class="wf-palette-name">${esc(p.name)}</span>` +
-      `<span class="wf-palette-meta"><span class="wf-kind-tag">${esc(p.kind.replace("_", " "))}</span>` +
-      `<span class="mono">${esc(p.input_address || "open")} \u2192 ${esc(p.output_address || "open")}</span></span></span>` +
+      `<span class="wf-palette-meta"><span>${esc(kindName(p.kind))}</span>` +
+      `<span>${esc(p.input_address || LATER)} \u2192 ${esc(p.output_address || LATER)}</span></span></span>` +
       (CAN_WRITE ? `<button type="button" class="icon-button wf-palette-add" data-assistant-control="off" title="Add to the canvas" aria-label="Add ${esc(p.name)}">+</button>` : "");
     li.addEventListener("dragstart", (ev) => {
       ev.dataTransfer.setData("text/x-ovid2-pipeline", p.name);
@@ -418,7 +425,7 @@ function fillAddressSelect(sel, value, placeholder) {
   for (const a of catalog.addresses || []) {
     const o = document.createElement("option");
     o.value = a.name;
-    o.textContent = a.type ? `${a.name}  (${a.type})` : a.name;
+    o.textContent = a.type ? `${a.name} (${window.Ovid2Words.typeName(a.type)})` : a.name;
     sel.appendChild(o);
   }
   if (value && !ADDRS[value]) {
@@ -446,7 +453,7 @@ function renderInspector() {
     for (const p of catalog.pipelines || []) {
       const o = document.createElement("option");
       o.value = p.name;
-      o.textContent = `${p.name}  (${p.kind})`;
+      o.textContent = `${p.name} (${kindName(p.kind)})`;
       ps.appendChild(o);
     }
     if (!PIPES[step.pipeline]) {
@@ -460,19 +467,19 @@ function renderInspector() {
     const pipe = PIPES[step.pipeline] || {};
     const ov = step.overrides || {};
     $("#st-label").value = step.label || "";
-    fillAddressSelect($("#st-input"), ov.input_address, `Pipeline default${pipe.input_address ? " — " + pipe.input_address : " (choose at run time)"}`);
-    fillAddressSelect($("#st-output"), ov.output_address, `Pipeline default${pipe.output_address ? " — " + pipe.output_address : " (choose at run time)"}`);
+    fillAddressSelect($("#st-input"), ov.input_address, `As the pipeline is set: ${pipe.input_address || LATER}`);
+    fillAddressSelect($("#st-output"), ov.output_address, `As the pipeline is set: ${pipe.output_address || LATER}`);
     const parent = dataParent(step.id);
     $("[data-step-has-data]").value = parent ? "1" : "0";
     if (parent) {
       const io = resolveIO(step);
       $("[data-step-data-input]").innerHTML =
-        `<span class="wf-chip">${esc(io.inputFrom)}</span> output <span class="mono">${esc(io.input || "open")}</span>`;
+        `${esc(io.input || LATER)}, <span class="pg-quiet">the output of ${esc(io.inputFrom)}</span>`;
     }
     const spec = kindSpec(pipe.kind);
     $("[data-step-tables-mode]").value = spec ? spec.tables_mode : "";
     $("#st-tables").value = (ov.tables || []).join(" ");
-    $("#st-tables").placeholder = (pipe.tables || []).join(" ") || "all";
+    $("#st-tables").placeholder = (pipe.tables || []).join(" ") || "All tables";
     $("#st-overwrite").value = ov.allow_overwrite === true ? "true" : ov.allow_overwrite === false ? "false" : "";
     $("[data-step-field=rollback]", pane).checked = step.rollback !== false;
     $("[data-step-incoming]").value = incomingCount(step.id) > 1 ? "many" : String(incomingCount(step.id));
@@ -481,10 +488,10 @@ function renderInspector() {
     const outName = ov.output_address || pipe.output_address;
     const outInfo = outName ? ADDRS[outName] : null;
     $("[data-step-pipeline-card]").innerHTML = pipe.name
-      ? `<a href="/pipelines/${encodeURIComponent(pipe.name)}" target="_blank" rel="noopener">Open pipeline <span class="mono">${esc(pipe.name)}</span></a>` +
-        ` <span class="small">engine <span class="mono">${esc(pipe.engine || "")}</span></span>` +
-        (outInfo && outInfo.rollback === false ? `<div class="flash error">This output (${esc(outInfo.type)}) cannot be rolled back.</div>` : "")
-      : `<div class="flash error">Pipeline '${esc(step.pipeline)}' no longer exists.</div>`;
+      ? `<p class="pg-note"><a href="/pipelines/${encodeURIComponent(pipe.name)}" target="_blank" rel="noopener">Open the pipeline</a>, runs on ${esc(pipe.engine || "the default engine")}</p>` +
+        (outInfo && outInfo.rollback === false && step.rollback !== false
+          ? `<p class="flash error">What this step writes cannot be undone: ${esc(window.Ovid2Words.typeName(outInfo.type))} does not allow it.</p>` : "")
+      : `<p class="flash error">The pipeline ${esc(step.pipeline)} no longer exists.</p>`;
     const errs = errors[step.id] || [];
     const ul = $("[data-step-errors]");
     ul.hidden = !errs.length;
@@ -523,13 +530,6 @@ function renderInspector() {
   $("#wf-interval").value = state.trigger.interval_minutes || "";
   $("#wf-wait").value = state.trigger.watch_min_wait_minutes ?? "";
   $("[data-wf-enabled]").checked = !!state.enabled;
-  const roots = state.steps.filter((s) => !state.edges.some((e) => e.to === s.id));
-  const nData = state.edges.filter((e) => e.type === "data").length;
-  const nCond = state.edges.filter((e) => e.when || (e.on && e.on !== "success")).length;
-  $("[data-wf-summary]").innerHTML =
-    `<div class="wf-kpis"><span><b>${state.steps.length}</b> steps</span><span><b>${nData}</b> data links</span>` +
-    `<span><b>${state.edges.length - nData}</b> after links</span><span><b>${nCond}</b> branches</span>` +
-    `<span><b>${roots.length}</b> start steps</span></div>`;
   $$("input,select,textarea", pane).forEach((el) => { if (el.id !== "wf-name" || isNew()) el.disabled = !CAN_WRITE; });
   if (window.Ovid2Visibility) window.Ovid2Visibility.refresh(pane);
 }
@@ -547,7 +547,7 @@ $("[data-insp=workflow]").addEventListener("change", (ev) => {
     if (t.matches("[data-wf-enabled]")) s.enabled = t.checked;
   });
 });
-$("#wf-name").addEventListener("input", (ev) => { state.name = ev.target.value.trim(); $("[data-wf-title]").firstChild.textContent = state.name || "New workflow"; });
+$("#wf-name").addEventListener("input", (ev) => { state.name = ev.target.value.trim(); showName(); });
 
 $("[data-insp=step]").addEventListener("change", (ev) => {
   const t = ev.target;
@@ -590,7 +590,7 @@ $("[data-insp=edge]").addEventListener("change", (ev) => {
     const val = t.value;
     const target = state.steps.find((x) => x.id === e.to) || {};
     if (val === "data" && target.join !== "any" && state.edges.some((x, i) => i !== idx && x.to === e.to && x.type === "data")) {
-      flash("A step reads one input — it already has a data link. Set its 'Run when' to 'any' where branches meet.", "err");
+      flash("That step already has a data link, and a step reads one input. Where branches meet, set its 'Runs when' to 'Any link is taken'.", "err");
       render();
       return;
     }
@@ -622,15 +622,15 @@ const condBuilder = new ConditionBuilder($("[data-cond-tree]"), CONDS, (tree) =>
 /* Edge chip text: outcome and a short condition (null keeps the type chip). */
 function edgeChip(e) {
   const on = e.on || "success";
-  if (on === "failure") return { text: e.label || "on fail", cls: "is-failure", title: "Runs when the step fails" };
+  if (on === "failure") return { text: e.label || "after a failure", cls: "is-failure", title: "Runs when the step fails" };
   if (on === "always") return { text: e.label || "always", cls: "is-always", title: "Runs whether the step succeeds or fails" };
-  if (on === "otherwise") return { text: e.label || "else", cls: "is-otherwise", title: "Runs when no other branch matched" };
+  if (on === "otherwise") return { text: e.label || "else", cls: "is-otherwise", title: "Runs when no other link is taken" };
   if (e.when) return { text: e.label || "if", cls: "is-cond", title: summarise(e.when, CONDS) };
   return null;
 }
 
 /* Data probes (step inspector). */
-const AGG_LABEL = { count: "row count", count_distinct: "distinct values of", null_count: "empty values of", non_null_count: "filled values of" };
+const AGG_LABEL = { count: "Rows", count_distinct: "Different values of", null_count: "Empty values of", non_null_count: "Filled values of" };
 
 function renderProbes(step) {
   const list = $("[data-probes]");
@@ -639,15 +639,15 @@ function renderProbes(step) {
   list.innerHTML = probes.map((p, i) => {
     const needsCol = (p.agg || "count") !== "count";
     return `<li class="wf-probe" data-probe="${i}">` +
-      `<div class="wf-probe-row"><input type="text" class="mono" data-probe-field="name" value="${esc(p.name || "")}" placeholder="name" aria-label="Probe name" data-allow-new>` +
-      `<button type="button" class="icon-button small" data-probe-del data-assistant-control="off" title="Remove probe" aria-label="Remove probe">&times;</button></div>` +
-      `<div class="wf-probe-row"><select data-probe-field="agg" aria-label="Aggregate">` +
+      `<div class="wf-probe-row"><input type="text" class="mono" data-probe-field="name" value="${esc(p.name || "")}" placeholder="Name" aria-label="Name of the probe" data-allow-new>` +
+      `<button type="button" class="icon-button small" data-probe-del data-assistant-control="off" title="Remove the probe" aria-label="Remove the probe">&times;</button></div>` +
+      `<div class="wf-probe-row"><select class="is-wide" data-probe-field="agg" aria-label="What to count">` +
       (CONDS.probe_aggs || ["count"]).map((a) => `<option value="${a}"${a === (p.agg || "count") ? " selected" : ""}>${esc(AGG_LABEL[a] || a)}</option>`).join("") +
       `</select>` +
-      (needsCol ? `<input type="text" class="mono" data-probe-field="column" value="${esc(p.column || "")}" placeholder="column" aria-label="Column" data-allow-new>` : "") +
+      (needsCol ? `<input type="text" class="mono" data-probe-field="column" value="${esc(p.column || "")}" placeholder="Column" aria-label="Column" data-allow-new>` : "") +
       `</div>` +
-      `<div class="wf-probe-row"><span class="small">in</span><input type="text" class="mono" data-probe-field="table" value="${esc(p.table || "")}" placeholder="table" aria-label="Table" data-allow-new></div>` +
-      `<div class="wf-probe-row"><span class="small">where</span><input type="text" class="mono" data-probe-field="where" value="${esc(p.where || "")}" placeholder="SEX = 'F'" aria-label="Row filter (optional)" data-allow-new></div>` +
+      `<div class="wf-probe-row"><span class="small">in</span><input type="text" class="mono" data-probe-field="table" value="${esc(p.table || "")}" placeholder="Table" aria-label="Table" data-allow-new></div>` +
+      `<div class="wf-probe-row"><span class="small">where</span><input type="text" class="mono" data-probe-field="where" value="${esc(p.where || "")}" placeholder="SEX = 'F'" aria-label="Only the rows where (may stay empty)" data-allow-new></div>` +
       `</li>`;
   }).join("");
 }
@@ -714,7 +714,7 @@ async function validate(show = true) {
     errors = v.step_errors || {};
     render();
     if (show) {
-      if (v.ok) flash(v.warnings && v.warnings.length ? `Valid — ${v.warnings.join(" ")}` : "Workflow is valid.");
+      if (v.ok) flash(v.warnings && v.warnings.length ? `Ready to run. ${v.warnings.join(" ")}` : "Ready to run.");
       else flash(v.errors.join(" "), "err");
     }
     return v;
@@ -757,17 +757,6 @@ async function run() {
   }
 }
 
-async function duplicateWorkflow() {
-  const proposed = window.prompt("Name for the copy", `${state.name}_copy`);
-  if (!proposed) return;
-  try {
-    const r = await api("POST", `/workflows/${encodeURIComponent(state.name)}/duplicate`, { new_name: proposed });
-    window.location.assign(`/workflows/${encodeURIComponent(r.name)}`);
-  } catch (err) {
-    flash(err.message, "err");
-  }
-}
-
 function tidy() {
   commit((s) => {
     const auto = autoLayout(s.steps, s.edges, sizesOf(s));
@@ -794,7 +783,6 @@ root.addEventListener("click", (ev) => {
   else if (act === "validate") validate(true);
   else if (act === "save") save();
   else if (act === "run") run();
-  else if (act === "duplicate") duplicateWorkflow();
   else if (act === "delete") deleteSelection();
 });
 
@@ -838,7 +826,7 @@ function takePrefill() {
   } catch (_e) { return null; }
   if (!raw) return null;
   if (!CAN_WRITE) {
-    flash("The assistant prepared a workflow, but your role cannot create workflows here.", "err");
+    flash("Agent Ovid prepared a workflow, but your role cannot create workflows here.", "err");
     return null;
   }
   try { return JSON.parse(raw); } catch (_e) { return null; }
@@ -851,7 +839,7 @@ function applyPrefill(doc) {
   for (const st of Array.isArray(doc.steps) ? doc.steps.slice(0, 20) : []) {
     if (!st || typeof st.id !== "string" || !STEP_ID.test(st.id) || ids.has(st.id)) continue;
     if (typeof st.pipeline !== "string" || !PIPES[st.pipeline]) {
-      notes.push(`Step '${st.id}': pipeline '${String(st.pipeline || "")}' is not a saved config — add that step yourself.`);
+      notes.push(`Step '${st.id}': pipeline '${String(st.pipeline || "")}' does not exist. Add that step yourself.`);
       continue;
     }
     const ov = {};
@@ -859,7 +847,7 @@ function applyPrefill(doc) {
     for (const key of ["input_address", "output_address"]) {
       if (typeof o[key] !== "string" || !o[key]) continue;
       if (ADDRS[o[key]]) ov[key] = o[key];
-      else notes.push(`Step '${st.id}': address '${o[key]}' does not exist — pick one.`);
+      else notes.push(`Step '${st.id}': the location '${o[key]}' does not exist. Choose one.`);
     }
     if (Array.isArray(o.tables)) {
       const tables = o.tables.filter((t) => typeof t === "string" && /^[A-Za-z0-9_*]{1,64}$/.test(t));
@@ -893,15 +881,15 @@ function applyPrefill(doc) {
     if (s.trigger.type === "cron") s.trigger.cron = "0 2 * * *";
     if (s.trigger.type === "interval") s.trigger.interval_minutes = 60;
   });
-  if (state.name) $("[data-wf-title]").firstChild.textContent = state.name;
+  showName();
   const missing = (Array.isArray(doc.missing) ? doc.missing : [])
     .filter((m) => typeof m === "string" && m.length <= 160 && TEXT.test(m)).slice(0, 10);
   const box = $("[data-wf-prefill]");
   if (box) {
     const items = [...missing, ...notes];
-    box.innerHTML = "<strong>Pre-filled by the assistant (not saved).</strong> " +
+    box.innerHTML = "<strong>Agent Ovid filled this in. It is not saved.</strong> " +
       (items.length ? "Still to do:<ul>" + items.map((m) => `<li>${esc(m)}</li>`).join("") + "</ul>"
-        : "Review it, then Save.");
+        : "Check it, then save it.");
     box.hidden = false;
   }
   return true;

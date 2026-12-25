@@ -1,63 +1,73 @@
 ---
-title: Jobs & runs
-summary: Job history, the live run page (canvas, timeline, console) and health reports.
+title: Runs
+summary: The list of runs, a run's page with its live console, and health reports.
 audience: [user, researcher]
 ---
 
-## The Jobs page
+## The Runs page
 
-**Run → Runs** (`/runs`) is the full job history: drafts, queued,
-running and finished jobs. Filter by status, pipeline or text. Each row
-links to the run page.
+**Run → Runs** (`/runs`) lists every run: drafts, queued, running and
+finished ones. Search by name, or open **Filters** to choose a status or a
+pipeline. The rows of running runs update by themselves, and older runs load
+as you scroll. Click a row to open the run's page.
 
-## The run page
+## A run's page
 
-`/runs/<instance_id>` follows one job. It has these parts.
+`/runs/<instance_id>` follows one run. On the left is the list of runs, with
+filters for status and pipeline; click one to open it. On the right is the
+open run:
 
-### Status bar
+- its **name**, and the **flow**: input → engine → output. Each box opens
+  what it names;
+- the **console**. Its head names the run: pipeline, kind, folder, tables,
+  engine, input, output, and who submitted it. Below are every table on the
+  left and the details of each on the right, and at the foot the **Total
+  Elapsed Time**.
 
-The status bar shows the job state and its actions:
+The word **ovid2** at the top of the console has the colour of the run's
+state: green while it is running and once it succeeded, red when it failed,
+grey when it was cancelled. Point at it to read the state. The button beside
+it depends on the state:
 
-| Action | Available when | Does |
+| Button | Shown when | Does |
 | --- | --- | --- |
-| ▶ **Launch** | draft | queues the draft (pulses when the assistant prepared it) |
-| **Discard** | draft | deletes the draft |
-| **Cancel** | queued / running | stops the job (running jobs get SIGTERM) |
-| ▶ **Rerun** | finished | submits an identical job with a new instance id |
-| **Download export** | finished export job | downloads the exported file |
+| ▶ **Run** | the run is a draft | starts it |
+| ■ **Cancel run** | the run is queued or running | stops it (a running job gets SIGTERM) |
+| ▶ **Rerun** | the run is over | starts the same run again, as a new one |
 
-To **pause** a running job at the next table boundary (and resume it), use
-‖ / ▶ on its card in the [navigator](navigator.md#running-pausing-stopping) or
-`POST /api/v1/jobs/{id}/pause|resume` — see
+A draft also has *Discard the draft*. The icons above the details open the
+worker's log and the raw event log, the **report** of a health run, and the
+file of an **export**. The pipeline's name opens the saved pipeline.
+
+To **pause** a running run at the next table (and resume it), use ‖ / ▶ on
+its line in the [Navigator](navigator.md#running-pausing-stopping) or
+`POST /api/v1/jobs/{id}/pause|resume`. See
 [Pause and resume](../04-running-jobs/monitoring.md#pause-and-resume).
 
-Launch and rerun check the output first. If it already holds tables, an
-in-page dialog lists them and asks you to confirm; *Cancel* sends nothing.
+### When the output already holds tables
 
-### Live canvas
+**Run** and **Rerun** look at the output first. If it already holds tables,
+a window names them and asks **Overwrite the output?**. *Cancel* starts
+nothing and changes nothing. A run that you once allowed to replace its
+output does not ask again when you rerun it.
 
-The live canvas shows each table as a node with its stages. Stages light
-up as events arrive. Headline metrics: **elapsed**, current **stage**,
-**rows written**, **executors**. The canvas streams over Server-Sent Events
-from the run's event log, so it can catch up after a reconnect.
+### The console
 
-### Timeline
+The list on the left holds every table of the run, or every check of a
+health run, with its state and its time. The part on the right shows the
+stages, the fixes and any error of each table. It follows the running table
+until you pick one yourself; **Follow the running table** goes back.
 
-The timeline is a table of every CDM table: started and ended times,
-status, the stage it reached, fixes applied, and any error.
-
-### Console
-
-The console shows the raw log of the job's subprocess, with the tail
-first. It is the place to read a stack trace.
+The console reads the run's event log as it is written, so it catches up by
+itself after a lost connection.
 
 ## Health reports
 
-Health and DQ-check jobs add a **report** at
-`/runs/<instance_id>/report`. It shows each check's outcome (`pass`,
-`warn`, `fail`, `not_applicable`), its threshold and its metrics, grouped
-by part. See [Reading a health report](../05-data/reading-health-reports.md).
+Health and DQ checks runs have a **report** at
+`/runs/<instance_id>/report`. The checks are grouped by how they ended, the
+failed ones first. Open a check to see what it measured, the result and the
+limit. See [Reading a health report](../05-data/reading-health-reports.md).
 
 > [!NOTE]
-> Run pages need `view_runs` (viewer and above). Cancel and rerun need
+> A run's page needs `view_runs` (viewer and above). Cancel and rerun need
 > `submit_jobs`.

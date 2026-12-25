@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -106,10 +107,18 @@ def test_openapi_shape(web_client: object) -> None:
 
 @pytest.mark.unit
 def test_html_health_page(web_client: object) -> None:
-    """HTML health page renders with the check table."""
+    """The Health page lists every check, the ones with a problem first."""
     response = web_client.get("/health")  # type: ignore[attr-defined]
     assert response.status_code == 200
-    assert "Environment diagnostics" in response.text
+    assert '<span class="page-name">Health</span>' in response.text
+    rows = re.findall(r'data-check="([^"]+)"', response.text)
+    checks = web_client.get("/api/v1/health").json()["checks"]  # type: ignore[attr-defined]
+    assert sorted(rows) == sorted(c["name"] for c in checks)
+    order = ["critical", "error", "warning", "ok"]
+    found = [
+        order.index(s) for s in re.findall(r'<span class="badge severity-(\w+)"', response.text)
+    ]
+    assert found == sorted(found)
 
 
 @pytest.mark.unit
@@ -117,4 +126,6 @@ def test_html_runs_page(web_client: object) -> None:
     """HTML runs page renders (empty state)."""
     response = web_client.get("/runs")  # type: ignore[attr-defined]
     assert response.status_code == 200
-    assert "Jobs" in response.text
+    # The page is called what the menu calls it.
+    assert '<span class="page-name">Runs</span>' in response.text
+    assert "No runs yet" in response.text

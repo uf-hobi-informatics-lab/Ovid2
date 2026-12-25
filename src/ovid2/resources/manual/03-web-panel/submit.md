@@ -1,72 +1,59 @@
 ---
-title: Submit — the job builder
-summary: Build a job visually — pick a type and pipeline, an input and an output, set options, and submit.
+title: Run a pipeline
+summary: Start a run from one page — an input, a pipeline and an output, then the tables and stages.
 audience: [user]
 ---
 
-**Run → Run a pipeline** (`/submit`) is a graphical job builder. You need the
+**Run → Run a pipeline** (`/submit`) starts one run. You need the
 `submit_jobs` capability (pipeline operator or above).
 
-## Layout
+The page is a form with the flow at the top: **Input → Pipeline →
+Output**. Click a box to fill it in; a box that is not filled in yet says
+*Choose…*. Below the flow are the options that apply to what you chose.
 
-- **Navigator (left).** Four sections, one open at a time. A section closes
-  once you fill it in, and the next one opens.
-- **Job graph (right).** *Input → Pipeline → Output*. Nodes are grey and
-  dashed until you assign them, then turn green. Click a node to reopen
-  its section.
+## Pipeline
 
-## 1 · Job & pipeline
+| Field | What it is |
+| --- | --- |
+| **Type** | ETL, Analysis, DQ checks, Health, Copy or Move |
+| **Package** | the packages that have a pipeline of this type. A health run names its report instead |
+| **Name** | for Copy and Move: what the run is called in the list of runs |
+| **Engine** | what does the computing. Starts at the default in *Settings* |
 
-1. Pick a **job type** tile: ETL, Analysis, DQ checks, Health, Copy or
-   Move. Each tile shows how many saved pipelines of that type exist.
-2. Pick a **pipeline**. A package appears only under the job types that
-   have a saved pipeline referencing it. If none match, a *Create one →*
-   link opens the new-pipeline form.
+## Input and Output
 
-Health types also list the generic EDC labels, such as `pcornet_edc`.
-Copy and Move take a free-form job name. Changing the job type always
-clears the chosen pipeline.
-
-## 2 · Input and 3 · Output
-
-Both sections use the shared **location picker** (the same one as the
-pipeline editor, the new-pipeline wizard and the Run dialog):
+Both use the shared [location picker](index.md#input-and-output):
 
 - choose a **saved location** from the list, or
-- open a **storage account** in the tree and press **use** next to the
-  exact place: a folder (folder stores, the account root included), a
-  `DATABASE/SCHEMA` (warehouses: a database only opens, tables are not
-  listed), or a database file (Access).
+- open a **storage account** and press **Use** next to the exact place: a
+  folder (the root of the account included), a `DATABASE/SCHEMA` in a
+  warehouse, or a database file (Access).
 
-The picker only offers valid exact locations. Read-only storage is not
-offered for the Output. The chosen place shows as a chip at the top of the
-section.
+Read-only storage is not offered for the output.
 
-## 4 · Options (optional)
+## Options
 
-| Option | Applies to | Default |
+| Option | Applies to | Starts as |
 | --- | --- | --- |
-| Tables | ETL, Analysis, Copy/Move | `all` |
-| Stages (transformations) | ETL, Analysis | `all` |
-| Report cycle / checks | Health, DQ checks | the newest cycle |
-| Engine | all | `settings.defaults.engine` (`pyspark`) |
-| Workers | ETL, Analysis, Health, DQ checks on Spark engines | `settings.defaults.workers` (25) |
-| Strict CDM type check | Move | off |
-| *Advanced:* Snowflake ACCOUNT override | ETL, Analysis, Health, DQ checks on Snowpark | — |
-| *Advanced:* Mirror events to stderr | ETL, Analysis, Health, DQ checks | off |
-| *Advanced:* Extra bind mounts | Copy/Move | — |
+| Tables | ETL, Analysis, Copy, Move | *All of them* |
+| Stages | ETL, Analysis | all of them |
+| Report cycle, which checks | DQ checks, Health | the newest cycle, all of it |
+| *Advanced:* Workers | ETL, Analysis, Health, DQ checks on Spark engines | the default in *Settings* |
+| *Advanced:* Snowflake account | runs on Snowpark | the account of the engine |
+| *Advanced:* Stop when a column has another type | Move | off |
+| *Advanced:* Write every event as text too | ETL, Analysis, Health, DQ checks | off |
+| *Advanced:* More folders for the run | Copy, Move | none |
 
-Only the options that apply to the chosen job type and engine are shown;
-the rest are hidden. The chips under the graph show the current values,
-and highlight any you changed from the defaults.
+Only the options that apply to the chosen type and engine are shown.
 
-## Batch id and submit
+## Starting the run
 
-The read-only **Batch id** under the graph fills in from the chosen
-input: its full Data Space path. **Submit job** stays disabled until every
-node is green.
+The bar at the bottom names what is still missing. Click a name to go
+there. When nothing is missing, press **Run**.
 
-If the target already holds tables, you are asked to confirm the
-overwrite. See [Overwrite & batches](../04-running-jobs/overwrite-and-batches.md).
+If the output already holds tables, Ovid2 names them and asks before
+anything is written. See
+[Overwrite & batches](../04-running-jobs/overwrite-and-batches.md).
 
-After submitting, you land on the job's run page. See [Jobs & runs](jobs.md).
+After that you are on the [run's page](jobs.md). The run's *batch id* is the
+full Data Space path of the input; you never type it.

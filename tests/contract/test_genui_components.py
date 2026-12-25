@@ -30,11 +30,8 @@ _SRC = Path(__file__).resolve().parents[2] / "src" / "ovid2"
 _PARTIALS = _SRC / "web" / "templates" / "genui"
 _STATIC = _SRC / "web" / "static"
 
-#: Markup a partial may use: the shared card / help / table / form classes.
-_ALLOWED_CLASS = re.compile(
-    r"^(pl-[a-z-]+|is-[a-z]+|health-metric-[a-z]+|mono|small|button|primary|form-actions|"
-    r"flash|warn|error)$"
-)
+#: Markup a partial may use: the page kit's own classes.
+_ALLOWED_CLASS = re.compile(r"^(pg-[a-z-]+|is-[a-z]+|button|primary|flash|warning|error)$")
 
 
 def test_every_component_has_schema_partial_and_facts() -> None:
@@ -81,7 +78,7 @@ def test_partials_only_use_existing_markup() -> None:
             for cls in attr.split():
                 assert _ALLOWED_CLASS.match(cls), f"{path.name}: new class '{cls}'"
         for imp in re.findall(r'{%\s*import\s+"([^"]+)"', text):
-            assert imp in {"_cards.html", "_help.html", "_icons.html"}, f"{path.name}: {imp}"
+            assert imp in {"_page.html", "_help.html"}, f"{path.name}: {imp}"
 
 
 def test_genui_package_is_tier_neutral() -> None:

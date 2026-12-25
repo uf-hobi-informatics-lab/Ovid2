@@ -14,7 +14,7 @@
  */
 import { esc } from "/static/workflow_graph.js";
 
-const GROUP_LABEL = { all: "ALL of", any: "ANY of" };
+const GROUP_LABEL = { all: "All of these", any: "Any of these" };
 
 export class ConditionBuilder {
   /**
@@ -84,15 +84,15 @@ export class ConditionBuilder {
     const rows = items.map((c, i) => this._node(c, `${path}${path ? "." : ""}${key}.${i}`)).join("");
     return `<div class="wf-cond-group${negated ? " is-not" : ""}" data-path="${esc(path)}">` +
       `<div class="wf-cond-group-head">` +
-      `<label class="check small"><input type="checkbox" data-cond-act="not"${negated ? " checked" : ""}${dis}> NOT</label>` +
+      `<label class="check small"><input type="checkbox" data-cond-act="not"${negated ? " checked" : ""}${dis}> Not</label>` +
       `<select class="wf-cond-key" data-cond-act="key" aria-label="Combine tests"${dis}>` +
       `<option value="all"${key === "all" ? " selected" : ""}>${GROUP_LABEL.all}</option>` +
       `<option value="any"${key === "any" ? " selected" : ""}>${GROUP_LABEL.any}</option></select>` +
-      (path ? `<button type="button" class="icon-button small" data-cond-act="remove" data-assistant-control="off" title="Remove group" aria-label="Remove group"${dis}>&times;</button>` : "") +
+      (path ? `<button type="button" class="icon-button small" data-cond-act="remove" data-assistant-control="off" title="Remove the group" aria-label="Remove the group"${dis}>&times;</button>` : "") +
       `</div><div class="wf-cond-items">${rows}</div>` +
       (this.disabled ? "" :
-        `<div class="wf-cond-add"><button type="button" class="button small" data-cond-act="add-test" data-assistant-control="off">+ test</button>` +
-        `<button type="button" class="button small" data-cond-act="add-group" data-assistant-control="off">+ group</button></div>`) +
+        `<div class="wf-cond-add"><button type="button" class="button small" data-cond-act="add-test" data-assistant-control="off">Add a test</button>` +
+        `<button type="button" class="button small" data-cond-act="add-group" data-assistant-control="off">Add a group</button></div>`) +
       `</div>`;
   }
 
@@ -118,7 +118,7 @@ export class ConditionBuilder {
         const names = this.probes.map((p) => p.name).filter(Boolean);
         if (param && !names.includes(param)) names.push(param);
         paramHtml = `<select data-cond-act="param" aria-label="Probe"${dis}>` +
-          (names.length ? "" : `<option value="">(no probes on this step)</option>`) +
+          (names.length ? "" : `<option value="">No probes on this step</option>`) +
           names.map((n) => `<option value="${esc(n)}"${n === param ? " selected" : ""}>${esc(n)}</option>`).join("") + `</select>`;
       } else if (spec.param === "severity") {
         paramHtml = `<select data-cond-act="param" aria-label="Severity"${dis}>` +
@@ -144,14 +144,14 @@ export class ConditionBuilder {
       valueHtml = `<input type="text" class="mono" data-cond-act="list" data-allow-new value="${esc(v)}" placeholder="a, b, c" aria-label="Values"${dis}>`;
     }
     const cs = type !== "num" && type !== "bool" && arity !== 0
-      ? `<label class="check small" title="Match case"><input type="checkbox" data-cond-act="cs"${node.case_sensitive ? " checked" : ""}${dis}> Aa</label>` : "";
+      ? `<label class="check small"><input type="checkbox" data-cond-act="cs"${node.case_sensitive ? " checked" : ""}${dis}> Match case</label>` : "";
     const tip = spec && spec.help && window.Ovid2HelpTip ? window.Ovid2HelpTip.html(spec.help, spec.label) : "";
     return `<div class="wf-cond-leaf" data-path="${esc(path)}">` +
       `<select data-cond-act="field" aria-label="Field"${dis}>${this._fieldOptions(spec)}</select>${tip}${paramHtml}` +
       `<select data-cond-act="op" aria-label="Operator"${dis}>` +
       ops.map((o) => `<option value="${o}"${o === op ? " selected" : ""}>${esc(((this.cat.ops || {})[o] || {}).label || o)}</option>`).join("") +
       `</select>${valueHtml}${cs}` +
-      (this.disabled ? "" : `<button type="button" class="icon-button small" data-cond-act="remove" data-assistant-control="off" title="Remove test" aria-label="Remove test">&times;</button>`) +
+      (this.disabled ? "" : `<button type="button" class="icon-button small" data-cond-act="remove" data-assistant-control="off" title="Remove the test" aria-label="Remove the test">&times;</button>`) +
       `</div>`;
   }
 

@@ -1,56 +1,14 @@
 # Conformance fixture — data only (tests/integration/_conformance.py).
-dataset: pcornet_small
+dataset: edc_small
+note: Metric rows on the shared edc_small dataset; checked by hand against its rows, identical on PySpark and DuckDB.
 expected:
-  columns:
-  - source_table
-  - metric
-  - value_num
-  - value_str
-  - exception_flag
+  columns: [source_table, metric, value_num, value_str, exception_flag]
   rows:
-  - - ENCOUNTER
-    - CHILD_ROWS
-    - 2.0
-    - null
-    - false
-  - - ENCOUNTER
-    - ORPHAN_PCT
-    - 50.0
-    - null
-    - false
-  - - ENCOUNTER
-    - ORPHAN_ROWS
-    - 1.0
-    - null
-    - true
-tables:
-  provider:
-    columns:
-    - PROVIDERID
-    rows:
-    - - R1
-  encounter:
-    columns:
-    - ENCOUNTERID
-    - PATID
-    - PROVIDERID
-    - ADMIT_DATE
-    - ENC_TYPE
-    rows:
-    - - E1
-      - P1
-      - R1
-      - '2024-01-10'
-      - IP
-    - - E2
-      - P1
-      - R9
-      - '2024-01-11'
-      - AV
-    - - E3
-      - P2
-      - null
-      - '2024-01-12'
-      - AV
-note: "orphan PROVIDERID (null keys are not orphans) \u2014 expected = PySpark reference, identical on\
-  \ DuckDB when recorded"
+  - [DIAGNOSIS, ORPHAN_IDS, 1.0, null, true]
+  - [ENCOUNTER, ORPHAN_IDS, 1.0, null, true]
+  - [IMMUNIZATION, ORPHAN_IDS, 0.0, null, false]
+  - [MED_ADMIN, ORPHAN_IDS, 0.0, null, false]
+  - [OBS_CLIN, ORPHAN_IDS, 0.0, null, false]
+  - [OBS_GEN, ORPHAN_IDS, 0.0, null, false]
+  - [PRESCRIBING, ORPHAN_IDS, 0.0, null, false]
+  - [PROCEDURES, ORPHAN_IDS, 0.0, null, false]

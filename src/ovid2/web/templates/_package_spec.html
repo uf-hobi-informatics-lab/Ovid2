@@ -1,0 +1,37 @@
+{#
+  One formatter or one mapper of a package — an item page (rule U4), shared by
+  formatter_detail.html and mapper_detail.html (``noun``). A YAML file is
+  edited here or in the package builder; a Python one is changed on the server.
+#}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% set editable = spec.source_kind == "yaml" %}
+{% set package = "/pipeline-packages/" ~ spec.pipeline %}
+{% set url = package ~ "/" ~ noun ~ "s/" ~ spec.table %}
+<section class="page">
+  {% call page.header(spec.table ~ " " ~ noun, parent=spec.pipeline, parent_url=package, item=True,
+                      badge="" if editable else page.badge("Read-only", "is-off"),
+                      help_text="" if editable else "It is written in Python, so it is changed in its file on the server.") %}
+    {% if editable %}
+    {% call page.menu("More for the " ~ spec.table ~ " " ~ noun, item=spec.table) %}
+      {{ page.menu_link("Edit as a form", package ~ "/builder?table=" ~ (spec.table | urlencode) ~ "&doc=" ~ noun, "sliders") }}
+      {{ page.menu_post("Delete", url ~ "/delete", "trash", danger=True,
+                        confirm="Delete the " ~ spec.table ~ " " ~ noun ~ " of " ~ spec.pipeline ~ "?") }}
+    {% endcall %}
+    {% endif %}
+    <a href="/navigator?p={{ spec.pipeline | urlencode }}&t={{ spec.table | urlencode }}" class="button">{{ icons.icon("navigator", size=16) }} Open in Navigator</a>
+    {% if editable %}<a href="{{ url }}/edit" class="button primary">{{ icons.icon("edit", size=16) }} Edit</a>{% endif %}
+  {% endcall %}
+
+  {% call page.facts() %}
+    {{ page.fact("Table", spec.table) }}
+    {% if spec.adapter %}{{ page.fact("Reads its input as", spec.adapter | label) }}{% endif %}
+    {{ page.fact("Written in", "YAML" if editable else "Python") }}
+    {{ page.fact("Lines", spec.raw_text.splitlines() | length) }}
+  {% endcall %}
+
+  {% call page.section("Source") %}
+  {{ page.kv([("File", spec.path)]) }}
+  <pre class="code-preview"><code>{{ spec.raw_text }}</code></pre>
+  {% endcall %}
+</section>

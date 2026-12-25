@@ -7,8 +7,8 @@ exists so LLM callers can discover the data-health capability by name.
 
 The route through the web server is ``POST /api/v1/runs`` with
 ``kind='health'``. The run reads the CDM tables at ``input_address`` as
-they are (no formatter/mapper/fixer chain), writes a durable
-``dcq_results`` metric-row table to ``output_address``, and drops a JSON
+they are (no formatter/mapper/fixer chain), writes durable
+``dcq_results`` / ``dcq_characterization`` tables to ``output_address``, and drops a JSON
 report artifact the viewer renders at ``/runs/{instance_id}/report``.
 """
 
@@ -60,7 +60,7 @@ class SubmitHealthArgs(BaseModel):
     output_address: str = Field(
         "",
         description=(
-            "Saved address for the durable dcq_results table. Leave blank and "
+            "Saved address for the durable results tables. Leave blank and "
             "use output_connection + output_location to select at run time."
         ),
     )
@@ -113,7 +113,16 @@ class SubmitHealthArgs(BaseModel):
     )
     prev_input_address: str | None = Field(
         None,
-        description="Prior-refresh input address for the freshness / volume-trend panel.",
+        description=(
+            "Previous refresh to compare with: an address holding its CDM tables "
+            "or its saved check results."
+        ),
+    )
+    as_of: str | None = Field(
+        None,
+        description=(
+            "Query date YYYY-MM-DD (default: today); sets the lookback and the recent months."
+        ),
     )
     cdm: str | None = Field(
         None, description="CDM name (defaults to the pipeline's CDM when omitted)."
@@ -135,8 +144,8 @@ TOOL_NAME = "submit_health"
 TOOL_DESCRIPTION = (
     "Enqueue an ``ovid2 health`` data-health run — the PCORnet EDC / "
     "Data Curation Query checks plus Ovid2-native health panels. Reads "
-    "the CDM tables at input_address, writes a durable dcq_results table "
-    "to output_address, and produces a navigable report at "
+    "the CDM tables at input_address, writes durable results tables "
+    "(dcq_results, dcq_characterization) to output_address, and produces a navigable report at "
     "/runs/{instance_id}/report. Returns the job_id and instance_id."
 )
 ARGS_MODEL = SubmitHealthArgs

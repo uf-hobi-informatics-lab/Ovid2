@@ -34,6 +34,7 @@ from typing import Any
 from ovid2.config import paths as xdg_paths
 from ovid2.reports.artifacts import analysis_artifact_path, read_analysis_records
 from ovid2.reports.sources import ADAPTERS, SourceError, describe_source, validate_source
+from ovid2.run_kinds import get_kind
 from ovid2.web import db as web_db
 from ovid2.workspaces import active_workspace, is_default
 
@@ -47,6 +48,7 @@ __all__ = [
     "get_source",
     "ingest_for_instance",
     "list_kinds",
+    "list_results",
     "list_sources",
     "sources_dir",
     "store_source",
@@ -126,7 +128,8 @@ def store_source(doc: dict[str, Any], *, actor: str) -> dict[str, Any]:
 
 
 def _row_to_dict(row: Any) -> dict[str, Any]:
-    out = {k: row[k] for k in row.keys() if k not in ("summary_json", "file_name")}  # noqa: SIM118 sqlite3.Row
+    hidden = ("summary_json", "file_name", "job_args")
+    out = {k: row[k] for k in row.keys() if k not in hidden}  # noqa: SIM118 sqlite3.Row
     with contextlib.suppress(ValueError):
         out.update(json.loads(row["summary_json"] or "{}"))
     return out
@@ -201,6 +204,112 @@ _LIST_WHERE = (
 )
 
 
+#: What a report is made from first, when a run left several kinds.
+RESULT_ORDER: tuple[str, ...] = ("edc", "health", "analysis", "health_trend", "run_summary")
+
+
+def _rank(kind: str) -> int:
+    return RESULT_ORDER.index(kind) if kind in RESULT_ORDER else len(RESULT_ORDER)
+
+
+def _result(rows: list[Any]) -> dict[str, Any]:
+    """Describe the sources one run left (or one trend) as one result."""
+    sources = sorted((_row_to_dict(r) for r in rows), key=lambda s: _rank(s["kind"]))
+    first, job = sources[0], rows[0]
+    kinds = {s["kind"] for s in sources}
+    extra: dict[str, Any] = {}
+    with contextlib.suppress(ValueError):
+        loaded = json.loads(job["job_args"] or "{}")
+        extra = loaded if isinstance(loaded, dict) else {}
+    path = next((str(s["batch_id"]) for s in sources if s.get("batch_id")), "")
+    if first["instance_id"] is None:
+        run_kind, label, where = "", ADAPTERS[first["kind"]].label, ""
+        name = first["title"]
+    else:
+        # A run started outside the panel has no job: its sources tell the kind.
+        found = {"edc": "dq_checks", "health": "health", "analysis": "analysis"}
+        run_kind = str(extra.get("kind") or "")
+        if not run_kind:
+            run_kind = (
+                "etl" if job["job_args"] else next((found[k] for k in found if k in kinds), "")
+            )
+        spec = get_kind(run_kind) if run_kind else None
+        label = spec.label if spec else "Run"
+        # The storage account says little: the folder below it names the data.
+        where = str(
+            extra.get("config") or path.partition("/")[2] or path or first["pipeline"] or ""
+        )
+        name = f"{label}, {where}" if where else label
+    missing = [
+        a.missing_note
+        for a in ADAPTERS.values()
+        if run_kind in a.expected_from and a.kind not in kinds
+    ]
+    return {
+        "result_id": first["instance_id"] or first["source_id"],
+        "instance_id": first["instance_id"],
+        "name": name,
+        "path": path,
+        "pipeline": first["pipeline"],
+        "run_kind": run_kind,
+        "kind_label": label,
+        "generated_at": max(s["generated_at"] or s["ingested_at"] for s in sources),
+        "sources": [
+            {
+                "source_id": s["source_id"],
+                "kind": s["kind"],
+                "title": s["title"],
+                "recommended_templates": s.get("recommended_templates") or [],
+            }
+            for s in sources
+        ],
+        "missing": missing,
+    }
+
+
+def list_results(
+    *,
+    kind: str | None = None,
+    instance_id: str | None = None,
+    q: str | None = None,
+    limit: int = 500,
+) -> dict[str, Any]:
+    """Return the sources grouped by the run that left them, newest first.
+
+    Args:
+        kind: Only results that hold a source of this kind.
+        instance_id: Only the result of this run.
+        q: Words that all occur in the name, path, pipeline or run id.
+        limit: Maximum results to return (clamped to 500).
+
+    Returns:
+        ``{"total": n, "results": [...]}``. A trend belongs to no single run
+        and is a result of its own.
+    """
+    web_db.ensure_schema()
+    with web_db.connect() as conn:
+        rows = conn.execute(
+            "SELECT s.*, (SELECT j.extra_args_json FROM web_jobs j WHERE j.instance_id = s.instance_id "
+            "AND j.workspace_id = s.workspace_id LIMIT 1) AS job_args "
+            "FROM web_report_sources s WHERE s.workspace_id = ? AND (? IS NULL OR s.instance_id = ?)",
+            (active_workspace(), instance_id, instance_id),
+        ).fetchall()
+    groups: dict[str, list[Any]] = {}
+    for row in rows:
+        groups.setdefault(row["instance_id"] or row["source_id"], []).append(row)
+    words = (q or "").lower().split()
+    found = []
+    for group in groups.values():
+        out = _result(group)
+        text = f"{out['name']} {out['path']} {out['pipeline']} {out['result_id']}".lower()
+        if kind and all(s["kind"] != kind for s in out["sources"]):
+            continue
+        if all(w in text for w in words):
+            found.append(out)
+    found.sort(key=lambda r: str(r["generated_at"]), reverse=True)
+    return {"total": len(found), "results": found[: max(1, min(int(limit), 500))]}
+
+
 def get_source(source_id: str) -> dict[str, Any]:
     """Return the full source document (with rows)."""
     if not _SOURCE_ID_RE.match(source_id or ""):
@@ -242,6 +351,15 @@ def _ingest_health(instance_id: str, actor: str) -> dict[str, Any] | None:
     if report is None:
         return None
     return store_source(ADAPTERS["health"].build(report, key=instance_id), actor=actor)
+
+
+def _ingest_edc(instance_id: str, actor: str) -> dict[str, Any] | None:
+    from ovid2.web.services import health_report_svc
+
+    report = health_report_svc.get_report(instance_id)
+    if report is None or not (report.get("characterization") or {}).get("complete"):
+        return None
+    return store_source(ADAPTERS["edc"].build(report, key=instance_id), actor=actor)
 
 
 def _ingest_analysis(instance_id: str, actor: str, meta: dict[str, Any]) -> dict[str, Any] | None:
@@ -305,6 +423,7 @@ def ingest_for_instance(
     stored: list[dict[str, Any]] = []
     steps: tuple[Callable[[], dict[str, Any] | None], ...] = (
         lambda: _ingest_health(instance_id, actor),
+        lambda: _ingest_edc(instance_id, actor),
         lambda: _ingest_analysis(instance_id, actor, meta),
         lambda: _ingest_run_summary(instance_id, actor, meta),
     )

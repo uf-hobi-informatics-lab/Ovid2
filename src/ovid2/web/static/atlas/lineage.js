@@ -69,36 +69,34 @@ export function fieldBlast(L, field) {
 
 /* Render the lanes of ``p``/``t`` into ``host``. ``health`` = failed checks of this table. */
 export async function drawLanes(host, p, t, { health = [], canWrite = false, onOpenStep } = {}) {
-  host.innerHTML = '<p class="atl-loading small">loading lineage of ' + esc(t) + "…</p>";
+  host.innerHTML = '<p class="atl-loading">Reading the fields of ' + esc(t) + "…</p>";
   let L;
   try { L = await tableLineage(p, t); } catch (err) { host.innerHTML = '<p class="flash error">' + esc(err.message) + "</p>"; return; }
   const byId = Object.fromEntries(L.steps.map((s) => [s.id, s]));
   const cols = STAGES;
-  const grid = "minmax(9rem, 13rem) " + cols.map(() => "minmax(7rem, 1fr)").join(" ");
   const wide = L.table_steps.map((id) => byId[id]).filter(Boolean);
-  const head = '<div class="nv-lane nv-lane-head" style="grid-template-columns:' + grid + '"><div class="nv-lane-name">field</div>' +
-    cols.map((s) => '<div class="nv-lane-stage is-' + s + '">' + s + ' <span class="nv-badge">' + (L.stage_summary[s] ? L.stage_summary[s].count : 0) + "</span></div>").join("") + "</div>";
-  const band = wide.length ? '<div class="nv-lane nv-lane-band" style="grid-template-columns:' + grid + '"><div class="nv-lane-name">table-wide ' + tip("Steps that act on whole rows or the table's shape: dedup, joins, row filters, reshapes.") + "</div>" +
+  const head = '<div class="nv-lane nv-lane-head"><div class="nv-lane-name">Field</div>' +
+    cols.map((s) => '<div class="nv-lane-stage is-' + s + '">' + esc(window.Ovid2Words.label(s)) + ' <span class="nv-badge">' + (L.stage_summary[s] ? L.stage_summary[s].count : 0) + "</span></div>").join("") + "</div>";
+  const band = wide.length ? '<div class="nv-lane nv-lane-band"><div class="nv-lane-name">Whole table ' + tip("Steps that act on whole rows or on the shape of the table: removing duplicates, joins, row filters.") + "</div>" +
     cols.map((st) => '<div class="nv-lane-cell">' + wide.filter((s) => s.stage === st).map((s) => chipHtml(s, "")).join("") + "</div>").join("") + "</div>" : "";
   const udf = canWrite && L.editable;
   const rows = L.fields.map((f) => {
     const steps = f.steps.map((id) => byId[id]).filter(Boolean);
-    const status = f.status !== "ok" ? '<span class="nv-flag is-' + (f.status === "extra" ? "info" : "warn") + '">' + esc(f.status) + "</span>" : "";
-    return '<div class="nv-lane nv-lane-field" style="grid-template-columns:' + grid + '" data-lane="' + esc(f.name) + '">' +
+    const status = f.status !== "ok" ? '<span class="nv-flag is-' + (f.status === "extra" ? "info" : "warn") + '">' + esc(window.Ovid2Words.label(f.status)) + "</span>" : "";
+    return '<div class="nv-lane nv-lane-field" data-lane="' + esc(f.name) + '">' +
       '<div class="nv-lane-name"><button type="button" class="nv-field-link mono" data-assistant-control="lineage-field" data-assistant-label="Trace a field" data-assistant-item="' + esc(f.name) + '" data-field-name="' + esc(f.name) + '">' + esc(f.name) + "</button>" +
       (f.is_key ? '<span class="nv-flag">key</span>' : "") + status +
-      (udf ? '<button type="button" class="nv-udf-add" data-assistant-control="off" data-udf-field="' + esc(f.name) + '" title="Apply a UDF to ' + esc(f.name) + '">+ƒ</button>' : "") + "</div>" +
+      (udf ? '<button type="button" class="nv-udf-add" data-assistant-control="off" data-udf-field="' + esc(f.name) + '" title="Add a transform to ' + esc(f.name) + '">+ƒ</button>' : "") + "</div>" +
       cols.map((st) => '<div class="nv-lane-cell">' + steps.filter((s) => s.stage === st).map((s) => chipHtml(s, f.name)).join("") + "</div>").join("") + "</div>";
   }).join("");
   const healthHtml = health.length ? '<div class="atl-health-list small">' + health.map((h) =>
     '<span class="atl-badge is-health sev-' + esc(h.severity) + '" title="' + esc((h.remediation && h.remediation.hint) || "") + '">✚ ' + esc(h.check_id) + " · " + esc(h.name || "") + " · " + h.exceptions + "</span>" +
-    ((h.remediation && h.remediation.fixers || []).length ? ' <button type="button" class="button small" data-assistant-control="off" data-remediate="fixers" title="Open the fix chain">fix: ' + esc(h.remediation.fixers.join(", ")) + "</button>" : "")).join(" ") + "</div>" : "";
+    ((h.remediation && h.remediation.fixers || []).length ? ' <button type="button" class="button" data-assistant-control="off" data-remediate="fixers" title="Open the fixes">Fix: ' + esc(h.remediation.fixers.join(", ")) + "</button>" : "")).join(" ") + "</div>" : "";
   host.innerHTML = '<div class="nv-lanes-wrap"><div class="nv-lanes-tools">' +
-    '<span class="mono">' + esc(p) + " · " + esc(t) + "</span>" +
-    (udf ? '<button type="button" class="button small" data-assistant-control="off" data-udf-table>+ UDF for ' + esc(t) + "</button>" : "") +
-    (L.editable ? "" : '<span class="nv-flag">read-only port</span>') +
+    (udf ? '<button type="button" class="button" data-assistant-control="off" data-udf-table>Add a transform</button>' : "") +
+    (L.editable ? "" : '<span class="badge is-off">Read only</span>') +
     (L.warnings.length ? '<span class="flash error small">' + esc(L.warnings.join("; ")) + "</span>" : "") +
-    tip("Hover a field to see everything downstream of it (its blast radius). Click a chip to open the YAML that defines it.") +
+    tip("Point at a field to see everything that depends on it. Click a step to open what defines it.") +
     "</div>" + healthHtml +
     '<div class="nv-lanes" role="table" aria-label="Field lanes">' + head + band + rows + "</div></div>";
   host.onclick = async (e) => {
@@ -107,7 +105,9 @@ export async function drawLanes(host, p, t, { health = [], canWrite = false, onO
     const udfF = e.target.closest("[data-udf-field]");
     const udfT = e.target.closest("[data-udf-table]");
     if (udfF || udfT) {
-      const mod = await import("/static/udf_dialog.js");
+      // The window's pickers read the columns from the package's inspection.
+      const [mod, ins] = await Promise.all([import("/static/udf_dialog.js"), inspection(p).catch(() => null)]);
+      setContext({ pipeline: p, canWrite, inspection: ins });
       mod.openUdfDialog({ pipeline: p, table: t, field: udfF ? udfF.dataset.udfField : "", lineage: L });
       return;
     }
@@ -148,12 +148,13 @@ DOCS.source = {
 export function docFor(s, p) {
   const ref = s.source_ref || {};
   switch (s.source_doc) {
-    case "formatter": return ["formatter", { table: ref.table, label: ref.table + " · formatter" }];
-    case "mapper": return ["mapper", { table: ref.table, label: ref.table + " · mapper" }];
-    case "fixers": return ["fixers", { table: ref.table, label: (ref.table || "") + " · fix chain" }];
-    case "assignments": return ["assignments", { table: ref.table, label: (ref.table === "*" ? "every table" : ref.table) + " · transforms" }];
-    case "transform": return ["transform", { scope: ref.scope === "pipeline" || ref.scope === "pipeline_py" ? "pipeline" : ref.scope, name: ref.name, label: ref.name + " (" + ref.scope + ")" }];
-    case "settings": return ["settings", { label: "pipeline settings" }];
+    // The same names as in the package builder (spec_builder.js).
+    case "formatter": return ["formatter", { table: ref.table, label: "Format of " + ref.table }];
+    case "mapper": return ["mapper", { table: ref.table, label: "Map of " + ref.table }];
+    case "fixers": return ["fixers", { table: ref.table, label: ref.table ? "Fixes of " + ref.table : "Fixes per table" }];
+    case "assignments": return ["assignments", { table: ref.table, label: "Transforms of " + (ref.table === "*" ? "every table" : ref.table) }];
+    case "transform": return ["transform", { scope: ref.scope === "pipeline" || ref.scope === "pipeline_py" ? "pipeline" : ref.scope, name: ref.name, label: ref.name }];
+    case "settings": return ["settings", { label: "Settings" }];
     case "file": case "vendor_file": case "cdm_mapper": return ["source", { pipeline: p, path: ref.path, label: s.label }];
     default: return null;
   }
@@ -232,7 +233,7 @@ async function showCode(host, p, path, stepPath, note) {
  */
 export async function openStepDoc(host, s, p, { canWrite, editable }) {
   const spec = docFor(s, p);
-  if (!spec) { host.innerHTML = '<p class="empty">Nothing to open for this step.</p>'; return; }
+  if (!spec) { host.innerHTML = '<p class="pg-none">This step has nothing of its own to open.</p>'; return; }
   if (spec[0] === "source" && /\.py$/.test(spec[1].path || "")) { await showCode(host, p, spec[1].path, s.step_path, s.note); return; }
   const ep = editorPanel();
   let ins;

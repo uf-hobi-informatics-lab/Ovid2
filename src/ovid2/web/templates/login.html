@@ -9,7 +9,7 @@
 
   Context:
     providers             — list of EnabledProvider(key, display_name)
-    breakglass_configured — bool; render the break-glass form when True
+    breakglass_configured — bool; render the emergency (break-glass) form when True
     next                  — validated local redirect target (safe)
     error                 — optional error string to surface
     no_admin_configured   — bool; when True, warn that no admin exists and
@@ -42,45 +42,38 @@
 
       {% if no_admin_configured %}
         <p class="flash error" role="alert">
-          No administrator is configured yet. Set
-          <code>bootstrap_admin_emails</code> in <code>settings.auth</code>
-          (then sign in with that email) or run
-          <code>ovid2 web grant-admin</code> to promote a user.
+          There is no administrator yet. On the server, run
+          <code>ovid2 web grant-admin</code>, or add your email to
+          <code>bootstrap_admin_emails</code> in the settings and sign in.
         </p>
       {% endif %}
 
       {% if providers %}
         <div class="login-providers">
           {% for p in providers %}
-            <a class="button primary block"
-               href="/login/{{ p.key }}?next={{ next | urlencode }}">
-              Continue with {{ p.display_name }}
-            </a>
+            <a class="button primary" href="/login/{{ p.key }}?next={{ next | urlencode }}">Continue with {{ p.display_name }}</a>
           {% endfor %}
         </div>
       {% else %}
-        <p class="flash error">
-          No identity providers are configured. An administrator must enable
-          at least one OIDC provider in <code>settings.auth.providers</code>.
+        <p class="flash error" role="alert">
+          No sign-in service is set up. An administrator adds one under
+          <code>auth.providers</code> in the settings.
         </p>
       {% endif %}
 
       {% if breakglass_configured %}
-        {% if providers %}<hr class="login-sep" aria-hidden="true">{% endif %}
-        <details class="login-breakglass"{% if not providers %} open{% endif %}>
-          <summary data-assistant-control="off">Break-glass admin sign-in</summary>
-          <form data-assistant-form="off" action="/login/breakglass" method="post" class="login-form">
+        <details class="login-more"{% if not providers or error %} open{% endif %}>
+          <summary data-assistant-control="off">Emergency sign-in</summary>
+          <form data-assistant-form="off" action="/login/breakglass" method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="{{ next }}">
-            <label for="bg-password">Break-glass password</label>
-            <input type="password" id="bg-password" name="password"
-                   autocomplete="current-password" required>
-            <button type="submit" class="button block">Sign in</button>
+            <div class="pg-field">
+              <div class="pg-field-label"><label for="bg-password">Emergency password</label></div>
+              <input type="password" id="bg-password" name="password" autocomplete="current-password" required>
+            </div>
+            <p class="pg-note">Only when the usual sign-in is down.</p>
+            <button type="submit" class="button{{ ' primary' if not providers }}">Sign in</button>
           </form>
-          <p class="note small">
-            Sealed local-admin fallback. Use only when the identity provider
-            is unavailable.
-          </p>
         </details>
       {% endif %}
     </section>

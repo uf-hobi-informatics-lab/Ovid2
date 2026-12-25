@@ -9,13 +9,13 @@ Each saved pipeline config has one **trigger**. The **worker**
 
 | Trigger | Fires | Settings |
 | --- | --- | --- |
-| `manual` | only when someone clicks **run**, or calls the API | — |
+| `manual` | only when someone presses ▶, or calls the API | — |
 | `cron` | on a crontab schedule | `cron`, e.g. `0 2 * * 1-5` (02:00 on weekdays) |
 | `interval` | every *N* minutes after the last fire | `interval_minutes` ≥ 1 |
 | `watch` | once per **new child folder or schema** under the input | `watch_min_wait_minutes` (debounce) |
 
 Cron expressions are validated with `croniter` when you save. The
-Pipelines page shows each config's last and next fire times.
+Pipelines page shows what starts each pipeline and when it starts next.
 
 ## Watch triggers
 
@@ -37,8 +37,8 @@ Rules:
 
 - The input must be bound (not open), and its storage type must support
   listing.
-- A watch config writes to one fixed output. Tick **Runs may overwrite
-  existing output data** (`allow_overwrite`), or the second batch stops at
+- A watch config writes to one fixed output. Tick **Replace what is
+  in the output** (`allow_overwrite`), or the second batch stops at
   the overwrite gate.
 - `watch_min_wait_minutes` stops the worker re-scanning the same input
   more often than that.

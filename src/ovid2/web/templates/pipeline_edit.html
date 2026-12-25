@@ -1,214 +1,136 @@
 {% extends "base.html" %}
-{% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
 {% import "_form.html" as form with context %}
+{% import "_run_fields.html" as run_fields with context %}
 {% import "_io.html" as io %}
-{% block title %}{{ 'New pipeline' if mode == 'new' else 'Edit pipeline ' + name }} &mdash; Ovid2{% endblock %}
+{% block title %}Edit {{ name }} &mdash; Ovid2{% endblock %}
 {% block content %}
 {#
-  Pipeline editor. UI rules (AGENTS.md):
-    U1 — rows carry data-show-* attributes; static/field_visibility.js shows
-         only the fields the chosen kind / engine / trigger uses (driven by
-         the run-kind registry flags in the #kind-flags island).
-    U2 — engine, CDM, tables, stages and trigger are selects / checkboxes.
-    U3 — explanations sit under "?" tips.
-#}
-{% set stages = transformation_stages or ["format", "deduplicate", "transform", "map", "fix"] %}
-{% set cur_tx = pipeline_config.transformations or ["all"] %}
-{% set cur_tables = pipeline_config.tables or [] %}
-<section class="page form-page">
-  {{ form.page_head(('New pipeline' if mode == 'new' else 'Edit pipeline: ' ~ name),
-                    back_url="/pipelines", back_label="all pipelines", error=error) }}
+  Edit pipeline — a form page (rule U4) with the same flow and fields as New
+  pipeline, plus what New pipeline takes from the template.
 
-  <form data-assistant-form method="post"
-        action="{% if mode == 'new' %}/pipelines{% else %}/pipelines/{{ name }}{% endif %}"
-        class="edit-form" data-visibility-root data-kind="{{ pipeline_config.kind }}">
+  static/pipeline_edit.js says what is missing; static/field_visibility.js
+  shows only what the chosen type, engine and start use (rule U1, the
+  run-kind registry flags). Without JavaScript every part shows.
+#}
+{% set cfg = pipeline_config %}
+{% set input_open = not cfg.input_address %}
+{% set output_open = not cfg.output_address %}
+{% set named = cfg.tables | reject("equalto", "all") | list %}
+<section class="page form-page" id="pipeline-edit" data-kind="{{ cfg.kind }}" data-visibility-root>
+  {{ form.page_head("Edit " ~ name, parent="Pipelines", back_url="/pipelines", item=True, error=error) }}
+
+  <form method="post" action="/pipelines/{{ name }}" class="edit-form" id="edit-pipeline-form" data-assistant-form data-keep-typed>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-    {% call form.section("Basics", icon="pipelines") %}
-    {% if mode == 'new' %}
-      <div class="form-row">
-        <label for="name">Name</label>
-        <input type="text" id="name" name="name" required pattern="[A-Za-z0-9._-]+"
-               placeholder="e.g. demo_nightly">
-      </div>
-    {% else %}
-      {{ form.rename_row(name, "the workflows that run it") }}
-    {% endif %}
+    <div class="pg-flow" role="group" aria-label="Flow">
+      {{ form.flow_side("input", "Input", value=cfg.input_address | location, at_run_time=input_open) }}
+      {{ page.flow_arrow() }}
+      {% call page.flow_field("Engine", "cpu", for_id="engine") %}
+      <select id="engine" name="engine">{{ run_fields.engine_options(engines, engine_types, engine_families, chosen=cfg.engine) }}</select>
+      {% endcall %}
+      {{ page.flow_arrow() }}
+      {{ form.flow_side("output", "Output", value=cfg.output_address | location, at_run_time=output_open) }}
+    </div>
+    {% call form.flow_panel("input", "Input", help_text=run_fields.side_help("input"), open_field="input_open", at_run_time=input_open) %}
+      {{ io.address("input", "input_address", cfg.input_address) }}
+    {% endcall %}
+    {% call form.flow_panel("output", "Output", help_text=run_fields.side_help("output"), open_field="output_open", at_run_time=output_open) %}
+      {{ io.address("output", "output_address", cfg.output_address) }}
+    {% endcall %}
 
-    <div class="form-row">
-      <label for="kind">Pipeline type
-        {% call help.tip_block(label="Pipeline types") %}
-          <span class="help-tip-list">
-          {% for k in kind_choices %}<span><strong>{{ k.label }}</strong> &mdash; {{ k.description }}</span>{% endfor %}
-          </span>
-        {% endcall %}
-      </label>
+    {% call form.section("Basics") %}
+    {% call form.fields() %}
+      {{ form.name_field(name, refs="the workflows that run it") }}
+
+      {% call form.field("Type", for_id="kind", help_text=run_fields.type_help(kind_choices)) %}
       <select id="kind" name="kind">
         {% for k in kind_choices %}
-          <option value="{{ k.name }}" {% if pipeline_config.kind == k.name %}selected{% endif %}>{{ k.label }}</option>
+        <option value="{{ k.name }}" title="{{ k.description }}"{{ " selected" if k.name == cfg.kind }}>{{ k.label }}</option>
         {% endfor %}
       </select>
-    </div>
-    <div class="form-row" id="cdm-row" data-show-kind-flag="uses_cdm">
-      <label for="cdm">CDM {{ help.tip("Leave on auto to resolve the CDM from the package's pipeline_settings.") }}</label>
+      {% endcall %}
+
+      <input type="hidden" name="pipeline" value="{{ cfg.pipeline }}">
+      {% if has_package %}
+      {{ form.fixed_field("Package", cfg.pipeline, help_text="A pipeline keeps its package. To use another one, make a new pipeline.") }}
+      {% endif %}
+
+      {% call form.field("Data model", for_id="cdm", help_text="The tables and columns the pipeline writes or checks. Auto takes the package's.",
+                         attrs={"id": "cdm-row", "data-show-kind-flag": "uses_cdm"}) %}
       <select id="cdm" name="cdm">
-        <option value="">(auto — from pipeline_settings)</option>
-        {% for c in cdms %}
-          <option value="{{ c }}" {% if pipeline_config.cdm == c %}selected{% endif %}>{{ c }}</option>
-        {% endfor %}
+        <option value="">Auto{% if auto_cdm %} ({{ auto_cdm }}){% endif %}</option>
+        {% for c in cdms %}<option value="{{ c }}"{{ " selected" if c == cfg.cdm }}>{{ c }}</option>{% endfor %}
       </select>
-    </div>
-    <div class="form-row" id="input-cdm-row" data-show-kind-flag="uses_cdm">
-      <label for="input_cdm">Input CDM {{ help.tip("The data model this pipeline reads, e.g. omop_5_3 for an OMOP to PCORnet conversion. Auto uses the package's INPUT_CDM setting.") }}</label>
+      {% endcall %}
+
+      {% call form.field("Reads data model", for_id="input_cdm", help_text="The data model of the input, when it is another one than the pipeline writes. Auto takes the package's.",
+                         attrs={"id": "input-cdm-row", "data-show-kind-flag": "uses_cdm"}) %}
       <select id="input_cdm" name="input_cdm">
-        {% set stored_in = pipeline_config.input_cdm if pipeline_config.input_cdm != package_input_cdm else None %}
-        <option value="">(auto — {{ package_input_cdm or "same as CDM" }})</option>
-        {% for c in cdms %}
-          <option value="{{ c }}" {% if stored_in == c %}selected{% endif %}>{{ c }}</option>
-        {% endfor %}
+        {% set stored = cfg.input_cdm if cfg.input_cdm != package_input_cdm else none %}
+        <option value="">Auto ({{ package_input_cdm or "the same" }})</option>
+        {% for c in cdms %}<option value="{{ c }}"{{ " selected" if c == stored }}>{{ c }}</option>{% endfor %}
       </select>
-    </div>
+      {% endcall %}
 
-    <div class="form-row" data-show-kind-flag="package_required|health_selection">
-      <label for="pipeline">Pipeline package {{ help.tip("Bound to the pipeline at creation; not re-pointable here.") }}</label>
-      <input type="text" id="pipeline" value="{{ pipeline_config.pipeline }}" readonly class="mono">
-    </div>
-    <input type="hidden" name="pipeline" value="{{ pipeline_config.pipeline }}">
-
-    {% endcall %}
-
-    {% call form.section("Input", icon="folder", help_text="Where the run reads from: an exact location in a storage account.") %}
-    <div class="form-row">
-      <label>Input</label>
-      {{ io.address("input", "input_address", pipeline_config.input_address, allow_open=True) }}
-    </div>
-
-    {% endcall %}
-
-    {% call form.section("What to run", icon="table", attrs='data-show-kind-flag="tables_mode=all|tables_mode=explicit|uses_transformations"') %}
-    {# Tables — etl/analysis pick from the pipeline's CDM roster (or all);
-       copy/move name source tables (no ``all``; blank = choose at run time). #}
-    <div class="form-row" id="tables-row" data-show-kind-flag="tables_mode=all" data-disable-hidden>
-      <label for="tables_all_mode">Tables {{ help.tip("Run every configured table, or pick a subset of the CDM's tables.") }}</label>
-      {% set is_all = (cur_tables == ['all'] or not cur_tables) %}
-      <select id="tables_all_mode" name="tables_mode">
-        <option value="all" {% if is_all %}selected{% endif %}>all configured tables</option>
-        <option value="pick" {% if not is_all %}selected{% endif %}>pick tables&hellip;</option>
-      </select>
-      <div class="check-grid" data-show-when="tables_mode=pick">
-        {% for t in cdm_tables %}
-          <label class="checkbox"><input type="checkbox" name="tables_pick" value="{{ t }}"{% if t in cur_tables %} checked{% endif %}> <span class="mono">{{ t }}</span></label>
+      {% call form.field("Report cycles", wide=True, help_text="Each cycle is one release of the report's checks. With none ticked, DQ checks run the newest cycle and Health runs every check.",
+                         attrs={"id": "cycle-block", "data-show-kind-flag": "health_selection", "data-disable-hidden": ""}) %}
+      <input type="hidden" name="packages" value="">
+      <div class="pg-checks">
+        {% for c in cycle_packages %}
+        <label><input type="checkbox" name="packages" value="{{ c.id }}"{{ " checked" if c.id in cfg.packages }}>
+          <span>{{ c.id }} <span class="pg-quiet">released {{ c.released }}, {{ c.checks | length | plural("check") }}</span></span></label>
         {% else %}
-          <span class="small">CDM tables unavailable.</span>
+        <p class="pg-none">No report cycles are registered.</p>
         {% endfor %}
       </div>
-    </div>
-    <div class="form-row" id="tables-explicit-row" data-show-kind-flag="tables_mode=explicit" data-disable-hidden>
-      <label for="tables">Tables {{ help.tip("Source tables to transfer, space-separated. There is no 'all' sentinel; leave blank to choose them on the Submit form each run.") }}</label>
-      <input type="text" id="tables" name="tables" class="mono" value="{{ cur_tables | reject('equalto', 'all') | join(' ') }}"
-             placeholder="e.g. demographic encounter">
-    </div>
+      {% endcall %}
 
-    <div class="form-row" id="transformations-row" data-show-kind-flag="uses_transformations">
-      <label>Transformations {{ help.tip("The ETL stages, run in order. Untick one to skip it.") }}</label>
-      <div class="check-grid">
-        {% for st in stages %}
-          <label class="checkbox"><input type="checkbox" name="transformations" value="{{ st }}"{% if 'all' in cur_tx or st in cur_tx %} checked{% endif %}> <span class="mono">{{ st }}</span></label>
-        {% endfor %}
+      {% call form.field("Tables", wide=True, help_text="The tables to transfer, with a space between them. “Choose at run time” asks for them on every run; a run that starts by itself takes all of them.",
+                         attrs={"id": "tables-block", "data-show-kind-flag": "tables_mode=explicit", "data-disable-hidden": ""}) %}
+      <div class="pg-inline">
+        {{ form.choice("tables_open", [("0", "Name them now"), ("1", "Choose at run time")], value="0" if named else "1",
+                       label="When the tables are chosen") }}
+        <span data-show-when="tables_open!=1"><input type="text" id="tables" name="tables" value="{{ named | join(' ') }}"
+              autocomplete="off" spellcheck="false" aria-label="Tables" placeholder="demographic encounter diagnosis"></span>
       </div>
-    </div>
-
+      {% endcall %}
+    {% endcall %}
     {% endcall %}
 
-    {% call form.section("Engine", icon="engines") %}
-    <div class="form-row" id="engine-row">
-      <label for="engine">Engine</label>
-      {% set ns = namespace(found=false) %}
-      <select id="engine" name="engine">
-        {% for e in engines %}
-          {% if e.name == pipeline_config.engine %}{% set ns.found = true %}{% endif %}
-          <option value="{{ e.name }}" data-family="{{ engine_families.get(e.type, '') }}" {% if e.name == pipeline_config.engine %}selected{% endif %}>{{ e.name }} ({{ e.type }})</option>
-        {% endfor %}
-        {% for t in engine_types %}{% if t not in (engines | map(attribute='name') | list) %}
-          {% if t == pipeline_config.engine %}{% set ns.found = true %}{% endif %}
-          <option value="{{ t }}" data-family="{{ engine_families.get(t, '') }}" {% if t == pipeline_config.engine %}selected{% endif %}>{{ t }} (engine type)</option>
-        {% endif %}{% endfor %}
-        {% if not ns.found and pipeline_config.engine %}
-          <option value="{{ pipeline_config.engine }}" selected>{{ pipeline_config.engine }} (not configured)</option>
+    {% set start = cfg.trigger %}
+    {{ run_fields.schedule(start.type, cron=start.cron or "", interval_minutes=start.interval_minutes or "",
+                           watch_min_wait_minutes=start.watch_min_wait_minutes or "",
+                           enabled=cfg.enabled, allow_overwrite=cfg.allow_overwrite) }}
+
+    {% call form.section("Tables", help_text="The tables of the data model. A table without a formatter never runs.",
+                         attrs='id="tables-row" data-show-kind-flag="tables_mode=all" data-disable-hidden') %}
+      {{ form.choice("tables_mode", [("all", "All of them"), ("pick", "Pick tables")], value="pick" if named else "all", label="Tables to run") }}
+      <div data-show-when="tables_mode=pick">
+        {% if cdm_tables %}
+        <p class="pg-note" data-tables-note role="status">{{ named | length }} of {{ cdm_tables | length }} tables picked.</p>
+        <div class="pg-ticks" id="tables-list" role="group" aria-label="Tables">
+          {% for t in cdm_tables %}
+          <label><input type="checkbox" name="tables_pick" value="{{ t }}"{{ " checked" if t in named }}> {{ t }}</label>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="pg-note">The tables of this data model cannot be read now.</p>
         {% endif %}
-      </select>
-    </div>
-    <div class="form-row" id="workers-row" data-show-kind-flag="uses_engine_overrides" data-show-engine-family="spark">
-      <label for="workers">Workers {{ help.tip("Spark worker containers in the run's cluster. Tables run one at a time on every engine; DuckDB and Snowpark have no worker count.") }}</label>
-      <input type="number" id="workers" name="workers" min="1" max="200" value="{{ pipeline_config.workers }}">
-    </div>
-    <div class="form-row" id="sf-row" data-show-kind-flag="uses_engine_overrides" data-show-engine-family="snowpark">
-      <label for="sf_account">SF account {{ help.tip("Optional Snowflake ACCOUNT override for this pipeline's runs.") }}</label>
-      <input type="text" id="sf_account" name="sf_account" value="{{ pipeline_config.sf_account or '' }}">
-    </div>
-
+      </div>
     {% endcall %}
 
-    {% call form.section("Output", icon="database", help_text="Where the run writes to: an exact location. A re-run replaces it.") %}
-    <div class="form-row">
-      <label>Output</label>
-      {{ io.address("output", "output_address", pipeline_config.output_address, allow_open=True) }}
-    </div>
+    {{ run_fields.stages(transformation_stages, chosen=cfg.transformations or ["all"]) }}
+    {{ run_fields.engine_settings(cfg.workers, cfg.sf_account or "") }}
 
-    <div class="form-row" id="allow-overwrite-label">
-      <label>
-        <input type="checkbox" name="allow_overwrite" {% if pipeline_config.allow_overwrite %}checked{% endif %}>
-        Runs may overwrite existing output data
-        {{ help.tip("The output is the exact write location. Scheduled / watch runs write to the same output, so they need a standing confirmation to replace what is already there.") }}
-      </label>
-    </div>
+    {% call form.advanced(attrs={"data-show-kind-flag": "uses_engine_overrides"}) %}
+      {{ run_fields.stderr_log(cfg.stderr_log) }}
     {% endcall %}
 
-    {% call form.section("Schedule", icon="clock") %}
-    <div class="form-row">
-      <label>
-        <input type="checkbox" name="enabled" {% if pipeline_config.enabled %}checked{% endif %}> Enabled
-      </label>
-    </div>
-    <div class="form-row">
-      <label for="trigger_type">Type</label>
-      <select id="trigger_type" name="trigger_type">
-        <option value="watch" {% if pipeline_config.trigger.type == 'watch' %}selected{% endif %}>watch (on new batch)</option>
-        <option value="manual" {% if pipeline_config.trigger.type == 'manual' %}selected{% endif %}>manual</option>
-        <option value="cron" {% if pipeline_config.trigger.type == 'cron' %}selected{% endif %}>cron</option>
-        <option value="interval" {% if pipeline_config.trigger.type == 'interval' %}selected{% endif %}>interval</option>
-      </select>
-    </div>
-    <div class="form-row" id="trigger-watch-row" data-show-when="trigger_type=watch">
-      <label for="watch_min_wait_minutes">Re-scan debounce (minutes)</label>
-      <input type="number" id="watch_min_wait_minutes" name="watch_min_wait_minutes"
-             min="0" value="{{ pipeline_config.trigger.watch_min_wait_minutes or '' }}"
-             placeholder="0">
-    </div>
-    <div class="form-row" id="trigger-cron-row" data-show-when="trigger_type=cron">
-      <label for="cron">Cron expression</label>
-      <input type="text" id="cron" name="cron" value="{{ pipeline_config.trigger.cron or '' }}"
-             placeholder="0 3 * * *">
-    </div>
-    <div class="form-row" id="trigger-interval-row" data-show-when="trigger_type=interval">
-      <label for="interval_minutes">Interval (minutes)</label>
-      <input type="number" id="interval_minutes" name="interval_minutes"
-             min="1" value="{{ pipeline_config.trigger.interval_minutes or '' }}">
-    </div>
-
-    {% endcall %}
-
-    {% call form.advanced() %}
-    <div class="form-row" id="stderr-log-label" data-show-kind-flag="uses_engine_overrides">
-      <label>
-        <input type="checkbox" name="stderr_log" {% if pipeline_config.stderr_log %}checked{% endif %}> Mirror events to stderr
-      </label>
-    </div>
-    {% endcall %}
-
-    {% call form.actions("Save", cancel_url=("/pipelines/" ~ name) if mode == 'edit' else "/pipelines") %}{% endcall %}
+    {% call form.actions("Save", cancel_url="/pipelines/" ~ name) %}{{ form.todo() }}{% endcall %}
   </form>
 </section>
 <script src="/static/location_picker.js" type="module"></script>
+<script src="/static/pipeline_edit.js" type="module"></script>
 <script type="application/json" id="kind-flags">{{ kind_choices | tojson }}</script>
 {% endblock %}

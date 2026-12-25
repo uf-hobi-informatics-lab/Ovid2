@@ -163,7 +163,7 @@ def test_start_image_build_refuses_when_docker_missing(
     from ovid2.web.services import install_svc
 
     monkeypatch.setattr(install_svc.shutil, "which", lambda _bin: None)
-    with pytest.raises(install_svc.InstallError, match="docker"):
+    with pytest.raises(install_svc.InstallError, match="Docker is not installed"):
         install_svc.start_image_build(actor="unit")
 
 

@@ -2,25 +2,34 @@ id: "3.01"
 name: DC 3.01
 part: part3
 edc_table: Table IVA
-description: Fewer than 1 diagnosis record per encounter for face-to-face encounter types
-operator: records_per_encounter
+description: >-
+  The average number of diagnoses records with known diagnosis types per
+  encounter is below threshold [1.0 for ambulatory (AV), inpatient (IP),
+  emergency department (ED), ED to inpatient (EI), or telehealth (TH)
+  encounters]
+operator: edc_ratio
 source_tables:
   - ENCOUNTER
   - DIAGNOSIS
 params:
-  child_table: DIAGNOSIS
-  type_column: DX_TYPE
-  min_per_type:
-    AV: 1.0
-    ED: 1.0
-    EI: 1.0
-    IP: 1.0
-    TH: 1.0
+  percent: false
+  items:
+    - {table: DIAGNOSIS, category: AV, threshold: 1.0, of: {d: DIA_L3_DXTYPE_ENCTYPE, c: AV, cv: DX_TYPE,
+        x: Populated}, over: {d: ENC_L3_ENCTYPE, t: ENCOUNTER, v: ENC_TYPE, s: RECORD_N, c: AV}}
+    - {table: DIAGNOSIS, category: ED, threshold: 1.0, of: {d: DIA_L3_DXTYPE_ENCTYPE, c: ED, cv: DX_TYPE,
+        x: Populated}, over: {d: ENC_L3_ENCTYPE, t: ENCOUNTER, v: ENC_TYPE, s: RECORD_N, c: ED}}
+    - {table: DIAGNOSIS, category: EI, threshold: 1.0, of: {d: DIA_L3_DXTYPE_ENCTYPE, c: EI, cv: DX_TYPE,
+        x: Populated}, over: {d: ENC_L3_ENCTYPE, t: ENCOUNTER, v: ENC_TYPE, s: RECORD_N, c: EI}}
+    - {table: DIAGNOSIS, category: IP, threshold: 1.0, of: {d: DIA_L3_DXTYPE_ENCTYPE, c: IP, cv: DX_TYPE,
+        x: Populated}, over: {d: ENC_L3_ENCTYPE, t: ENCOUNTER, v: ENC_TYPE, s: RECORD_N, c: IP}}
+    - {table: DIAGNOSIS, category: TH, threshold: 1.0, of: {d: DIA_L3_DXTYPE_ENCTYPE, c: TH, cv: DX_TYPE,
+        x: Populated}, over: {d: ENC_L3_ENCTYPE, t: ENCOUNTER, v: ENC_TYPE, s: RECORD_N, c: TH}}
 metrics:
   - RECORDS_PER_ENCOUNTER
 exception_metrics:
   - RECORDS_PER_ENCOUNTER
-thresholds: {}
+thresholds:
+  records_per_encounter_lt: 1.0
 enabled: true
 severity: warning
 applies_to_cdms: [pcornet_7_0]
@@ -29,8 +38,8 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 3.01 (Table IVA): at least 1 DIAGNOSIS record with a known DX_TYPE per
-  encounter for face-to-face encounter types (AV, ED, EI, IP, TH).
+  DC 3.01 (Table IVA): diagnosis records with a known DX_TYPE per encounter,
+  for each encounter type that has encounters.
 doc_interpretation: >-
-  RECORDS_PER_ENCOUNTER below 1.0 (EXCEPTION) means face-to-face encounters
-  frequently lack a coded diagnosis.
+  RECORDS_PER_ENCOUNTER below the threshold of the encounter type (EXCEPTION)
+  means diagnosis data is thin for that setting.

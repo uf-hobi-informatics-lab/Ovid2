@@ -834,6 +834,43 @@ def list_templates(who: Principal, source_kind: str | None = None) -> list[dict[
     return out
 
 
+def results_with_templates(
+    who: Principal,
+    *,
+    kind: str | None = None,
+    instance_id: str | None = None,
+    q: str | None = None,
+    limit: int = 500,
+) -> dict[str, Any]:
+    """Return the results of finished runs, each with the templates it can fill.
+
+    Every template carries the ``source_id`` a report from it is drawn from,
+    so the caller never matches kinds itself. The best one comes first.
+    """
+    by_kind: dict[str, list[dict[str, Any]]] = {}
+    for template in list_templates(who):
+        by_kind.setdefault(template["source_kind"], []).append(template)
+    page = report_sources_svc.list_results(kind=kind, instance_id=instance_id, q=q, limit=limit)
+    for result in page["results"]:
+        fits: list[dict[str, Any]] = []
+        for source in result["sources"]:
+            best = source.pop("recommended_templates")
+            own = [
+                {
+                    "template_id": t["template_id"],
+                    "name": t["name"],
+                    "description": t["description"],
+                    "builtin": t["builtin"],
+                    "recommended": t["template_id"] in best,
+                    "source_id": source["source_id"],
+                }
+                for t in by_kind.get(source["kind"], [])
+            ]
+            fits += sorted(own, key=lambda t: not t["recommended"])
+        result["templates"] = fits
+    return page
+
+
 def get_template(template_id: str, who: Principal) -> dict[str, Any]:
     """Return one template with its layout."""
     builtin = catalogue.get_template(template_id)

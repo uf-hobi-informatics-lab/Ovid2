@@ -2,8 +2,11 @@ id: "4.03"
 name: DC 4.03
 part: part4
 edc_table: Table VC
-description: Code-type distribution counts dropped to zero or decreased >5% vs the prior refresh
-operator: refresh_trend
+description: >-
+  More than a 5% decrease in the number of records or distinct codes for
+  CPT/HCPCS, CVX, ICD10, LOINC, NDC, or RXNORM codes between the previous and
+  current DataMart refresh
+operator: edc_change
 source_tables:
   - DIAGNOSIS
   - PROCEDURES
@@ -13,15 +16,121 @@ source_tables:
   - PRESCRIBING
   - OBS_CLIN
   - PRO_CM
-params: {}
+  - EXTERNAL_MEDS
+params:
+  items:
+    - table: DIAGNOSIS
+      category: 09
+      source: DIA_L3_DX_DXTYPE
+      watch: false
+      measures:
+        RECORDS: {d: DIA_L3_DX_DXTYPE, v: DX, cv: DX_TYPE, x: 09}
+        CODES: {d: DIA_L3_DX_DXTYPE, v: DX, cv: DX_TYPE, x: 09, s: DISTINCT_CODE_N}
+    - table: DIAGNOSIS
+      category: '10'
+      source: DIA_L3_DX_DXTYPE
+      measures:
+        RECORDS: {d: DIA_L3_DX_DXTYPE, v: DX, cv: DX_TYPE, x: '10'}
+        CODES: {d: DIA_L3_DX_DXTYPE, v: DX, cv: DX_TYPE, x: '10', s: DISTINCT_CODE_N}
+    - table: PROCEDURES
+      category: 09
+      source: PRO_L3_PX_PXTYPE
+      watch: false
+      measures:
+        RECORDS: {d: PRO_L3_PX_PXTYPE, v: PX, cv: PX_TYPE, x: 09}
+        CODES: {d: PRO_L3_PX_PXTYPE, v: PX, cv: PX_TYPE, x: 09, s: DISTINCT_CODE_N}
+    - table: PROCEDURES
+      category: '10'
+      source: PRO_L3_PX_PXTYPE
+      measures:
+        RECORDS: {d: PRO_L3_PX_PXTYPE, v: PX, cv: PX_TYPE, x: '10'}
+        CODES: {d: PRO_L3_PX_PXTYPE, v: PX, cv: PX_TYPE, x: '10', s: DISTINCT_CODE_N}
+    - table: PROCEDURES
+      category: CH
+      source: PRO_L3_PX_PXTYPE
+      measures:
+        RECORDS: {d: PRO_L3_PX_PXTYPE, v: PX, cv: PX_TYPE, x: CH}
+        CODES: {d: PRO_L3_PX_PXTYPE, v: PX, cv: PX_TYPE, x: CH, s: DISTINCT_CODE_N}
+    - table: PROCEDURES
+      category: ND
+      source: PRO_L3_PX_PXTYPE
+      measures:
+        RECORDS: {d: PRO_L3_PX_PXTYPE, v: PX, cv: PX_TYPE, x: ND}
+        CODES: {d: PRO_L3_PX_PXTYPE, v: PX, cv: PX_TYPE, x: ND, s: DISTINCT_CODE_N}
+    - table: DISPENSING
+      category: ND
+      source: DISP_L3_NDC
+      measures:
+        RECORDS: {d: DISP_L3_NDC, v: NDC, cv: '', x: ND}
+        CODES: {d: DISP_L3_NDC, v: NDC, cv: '', x: ND, s: DISTINCT_CODE_N}
+    - table: IMMUNIZATION
+      category: CH
+      source: IMMUNE_L3_CODE_CODETYPE
+      measures:
+        RECORDS: {d: IMMUNE_L3_CODE_CODETYPE, v: VX_CODE, cv: VX_CODE_TYPE, x: CH}
+        CODES: {d: IMMUNE_L3_CODE_CODETYPE, v: VX_CODE, cv: VX_CODE_TYPE, x: CH, s: DISTINCT_CODE_N}
+    - table: IMMUNIZATION
+      category: CX
+      source: IMMUNE_L3_CODE_CODETYPE
+      measures:
+        RECORDS: {d: IMMUNE_L3_CODE_CODETYPE, v: VX_CODE, cv: VX_CODE_TYPE, x: CX}
+        CODES: {d: IMMUNE_L3_CODE_CODETYPE, v: VX_CODE, cv: VX_CODE_TYPE, x: CX, s: DISTINCT_CODE_N}
+    - table: IMMUNIZATION
+      category: ND
+      source: IMMUNE_L3_CODE_CODETYPE
+      measures:
+        RECORDS: {d: IMMUNE_L3_CODE_CODETYPE, v: VX_CODE, cv: VX_CODE_TYPE, x: ND}
+        CODES: {d: IMMUNE_L3_CODE_CODETYPE, v: VX_CODE, cv: VX_CODE_TYPE, x: ND, s: DISTINCT_CODE_N}
+    - table: IMMUNIZATION
+      category: RX
+      source: IMMUNE_L3_CODE_CODETYPE
+      measures:
+        RECORDS: {d: IMMUNE_L3_CODE_CODETYPE, v: VX_CODE, cv: VX_CODE_TYPE, x: RX}
+        CODES: {d: IMMUNE_L3_CODE_CODETYPE, v: VX_CODE, cv: VX_CODE_TYPE, x: RX, s: DISTINCT_CODE_N}
+    - table: MED_ADMIN
+      category: ND
+      source: MEDADM_L3_CODE_TYPE
+      measures:
+        RECORDS: {d: MEDADM_L3_CODE_TYPE, v: MEDADMIN_CODE, cv: MEDADMIN_TYPE, x: ND}
+        CODES: {d: MEDADM_L3_CODE_TYPE, v: MEDADMIN_CODE, cv: MEDADMIN_TYPE, x: ND, s: DISTINCT_CODE_N}
+    - table: MED_ADMIN
+      category: RX
+      source: MEDADM_L3_CODE_TYPE
+      measures:
+        RECORDS: {d: MEDADM_L3_CODE_TYPE, v: MEDADMIN_CODE, cv: MEDADMIN_TYPE, x: RX}
+        CODES: {d: MEDADM_L3_CODE_TYPE, v: MEDADMIN_CODE, cv: MEDADMIN_TYPE, x: RX, s: DISTINCT_CODE_N}
+    - table: PRESCRIBING
+      category: RX
+      source: PRES_L3_RXCUI
+      measures:
+        RECORDS: {d: PRES_L3_RXCUI, v: RXNORM_CUI, cv: '', x: RX}
+        CODES: {d: PRES_L3_RXCUI, v: RXNORM_CUI, cv: '', x: RX, s: DISTINCT_CODE_N}
+    - table: OBS_CLIN
+      category: LC
+      source: OBSCLIN_L3_CODE_TYPE
+      measures:
+        RECORDS: {d: OBSCLIN_L3_CODE_TYPE, v: OBSCLIN_CODE, cv: OBSCLIN_TYPE, x: LC}
+        CODES: {d: OBSCLIN_L3_CODE_TYPE, v: OBSCLIN_CODE, cv: OBSCLIN_TYPE, x: LC, s: DISTINCT_CODE_N}
+    - table: PRO_CM
+      category: LC
+      source: PROCM_L3_CODE_TYPE
+      measures:
+        RECORDS: {d: PROCM_L3_CODE_TYPE, v: PRO_CODE, cv: PRO_TYPE, x: LC}
+        CODES: {d: PROCM_L3_CODE_TYPE, v: PRO_CODE, cv: PRO_TYPE, x: LC, s: DISTINCT_CODE_N}
+    - table: EXTERNAL_MEDS
+      category: RX
+      source: EXTMED_L3_RXCUI
+      measures:
+        RECORDS: {d: EXTMED_L3_RXCUI, v: RXNORM_CUI, cv: '', x: RX}
+        CODES: {d: EXTMED_L3_RXCUI, v: RXNORM_CUI, cv: '', x: RX, s: DISTINCT_CODE_N}
 metrics:
-  - CURRENT_ROWS
-  - PRIOR_ROWS
-  - RECORD_DELTA_PCT
+  - RECORDS_CHANGE_PCT
+  - CODES_CHANGE_PCT
 exception_metrics:
-  - RECORD_DELTA_PCT
+  - RECORDS_CHANGE_PCT
+  - CODES_CHANGE_PCT
 thresholds:
-  decrease_pct_lt: -5.0
+  change_pct_lt: -5.0
 enabled: true
 severity: warning
 applies_to_cdms: [pcornet_7_0]
@@ -30,9 +139,9 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 4.03 (Table VC): selected code-type distributions (diagnosis, procedure,
-  NDC, immunization, med-admin, prescribing, obs-clin code types) did not drop
-  to zero or decrease more than 5% versus the previous refresh.
+  DC 4.03 (Table VC): records and distinct codes by code type, compared with
+  the previous refresh. ICD-9 is shown but not judged, since it falls with the
+  10-year lookback. Not applicable without a previous refresh.
 doc_interpretation: >-
-  RECORD_DELTA_PCT below -5% or a drop to zero (EXCEPTION) means a code-type
-  distribution lost records between refreshes.
+  A change below -5% (EXCEPTION) means the code type lost records or codes
+  since the previous refresh.

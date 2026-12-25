@@ -1,0 +1,558 @@
+# What the EDC report shows and in which words (PCORnet EDC report v7.03).
+#
+# ``ovid2.reports.sources.edc`` fills these tables with the numbers of a run.
+# A *term* (``n:``, ``of:``, ``per:``) names characterization rows and stands
+# for the sum of their numbers: ``d`` dataset, ``t`` table, ``s`` statistic
+# (default RECORD_N), ``v`` variable, ``c`` category, ``cv`` cross variable,
+# ``x`` cross category. ``c`` and ``x`` take one value or a list.
+v: 1
+package: DC V7.03
+characterization: dcq_v7_03
+lookback_years: 10
+
+labels:
+  missing: [NULL or missing, NI, UN, OT]
+  outside: Values outside of CDM specifications
+  encounter_types:
+    AV: AV (Ambulatory Visit)
+    ED: ED (Emergency Dept)
+    EI: EI (ED to IP Stay)
+    IC: IC (Institutional Professional Consult)
+    IP: IP (Inpatient Hospital Stay)
+    IS: IS (Non-acute Institutional Stay)
+    OA: OA (Other Ambulatory Visit)
+    OS: OS (Observation Stay)
+    TH: TH (Telehealth)
+  other_encounter_types: Missing, NI, UN or OT
+
+# ------------------------------------------------------------ data checks
+checks:
+  required: ["1.01", "1.02", "1.03", "1.04", "1.05", "1.06", "1.07", "1.08", "1.09", "1.10", "1.11", "1.12", "1.13",
+             "1.15", "1.17", "1.18", "1.21", "1.22", "3.04", "3.05"]
+  marks: {"1.01": a, "1.02": a, "1.03": a, "1.04": a, "1.15": a, "1.06": b, "1.13": c, "1.16": c}
+  categories:
+    "1": Data Model Conformance
+    "2": Data Plausibility
+    "3": Data Completeness
+    "4": Data Persistence
+  parts:
+    "3.03":
+      IVC: >-
+        More than 10% of records have missing or unknown values for the following fields: DISCHARGE_DISPOSITION
+        (IP/EI encounters only), DX_SOURCE, SEX, date fields [BIRTH_DATE, DISCHARGE_DATE (IP/EI encounters only),
+        PX_DATE], ENCOUNTERID fields in selected tables [DIAGNOSIS, PROCEDURES], and provenance fields [DX_ORIGIN,
+        PX_SOURCE]
+      IVD: >-
+        More than 10% of records have missing or unknown values for the following fields: code fields
+        [MEDADMIN_CODE, PRO_CODE], date fields [RX_ORDER_DATE], ENCOUNTERID fields in selected tables
+        [LAB_RESULT_CM, PRESCRIBING, MED_ADMIN and VITAL], and provenance fields [DEATH_SOURCE, MEDADMIN_SOURCE,
+        LAB_RESULT_SOURCE, PRO_SOURCE, RX_SOURCE, VITAL_SOURCE]
+
+contents:
+  - section: Data Check Summary
+    items:
+      - [DC Summary, Data Check Exception Summary, n/a]
+  - section: "Section I: Descriptive Information"
+    items:
+      - [Table IA, Demographic Summary, n/a]
+      - [Table IB, Potential Pools of Patients, "2.09, 3.04, 3.05, 3.18"]
+      - [Table IC, "Height, Weight, and Body Mass Index (BMI)", n/a]
+      - [Table ID, "Records, Refresh Dates, Patients, Encounters, and Date Ranges by Table", "1.18"]
+      - [Table IE, Records Per Table by Encounter Type, n/a]
+      - [Table IF, Date Obfuscation or Imputation, n/a]
+      - [Chart IA, "Trend in Vital Measures by Measurement Date, Past 5 Years", n/a]
+      - [Chart IB, "Trend in Encounters by Admit Date and Encounter Type, Past 5 Years", n/a]
+      - [Chart IC, "Trend in Institutional Encounters by Discharge Date and Encounter Type, Past 5 Years", n/a]
+      - [Chart ID, "Trend in Laboratory Results by Result Date, Past 5 Years", n/a]
+      - [Chart IE, "Trend in Prescribed Medications by Rx Order Date, Past 5 Years", n/a]
+      - [Chart IF, "Trend in Dispensed Medications by Dispense Date, Past 5 Years", n/a]
+      - [Chart IG, "Trend in Administered Medications by Start Date, Past 5 Years", n/a]
+      - [Chart IH, "Trend in Condition Records by Report Date, Past 5 Years", n/a]
+      - [Chart II, "Trend in Death Records by Death Date and Source, Past 5 Years", n/a]
+      - [Chart IJ, "Trend in Immunization Records by Vx Record Date, Past 5 Years", n/a]
+      - [Chart IK, "Trend in Clinical Observation Records by Start Date, Past 5 Years", n/a]
+      - [Chart IL, "Trend in General Observation Records by Start Date, Past 5 Years", n/a]
+  - section: "Section II: Data Model Conformance"
+    items:
+      - [Table IIA, Primary Key Errors, "1.05"]
+      - [Table IIB, Values Outside of Common Data Model (CDM) Specifications, "1.06"]
+      - [Table IIC, Non-Permissible Missing Values, "1.07"]
+      - [Table IID, Diagnostic Errors, "1.01, 1.02, 1.03, 1.04, 1.15, 1.17, 1.21, 1.22"]
+      - [Table IIE, "Orphan Records, Replication Errors, Encounter Duplication and Hash Token Duplication",
+         "1.08, 1.09, 1.10, 1.11, 1.12, 1.14, 1.19"]
+      - [Table IIF, Potential Code Errors and Misplaced Codes, "1.13, 1.16"]
+      - [Table IIG, LOINC Panel Codes, "1.20"]
+  - section: "Section III: Data Plausibility"
+    items:
+      - [Table IIIA, Future Dates, "2.01"]
+      - [Table IIIB, Records with Extreme Values, "2.02"]
+      - [Table IIIC, Illogical Dates, "2.03"]
+      - [Table IIID, Encounters Per Visit and Per Patient, "2.04"]
+      - [Table IIIG, "Monthly Record Volume Outliers, Selected Domains", "2.08"]
+      - [Chart IIIA, "Monthly Record Volume Outliers, Encounters", "2.08"]
+      - [Chart IIIB, "Monthly Record Volume Outliers, Diagnoses", "2.08"]
+      - [Chart IIIC, "Monthly Record Volume Outliers, Procedures", "2.08"]
+      - [Chart IIID, "Monthly Record Volume Outliers, Vitals", "2.08"]
+      - [Chart IIIE, "Monthly Record Volume Outliers, Prescribing", "2.08"]
+      - [Chart IIIF, "Monthly Record Volume Outliers, Labs", "2.08"]
+      - [Chart IIIG, "Monthly Record Volume Outliers, Med Admin", "2.08"]
+  - section: "Section IV: Data Completeness and Plausibility"
+    items:
+      - [Table IVA, "Diagnosis Records Per Encounter, Overall and by Encounter Type", "3.01"]
+      - [Chart IVA, "Diagnosis Records Per Encounter by Admit Date and Encounter Type, Past 5 Years", n/a]
+      - [Table IVB, "Procedure Records Per Encounter, Overall and by Encounter Type", "3.02"]
+      - [Chart IVB, "Procedure Records Per Encounter by Admit Date and Encounter Type, Past 5 Years", n/a]
+      - [Table IVC, "Missing or Unknown Values, Required Tables", "3.03"]
+      - [Table IVD, "Missing or Unknown Values, Optional Tables", "3.03"]
+      - [Table IVE, Principal Diagnoses for Institutional Encounters, n/a]
+      - [Table IVF, "Data Latency and Completeness of Encounter, Diagnosis and Procedure Data, Past 2 Years", "3.07"]
+      - [Table IVG, "Data Latency and Completeness of Vital, Prescription, and Lab Data, Past 2 Years", "3.11"]
+      - [Table IVH, RXNORM Term Type Mapping, "3.08, 3.15"]
+      - [Table IVI, Laboratory and Clinical Observation Result Data Completeness, "3.09, 3.12, 3.16, 3.17"]
+      - [Table IVI_Ref, Laboratory and Clinical Observation Result Data Completeness Definitions, n/a]
+      - [Table IVJ, "Data Latency and Completeness of Medication Administration, Dispensing and Clinical Observation Data, Past 2 Years", n/a]
+  - section: "Section V: Data Persistence"
+    items:
+      - [Table VA, Changes in Tables, "4.01"]
+      - [Table VB, Changes in Selected Encounter Types and Domains, "4.02"]
+      - [Table VC, Changes in Selected Code Types, "4.03"]
+
+# ------------------------------------------------- tables of the data model
+# In the order of Table ID. ``changes`` is the order of Table VA (0 = left out).
+tables:
+  - {table: DEMOGRAPHIC, prefix: DEM, key: PATID, date: BIRTH_DATE, changes: 1}
+  - {table: ENROLLMENT, prefix: ENR, key: ENROLLID, date: ENR_START_DATE, note: "^", changes: 2}
+  - {table: ENCOUNTER, prefix: ENC, key: ENCOUNTERID, date: ADMIT_DATE, changes: 3}
+  - {table: DIAGNOSIS, prefix: DIA, key: DIAGNOSISID, date: ADMIT_DATE, changes: 4}
+  - {table: PROCEDURES, prefix: PRO, key: PROCEDURESID, date: ADMIT_DATE, changes: 5}
+  - {table: DEATH, prefix: DEATH, key: PATID, date: DEATH_DATE, changes: 7}
+  - {table: VITAL, prefix: VIT, key: VITALID, date: MEASURE_DATE, changes: 6}
+  - {table: LAB_RESULT_CM, prefix: LAB, key: LAB_RESULT_CM_ID, date: RESULT_DATE, changes: 10}
+  - {table: PRESCRIBING, prefix: PRES, key: PRESCRIBINGID, date: RX_ORDER_DATE, provider: RX_PROVIDERID, changes: 8}
+  - {table: DISPENSING, prefix: DISP, key: DISPENSINGID, date: DISPENSE_DATE, changes: 9}
+  - {table: CONDITION, prefix: COND, key: CONDITIONID, date: REPORT_DATE, changes: 11}
+  - {table: DEATH_CAUSE, prefix: DEATHC, key: DEATHCID, changes: 12}
+  - {table: PRO_CM, prefix: PROCM, key: PRO_CM_ID, date: PRO_DATE, changes: 13}
+  - {table: PROVIDER, prefix: PROV, key: PROVIDERID, changes: 14}
+  - {table: MED_ADMIN, prefix: MEDADM, key: MEDADMINID, date: MEDADMIN_START_DATE, provider: MEDADMIN_PROVIDERID, changes: 15}
+  - {table: OBS_CLIN, prefix: OBSCLIN, key: OBSCLINID, date: OBSCLIN_START_DATE, provider: OBSCLIN_PROVIDERID, changes: 16}
+  - {table: OBS_GEN, prefix: OBSGEN, key: OBSGENID, date: OBSGEN_START_DATE, provider: OBSGEN_PROVIDERID, changes: 17}
+  - {table: PCORNET_TRIAL, prefix: TRIAL, key: PATID, changes: 0}
+  - {table: HASH_TOKEN, prefix: HASH, key: PATID, changes: 18}
+  - {table: LDS_ADDRESS_HISTORY, prefix: LDSADRS, key: PATID, changes: 20}
+  - {table: IMMUNIZATION, prefix: IMMUNE, key: IMMUNIZATIONID, date: VX_RECORD_DATE, provider: VX_PROVIDERID, changes: 19}
+  - {table: LAB_HISTORY, prefix: LABHIST, key: LABHISTORYID, changes: 0}
+  - {table: EXTERNAL_MEDS, prefix: EXTMED, key: EXTMEDID, date: EXT_RECORD_DATE, changes: 21}
+  - {table: PAT_RELATIONSHIP, prefix: PATREL, key: PATRELID, patient: PATID_1, date: RELATIONSHIP_START, changes: 22}
+
+# ------------------------------------------------------------- section I
+demographics:
+  - {label: Patients, n: &patients {d: DEM_L3_N, v: PATID, s: DISTINCT_N}, source: DEM_L3_N}
+  - {label: Age, source: DEM_L3_AGEYRSDIST1}
+  - {label: Mean, level: 1, n: {d: DEM_L3_AGEYRSDIST1, s: MEAN}}
+  - {label: Median, level: 1, n: {d: DEM_L3_AGEYRSDIST1, s: MEDIAN}}
+  - {label: Age group, source: DEM_L3_AGEYRSDIST2}
+  - {label: 0-4, level: 1, of: *patients, n: {d: DEM_L3_AGEYRSDIST2, c: [<0 yrs, 0-1 yrs, 2-4 yrs]}}
+  - {label: 5-14, level: 1, of: *patients, n: {d: DEM_L3_AGEYRSDIST2, c: [5-9 yrs, 10-14 yrs]}}
+  - {label: 15-21, level: 1, of: *patients, n: {d: DEM_L3_AGEYRSDIST2, c: [15-18 yrs, 19-21 yrs]}}
+  - {label: 22-64, level: 1, of: *patients, n: {d: DEM_L3_AGEYRSDIST2, c: [22-44 yrs, 45-64 yrs]}}
+  - {label: 65+, level: 1, of: *patients, n: {d: DEM_L3_AGEYRSDIST2, c: [65-74 yrs, 75-89 yrs, ">89 yrs"]}}
+  - {label: Missing, level: 1, of: *patients, n: {d: DEM_L3_AGEYRSDIST2, c: NULL or missing}}
+  - {label: Hispanic, source: DEM_L3_HISPDIST}
+  - {label: N (No), level: 1, of: *patients, n: {d: DEM_L3_HISPDIST, c: N}}
+  - {label: Y (Yes), level: 1, of: *patients, n: {d: DEM_L3_HISPDIST, c: Y}}
+  - {label: Missing or Refused, level: 1, of: *patients, n: {d: DEM_L3_HISPDIST, c: [NULL or missing, NI, UN, OT, R]}}
+  - {label: Sex, source: DEM_L3_SEXDIST}
+  - {label: F (Female), level: 1, of: *patients, n: {d: DEM_L3_SEXDIST, c: F}}
+  - {label: M (Male), level: 1, of: *patients, n: {d: DEM_L3_SEXDIST, c: M}}
+  - {label: Missing or Ambiguous, level: 1, of: *patients, n: {d: DEM_L3_SEXDIST, c: [NULL or missing, NI, UN, OT, A]}}
+  - {label: Race, source: DEM_L3_RACEDIST}
+  - {label: White, level: 1, of: *patients, n: {d: DEM_L3_RACEDIST, c: "05"}}
+  - {label: Non-White, level: 1, of: *patients, n: {d: DEM_L3_RACEDIST, c: ["01", "02", "03", "04", "06"]}}
+  - {label: Missing or Refused, level: 1, of: *patients, n: {d: DEM_L3_RACEDIST, c: [NULL or missing, NI, UN, OT, "07"]}}
+  - {label: Race/Ethnicity}
+  # The share of the patients whose RACE_ETH_MISSING is blank: they gave an answer.
+  - &answered {label: American Indian or Alaska Native, level: 1, source: DEM_L3_RACEETHAIAN,
+     n: {d: DEM_L3_RACEETHAIAN, c: Y}, of: {d: DEM_L3_RACEETHMISS, c: NULL or missing}}
+  - {<<: *answered, label: Asian, source: DEM_L3_RACEETHASIAN, n: {d: DEM_L3_RACEETHASIAN, c: Y}}
+  - {<<: *answered, label: Black, source: DEM_L3_RACEETHBLACK, n: {d: DEM_L3_RACEETHBLACK, c: Y}}
+  - {<<: *answered, label: Hispanic, source: DEM_L3_RACEETHHISPANIC, n: {d: DEM_L3_RACEETHHISPANIC, c: Y}}
+  - {<<: *answered, label: Middle Eastern or North African, source: DEM_L3_RACEETHMENA, n: {d: DEM_L3_RACEETHMENA, c: Y}}
+  - {<<: *answered, label: Native Hawaiian or Pacific Islander, source: DEM_L3_RACEETHNHPI, n: {d: DEM_L3_RACEETHNHPI, c: Y}}
+  - {<<: *answered, label: White, source: DEM_L3_RACEETHWHITE, n: {d: DEM_L3_RACEETHWHITE, c: Y}}
+  - {label: Missing or Refused, level: 1, source: DEM_L3_RACEETHMISS, n: {d: DEM_L3_RACEETHMISS, c: [R, NI, UN, OT]},
+     of: {d: DEM_L3_RACEETHMISS, c: [R, NI, UN, OT, NULL or missing]}}
+  - {label: Gender Identity, source: DEM_L3_GENDERDIST}
+  - {label: GQ (Genderqueer/Non-Binary), level: 1, of: *patients, n: {d: DEM_L3_GENDERDIST, c: GQ}}
+  - {label: M (Man), level: 1, of: *patients, n: {d: DEM_L3_GENDERDIST, c: M}}
+  - {label: W (Woman), level: 1, of: *patients, n: {d: DEM_L3_GENDERDIST, c: F}}
+  - {label: "MU (Multiple gender categories), SE (Something else), TF (Transgender female/Trans woman/Male-to-female), or TM (Transgender male/Trans man/Female-to-male)",
+     level: 1, of: *patients, n: {d: DEM_L3_GENDERDIST, c: [MU, SE, TF, TM]}}
+  - {label: Missing or Refused, level: 1, of: *patients, n: {d: DEM_L3_GENDERDIST, c: [NULL or missing, NI, UN, OT, DC]}}
+  - {label: Sexual Orientation, source: DEM_L3_ORIENTDIST}
+  - {label: Bisexual, level: 1, of: *patients, n: {d: DEM_L3_ORIENTDIST, c: BI}}
+  - {label: Gay, level: 1, of: *patients, n: {d: DEM_L3_ORIENTDIST, c: GA}}
+  - {label: Lesbian, level: 1, of: *patients, n: {d: DEM_L3_ORIENTDIST, c: LE}}
+  - {label: Straight, level: 1, of: *patients, n: {d: DEM_L3_ORIENTDIST, c: ST}}
+  - {label: "AS (Asexual), MU (Multiple sexual orientations), SE (Something else), QS (Questioning)", level: 1, of: *patients,
+     n: {d: DEM_L3_ORIENTDIST, c: [AS, MU, SE, QS]}}
+  - {label: Missing or Refused, level: 1, of: *patients, n: {d: DEM_L3_ORIENTDIST, c: [NULL or missing, NI, UN, OT, DC]}}
+  - {label: Queer, level: 1, of: *patients, n: {d: DEM_L3_ORIENTDIST, c: QU}}
+
+pools:
+  - {label: All patients, description: Number of unique patients in the DEMOGRAPHIC table, n: *patients, source: DEM_L3_N}
+  - {label: Potential pool of patients for observational studies, source: ENC_L3_DASH2, decimals: 0, of: *patients,
+     description: "Number of unique patients with at least 1 face-to-face (ED, EI, IP, OS, or AV) encounter within the past 5 years",
+     n: &face_to_face {d: ENC_L3_DASH2, c: 5 yrs, s: DISTINCT_PATID_N}}
+  - {label: Potential pool of patients for trials, source: ENC_L3_DASH2, decimals: 0, of: *patients,
+     description: "Number of unique patients with at least 1 face-to-face (ED, EI, IP, OS, or AV) encounter within the past 1 year",
+     n: {d: ENC_L3_DASH2, c: 1 yr, s: DISTINCT_PATID_N}}
+  - {label: "Potential pool of patients for studies requiring data on diagnoses, vital measures and (a) medications or (b) medications and lab results",
+     description: Number of unique patients with at least 1 DIAGNOSIS record in a face-to-face setting and at least 1 VITAL record within the past 5 years,
+     n: {d: XTBL_L3_DASH1, c: 5 yrs, s: DISTINCT_PATID_N}, of: *face_to_face, source: XTBL_L3_DASH1, check: "2.09"}
+  - {label: "", source: XTBL_L3_DASH3, of: *face_to_face, n: {d: XTBL_L3_DASH3, c: 5 yrs, s: DISTINCT_PATID_N},
+     description: "Number of unique patients with at least 1 DIAGNOSIS record in a face-to-face setting, at least 1 VITAL record, at least 1 PRESCRIBING or MED_ADMIN record, and at least 1 LAB_RESULT_CM record within the past 5 years"}
+  - {label: Patients with diagnosis data, description: Percentage of patients with encounters who have at least 1 diagnosis,
+     n: {d: DIA_L3_N, v: PATID, s: DISTINCT_N}, of: &with_encounter {d: ENC_L3_N, v: PATID, s: DISTINCT_N},
+     source: ENC_L3_N; DIA_L3_N, check: "3.04"}
+  - {label: Patients with procedure data, description: Percentage of patients with encounters who have at least 1 procedure,
+     n: {d: PRO_L3_N, v: PATID, s: DISTINCT_N}, of: *with_encounter, source: ENC_L3_N; PRO_L3_N, check: "3.05"}
+  - {label: Patients with address ZIP5 and county FIPS code data, source: XTBL_L3_CFIPSZIP_5Y, check: "3.18", of: *face_to_face,
+     description: Percentage of patients with a face-to-face visit in the past 5 years that have ADDRESS_ZIP5 and COUNTY_FIPS address data for their current physical address,
+     n: {d: XTBL_L3_CFIPSZIP_5Y, v: ADDRESS_ZIP5 and COUNTY_FIPS, s: DISTINCT_PATID_N}}
+
+body_measures:
+  - {label: Height measurements, source: VIT_L3_HT_DIST}
+  - {label: Records, level: 1, n: {d: VIT_L3_HT_DIST, s: N}}
+  - {label: "Height (inches), mean", level: 1, n: {d: VIT_L3_HT_DIST, s: MEAN}}
+  - {label: "Height (inches), median", level: 1, n: {d: VIT_L3_HT_DIST, s: MEDIAN}}
+  - {label: Weight measurements, source: VIT_L3_WT_DIST}
+  - {label: Records, level: 1, n: {d: VIT_L3_WT_DIST, s: N}}
+  - {label: "Weight (lbs.), mean", level: 1, n: {d: VIT_L3_WT_DIST, s: MEAN}}
+  - {label: "Weight (lbs.), median", level: 1, n: {d: VIT_L3_WT_DIST, s: MEDIAN}}
+  - {label: Body Mass Index (BMI) measurements, source: VIT_L3_BMI}
+  - {label: Records, level: 1, n: &bmi {d: VIT_L3_BMI, c: ["<0", 0-1, 2-5, 6-10, 11-15, 16-20, 21-25, 26-30, 31-35, 36-40, 41-45, 46-50, ">50"]}}
+  - {label: BMI <=25, level: 1, of: *bmi, n: {d: VIT_L3_BMI, c: ["<0", 0-1, 2-5, 6-10, 11-15, 16-20, 21-25]}}
+  - {label: BMI 26-30, level: 1, of: *bmi, n: {d: VIT_L3_BMI, c: 26-30}}
+  - {label: BMI >=31, level: 1, of: *bmi, n: {d: VIT_L3_BMI, c: [31-35, 36-40, 41-45, 46-50, ">50"]}}
+
+by_encounter_type:
+  - {name: encounter, d: ENC_L3_ENCTYPE}
+  - {name: diagnosis, d: DIA_L3_ENCTYPE}
+  - {name: lab, d: XTBL_L3_LAB_ENCTYPE}
+  - {name: procedures, d: PRO_L3_ENCTYPE}
+  - {name: vital, d: XTBL_L3_VIT_ENCTYPE}
+
+date_management:
+  dataset: XTBL_L3_METADATA
+  table: HARVEST
+  obfuscated: ["03", "04"]
+  labels:
+    "01": 01 (No imputation or obfuscation)
+    "02": 02 (Date imputation)
+    "03": 03 (Date obfuscation)
+    "04": 04 (Both imputation and obfuscation)
+  fields: [BIRTH_DATE_MGMT, ENR_START_DATE_MGMT, ENR_END_DATE_MGMT, ADMIT_DATE_MGMT, DISCHARGE_DATE_MGMT, PX_DATE_MGMT,
+           RX_ORDER_DATE_MGMT, RX_START_DATE_MGMT, RX_END_DATE_MGMT, DISPENSE_DATE_MGMT, LAB_ORDER_DATE_MGMT,
+           SPECIMEN_DATE_MGMT, RESULT_DATE_MGMT, MEASURE_DATE_MGMT, ONSET_DATE_MGMT, REPORT_DATE_MGMT, RESOLVE_DATE_MGMT,
+           PRO_DATE_MGMT, DEATH_DATE_MGMT, MEDADMIN_START_DATE_MGMT, MEDADMIN_STOP_DATE_MGMT, OBSCLIN_START_DATE_MGMT,
+           OBSCLIN_STOP_DATE_MGMT, OBSGEN_START_DATE_MGMT, OBSGEN_STOP_DATE_MGMT, DX_DATE_MGMT, ADDRESS_PERIOD_START_MGMT,
+           ADDRESS_PERIOD_END_MGMT, VX_RECORD_DATE_MGMT, VX_ADMIN_DATE_MGMT, VX_EXP_DATE_MGMT]
+
+# Monthly record counts as z-scores over the 60 months before the refresh.
+# ``by`` is the part of the row that holds the month: c category, x cross category.
+trends:
+  - {name: trend_vital, title: Vital records by measurement date, of: {d: VIT_L3_MDATE_YM}, by: c}
+  - {name: trend_encounter, title: Encounters by admit date and encounter type, of: {d: ENC_L3_ENCTYPE_ADATE_YM}, by: x, types: encounter_types}
+  - {name: trend_discharge, title: Institutional encounters by discharge date, of: {d: ENC_L3_ENCTYPE_DDATE_YM, c: [EI, IP, IS]}, by: x, types: encounter_types}
+  - {name: trend_lab, title: Lab results by result date, of: {d: LAB_L3_RDATE_YM}, by: c}
+  - {name: trend_prescribing, title: Prescribed medications by order date, of: {d: PRES_L3_ODATE_YM}, by: c}
+  - {name: trend_dispensing, title: Dispensed medications by dispense date, of: {d: DISP_L3_DDATE_YM}, by: c}
+  - {name: trend_med_admin, title: Administered medications by start date, of: {d: MEDADM_L3_SDATE_YM}, by: c}
+  - {name: trend_condition, title: Condition records by report date, of: {d: COND_L3_RDATE_YM}, by: c}
+  - name: trend_death
+    series_title: Source
+    title: Death records by death date and source
+    of: {d: DEATH_L3_SOURCE_YM}
+    by: x
+    types: {L: "Other, locally defined", N: National Death Index, D: Social Security, S: State Death files, T: Tumor data}
+  - {name: trend_immunization, title: Immunization records by record date, of: {d: IMMUNE_L3_RDATE_YM}, by: c}
+  - {name: trend_obs_clin, title: Clinical observation records by start date, of: {d: OBSCLIN_L3_SDATE_YM}, by: c}
+  - {name: trend_obs_gen, title: General observation records by start date, of: {d: OBSGEN_L3_SDATE_YM}, by: c}
+
+# ------------------------------------------------------------ section II
+primary_keys:
+  CONDITION: CONDITIONID is unique
+  DEATH: DEATHID (concatenation of PATID and DEATH_SOURCE) is unique
+  DEATH_CAUSE: DEATHCID (concatenation of PATID + DEATH_CAUSE + DEATH_CAUSE_CODE + DEATH_CAUSE_TYPE + DEATH_CAUSE_SOURCE) is unique
+  DEMOGRAPHIC: PATID is unique
+  DIAGNOSIS: DIAGNOSISID is unique
+  DISPENSING: DISPENSINGID is unique
+  ENCOUNTER: ENCOUNTERID is unique
+  ENROLLMENT: ENROLLID (concatenation of PATID + ENR_START_DATE + ENR_BASIS) is unique
+  EXTERNAL_MEDS: EXTMEDID is unique
+  HARVEST: NETWORKID+DATAMARTID is unique
+  HASH_TOKEN: HASHID (concatenation of PATID + TOKEN_ENCRYPTION_KEY) is unique
+  IMMUNIZATION: IMMUNIZATIONID is unique
+  LAB_HISTORY: LABHISTORYID is unique
+  LAB_RESULT_CM: LAB_RESULT_CM_ID is unique
+  LDS_ADDRESS_HISTORY: ADDRESSID is unique
+  MED_ADMIN: MEDADMINID is unique
+  OBS_CLIN: OBSCLINID is unique
+  OBS_GEN: OBSGENID is unique
+  PAT_RELATIONSHIP: PATRELID (concatenation of PATID_1 + PATID_2 + RELATIONSHIP_TYPE) is unique
+  PCORNET_TRIAL: TRIAL_KEY (concatenation of PATID + TRIALID + PARTICIPANTID) is unique
+  PRESCRIBING: PRESCRIBINGID is unique
+  PROCEDURES: PROCEDURESID is unique
+  PROVIDER: PROVIDERID is unique
+  PRO_CM: PRO_CM_ID is unique
+  VITAL: VITALID is unique
+
+diagnostics:
+  - {check: "1.01", fields: false, source: DATAMART_ALL, description: Required tables are not present,
+     exception: Required table is not present. All tables must be present in an instantiation of the CDM}
+  - {check: "1.02", fields: false, source: DATAMART_ALL, description: Expected tables are not populated,
+     exception: "Table required to be populated is not populated. DEMOGRAPHIC, ENROLLMENT, ENCOUNTER, DIAGNOSIS, PROCEDURES, and HARVEST must be populated. If EHR data is included in the DataMart, LAB_RESULT_CM, PRESCRIBING and VITAL must also be populated."}
+  - {check: "1.03", source: DATAMART_ALL, description: Required fields are not present, exception: Required numeric or character field is not present}
+  - {check: "1.04", source: DATAMART_ALL, exception: "Required character field is numeric, required numeric field is character, or a date field has another type",
+     description: "Required fields do not conform to data model specifications for data type, length, or name"}
+  - {check: "1.15", source: DATAMART_ALL, description: Fields with undefined lengths that are present in more than one table do not have harmonized field lengths,
+     exception: "Field lengths are not harmonized for one or more of the following fields: PATID, PATID_1, PATID_2, ENCOUNTERID, PRESCRIBINGID, PROCEDURESID, PROVIDERID, MEDADMIN_PROVIDERID, OBSGEN_PROVIDERID, OBSCLIN_PROVIDERID, RX_PROVIDERID, and VX_PROVIDERID."}
+  - {check: "1.17", source: ENC_L3_N; LDSADRS_L3_N, description: Zip codes in the ENCOUNTER or LDS_ADDRESS_HISTORY table do not conform to expected values,
+     exception: "LDS_ADDRESS_HISTORY.ADDRESS_ZIP5, LDS_ADDRESS_HISTORY.ADDRESS_ZIP9 or ENCOUNTER.FACILITY_LOCATION contains alphabetical characters or does not have the expected number of digits."}
+  - {check: "1.21", source: LDSADRS_L3_N, description: Geo codes in the LDS_ADDRESS_HISTORY table do not conform to expected values,
+     exception: "LDS_ADDRESS_HISTORY.STATE_FIPS, LDS_ADDRESS_HISTORY.COUNTY_FIPS, or LDS_ADDRESS_HISTORY.RUCA_ZIP contains alphabetical characters or does not have the expected number of digits, or the first 2 digits of COUNTY_FIPS does not match STATE_FIPS."}
+  - {check: "1.22", source: LDSADRS_L3_CURRENT, description: Patients have multiple current physical addresses in the LDS_ADDRESS_HISTORY table,
+     exception: A PATID has multiple ADDRESSIDs where CURRENT_ADDRESS_FLAG='Y'}
+
+relations:
+  - check: "1.08"
+    description: Orphan PATIDs
+    exception: >-
+      Orphan PATID(S) in the CONDITION, DIAGNOSIS, DEATH, DEATH_CAUSE, DISPENSING, ENCOUNTER, ENROLLMENT, HASH_TOKEN,
+      IMMUNIZATION, LAB_RESULT_CM, LDS_ADDRESS_HISTORY, EXTERNAL_MEDS, MED_ADMIN, OBS_CLIN, OBS_GEN, PCORNET_TRIAL,
+      PAT_RELATIONSHIP, PRESCRIBING, PROCEDURES, PRO_CM, or VITAL table
+    source: >-
+      XTBL_L3_MISMATCH; ENR_L3_N; ENC_L3_N; DIA_L3_N; PRO_L3_N; VIT_L3_N; LAB_L3_N; PRES_L3_N; DISP_L3_N; DEATH_L3_N;
+      DEATHC_L3_N; COND_L3_N; PROCM_L3_N; TRIAL_L3_N; OBSCLIN_L3_N; OBSGEN_L3_N; MEDADM_L3_N; HASH_L3_N; IMMUNE_L3_N;
+      LDSADRS_L3_N; EXTMED_L3_N; PATREL_L3_N
+  - check: "1.09"
+    description: Orphan ENCOUNTERIDs
+    exception: >-
+      Orphan ENCOUNTERID(S) for more than 5% of the records in the CONDITION, DIAGNOSIS, IMMUNIZATION, LAB_RESULT_CM,
+      MED_ADMIN, OBS_CLIN, OBS_GEN, PRESCRIBING, PROCEDURES, PRO_CM, or VITAL table
+    source: >-
+      XTBL_L3_MISMATCH; DIA_L3_N; PRO_L3_N; VIT_L3_N; PRES_L3_N; LAB_L3_N; PROCM_L3_N; COND_L3_N; OBSCLIN_L3_N;
+      OBSGEN_L3_N; MEDADM_L3_N; IMMUNE_L3_N
+  - check: "1.10"
+    description: Replication errors
+    exception: Replication error(s) in ENC_TYPE or ADMIT_DATE in the DIAGNOSIS or PROCEDURES table
+    source: XTBL_L3_MISMATCH
+  - check: "1.11"
+    description: More than 5% of encounters are assigned to more than one patient
+    exception: >-
+      An ENCOUNTERID in the CONDITION, DIAGNOSIS, ENCOUNTER, IMMUNIZATION, LAB_RESULT_CM, MED_ADMIN, OBS_CLIN, OBS_GEN,
+      PRESCRIBING, PROCEDURES, PRO_CM, or VITAL table is associated with more than 1 PATID in the same table
+    source: >-
+      XTBL_L3_NON_UNIQUE; COND_L3_N; DIA_L3_N; ENC_L3_N; LAB_L3_N; PRES_L3_N; PRO_L3_N; VIT_L3_N; PROCM_L3_N;
+      OBSCLIN_L3_N; OBSGEN_L3_N; MEDADM_L3_N; IMMUNE_L3_N
+  - check: "1.12"
+    description: Orphan PROVIDERIDs
+    exception: >-
+      Orphan PROVIDERID(S) in the ENCOUNTER, DIAGNOSIS, IMMUNIZATION, MED_ADMIN, OBS_CLIN, OBS_GEN, PRESCRIBING, or
+      PROCEDURES table
+    source: >-
+      XTBL_L3_MISMATCH; DIA_L3_N; ENC_L3_N; MEDADM_L3_N; OBSCLIN_L3_N; OBSGEN_L3_N; PRES_L3_N; PRO_L3_N; IMMUNE_L3_N
+  - check: "1.14"
+    description: A PATID in the DEMOGRAPHIC table is not included in the HASH_TOKEN table
+    exception: A PATID in the DEMOGRAPHIC table is not included in the HASH_TOKEN table
+    source: XTBL_L3_MISMATCH
+  - check: "1.19"
+    description: More than 10% of hash tokens are assigned to multiple patients
+    exception: More than 10% of the values in any hash token field are assigned to multiple patients
+    source: HASH_L3_N
+    only_exceptions: true
+    # The metric counts the distinct tokens; the report shows the others.
+    remainder: true
+
+# ----------------------------------------------------------- section III
+future_dates:
+  source: XTBL_L3_DATES
+  # The refresh date itself, after this field.
+  refresh: {after: RESULT_DATE, table: HARVEST, field: REFRESH_MAX, source: XTBL_L3_METADATA}
+
+extremes:
+  - {table: DEMOGRAPHIC, field: AGE, label: AGE (derived from BIRTH_DATE), low: <0 yrs., high: ">89 yrs.",
+     median: {d: DEM_L3_AGEYRSDIST1, s: MEDIAN}, source: DEM_L3_AGEYRSDIST2; DEM_L3_AGEYRSDIST1}
+  - {table: VITAL, field: HT, low: <21 inches, high: ">76 inches", median: {d: VIT_L3_HT_DIST, s: MEDIAN}, source: VIT_L3_HT; VIT_L3_HT_DIST}
+  - {table: VITAL, field: WT, low: <0 lbs., high: ">350 lbs.", median: {d: VIT_L3_WT_DIST, s: MEDIAN}, source: VIT_L3_WT; VIT_L3_WT_DIST}
+  - {table: VITAL, field: DIASTOLIC, low: <40 mmHg, high: ">120 mmHg", source: VIT_L3_DIASTOLIC}
+  - {table: VITAL, field: SYSTOLIC, low: <40 mmHg, high: ">210 mmHg", source: VIT_L3_SYSTOLIC}
+  - {table: DISPENSING, field: DISPENSE_SUP, label: DISPENSE_SUP_GROUP, low: <1 day, high: ">90 days", source: DISP_L3_SUPDIST2}
+
+date_logic:
+  source: XTBL_L3_DATE_LOGIC; ENC_L3_N
+  comparisons:
+    - ADMIT_DATE < BIRTH_DATE
+    - DISCHARGE_DATE < BIRTH_DATE
+    - PX_DATE < BIRTH_DATE
+    - DX_DATE < BIRTH_DATE
+    - MEASURE_DATE < BIRTH_DATE
+    - DISPENSE_DATE < BIRTH_DATE
+    - RX_START_DATE < BIRTH_DATE
+    - RESULT_DATE < BIRTH_DATE
+    - DEATH_DATE < BIRTH_DATE
+    - MEDADMIN_START_DATE < BIRTH_DATE
+    - OBSCLIN_START_DATE < BIRTH_DATE
+    - OBSGEN_START_DATE < BIRTH_DATE
+    - VX_RECORD_DATE < BIRTH_DATE
+    - ADMIT_DATE > DEATH_DATE
+    - DISCHARGE_DATE > DEATH_DATE
+    - PX_DATE > DEATH_DATE
+    - DX_DATE > DEATH_DATE
+    - MEASURE_DATE > DEATH_DATE
+    - DISPENSE_DATE > DEATH_DATE
+    - RX_START_DATE > DEATH_DATE
+    - RESULT_DATE > DEATH_DATE
+    - MEDADMIN_START_DATE > DEATH_DATE
+    - OBSCLIN_START_DATE > DEATH_DATE
+    - OBSGEN_START_DATE > DEATH_DATE
+    - VX_RECORD_DATE > DEATH_DATE
+    - ADMIT_DATE > DISCHARGE_DATE
+    - {is: PX_DATE < ADMIT_DATE, label: PX_DATE is More Than 5 Days Prior To The ADMIT_DATE}
+    - {is: PX_DATE > DISCHARGE_DATE, label: PX_DATE is More Than 5 Days After The DISCHARGE_DATE}
+    - {is: DX_DATE < ADMIT_DATE, label: DX_DATE is More Than 5 Days Prior To The ADMIT_DATE}
+    - {is: DX_DATE > DISCHARGE_DATE, label: DX_DATE is More Than 5 Days After The DISCHARGE_DATE}
+    - OBSCLIN_START_DATE > OBSCLIN_STOP_DATE
+    - OBSGEN_START_DATE > OBSGEN_STOP_DATE
+    - RELATIONSHIP_START > RELATIONSHIP_END
+    - EXT_PAT_START_DATE > EXT_PAT_END_DATE
+    - MEDADMIN_START_DATE > MEDADMIN_STOP_DATE
+
+# Charts IIIA to IIIG: drawn when a month falls far below the twelve before it.
+outliers:
+  window: 12
+  floor: 500
+  limit: -7.0
+  skip_recent: 11
+  skip_months: ["2020_03", "2020_04"]
+  charts:
+    - {name: outlier_encounter, title: "Monthly volume, encounters", of: {d: ENC_L3_ENCTYPE_ADATE_YM, c: [AV, ED, EI, IP]}, by: x, types: encounter_types}
+    - {name: outlier_diagnosis, title: "Monthly volume, diagnoses", of: {d: DIA_L3_ENCTYPE_ADATE_YM, c: [AV, ED, EI, IP]}, by: x, types: encounter_types}
+    - {name: outlier_procedures, title: "Monthly volume, procedures", of: {d: PRO_L3_ENCTYPE_ADATE_YM, c: [AV, ED, EI, IP]}, by: x, types: encounter_types}
+    - {name: outlier_vital, title: "Monthly volume, vitals", of: {d: VIT_L3_MDATE_YM}, by: c}
+    - {name: outlier_prescribing, title: "Monthly volume, prescribing", of: {d: PRES_L3_ODATE_YM}, by: c}
+    - {name: outlier_lab, title: "Monthly volume, labs", of: {d: LAB_L3_RDATE_YM}, by: c}
+    - {name: outlier_med_admin, title: "Monthly volume, medication administration", of: {d: MEDADM_L3_SDATE_YM}, by: c}
+
+# ------------------------------------------------------------ section IV
+per_encounter:
+  encounters: ENC_L3_ENCTYPE
+  chart_types: [AV, ED, EI, IC, IP, IS, OA, OS]
+  chart_encounters: ENC_L3_ENCTYPE_ADATE_YM
+  tables:
+    - {name: diagnosis_per_encounter, title: Diagnosis records per encounter, d: DIA_L3_ENCTYPE, known: DIA_L3_DXTYPE_ENCTYPE, check: "3.01",
+       chart: diagnosis_rate, monthly: DIA_L3_ENCTYPE_ADATE_YM}
+    - {name: procedure_per_encounter, title: Procedure records per encounter, d: PRO_L3_ENCTYPE, known: PRO_L3_PXTYPE_ENCTYPE, check: "3.02",
+       chart: procedure_rate, monthly: PRO_L3_ENCTYPE_ADATE_YM}
+
+# Fields counted among institutional encounters only.
+missing_constraints:
+  IP or EI: [ENCOUNTER.ADMITTING_SOURCE, ENCOUNTER.DISCHARGE_DATE, ENCOUNTER.DISCHARGE_DISPOSITION,
+             ENCOUNTER.DISCHARGE_STATUS, ENCOUNTER.DRG, DIAGNOSIS.PDX]
+
+principal_diagnoses:
+  records: DIA_L3_PDX_ENCTYPE
+  encounters: DIA_L3_PDXGRP_ENCTYPE
+  types: [EI, IP, IS, OS]
+  origins: {BI: BI (billing), CL: CL (claim), DR: DR (derived), OD: OD (Order/EHR)}
+
+latency:
+  benchmark: [12, 23]
+  tables:
+    - name: latency_encounter
+      title: Encounters, diagnoses and procedures, past 2 years
+      check: "3.07"
+      series:
+        - {name: encounter, table: ENCOUNTER, by: x, of: {d: ENC_L3_ENCTYPE_ADATE_YM, c: [AV, TH, ED, EI, IP]}}
+        - {name: diagnosis, table: DIAGNOSIS, by: x, of: {d: DIA_L3_ENCTYPE_ADATE_YM, c: [AV, TH, ED, EI, IP]}}
+        - {name: procedures, table: PROCEDURES, by: x, of: {d: PRO_L3_ENCTYPE_ADATE_YM, c: [AV, TH, ED, EI, IP]}}
+    - name: latency_vital
+      title: Vitals, prescriptions and labs, past 2 years
+      check: "3.11"
+      series:
+        - {name: vital, table: VITAL, by: c, of: {d: VIT_L3_MDATE_YM}}
+        - {name: prescribing, table: PRESCRIBING, by: c, of: {d: PRES_L3_ODATE_YM}}
+        - {name: lab, table: LAB_RESULT_CM, by: c, of: {d: LAB_L3_RDATE_YM}}
+    - name: latency_med_admin
+      title: Medication administration, dispensing and clinical observations, past 2 years
+      series:
+        - {name: med_admin, table: MED_ADMIN, by: c, of: {d: MEDADM_L3_SDATE_YM}}
+        - {name: dispensing, table: DISPENSING, by: c, of: {d: DISP_L3_DDATE_YM}}
+        - {name: obs_clin, table: OBS_CLIN, by: c, of: {d: OBSCLIN_L3_SDATE_YM}}
+
+term_types:
+  - {table: PRESCRIBING, label: Tier 1, check: "3.08", description: "RXCUI encodes ingredient(s), strength and dose form", terms: "SCD, SBD, BPCK, and GPCK",
+     n: {d: PRES_L3_RXCUI_TIER, c: Tier 1}, of: &prescribed {d: PRES_L3_RXCUI_TIER, c: [Tier 1, Tier 2, Tier 3, Tier 4, Unknown]}, source: PRES_L3_RXCUI_TIER}
+  - {table: PRESCRIBING, label: Tier 1 brand, description: "RXCUI encodes ingredient(s), strength, dose form and brand", terms: "SBD, BPCK",
+     n: {d: PRES_L3_RXCUI_TIER, c: Tier 1 brand}, of: *prescribed, source: PRES_L3_RXCUI_TIER}
+  - {table: PRESCRIBING, label: Tier 2, terms: "SBDF, SBDFP, SCDF, SCDFP, SBDG, SCDG, SCDGP, SBDC, BN, and MIN",
+     description: RXCUI encodes ingredient(s) and potentially strength or dose form. Can still represent medications with multiple ingredients with a single RXCUI.,
+     n: {d: PRES_L3_RXCUI_TIER, c: Tier 2}, of: *prescribed, source: PRES_L3_RXCUI_TIER}
+  - {table: PRESCRIBING, label: Tier 3, description: Requires more than one RXCUI to represent medications with multiple ingredients., terms: "SCDC, PIN, and IN",
+     n: {d: PRES_L3_RXCUI_TIER, c: Tier 3}, of: *prescribed, source: PRES_L3_RXCUI_TIER}
+  - {table: PRESCRIBING, label: Tier 4, description: RXCUI does not encode any ingredient information., terms: DF and DFG,
+     n: {d: PRES_L3_RXCUI_TIER, c: Tier 4}, of: *prescribed, source: PRES_L3_RXCUI_TIER}
+  - {table: PRESCRIBING, label: Unknown, description: RXCUI was not populated or could not be matched to the reference table, terms: n/a,
+     n: {d: PRES_L3_RXCUI_TIER, c: Unknown}, of: *prescribed, source: PRES_L3_RXCUI_TIER}
+  - {table: MED_ADMIN, label: Tier 1, check: "3.15", description: "MEDADMIN_CODE encodes ingredient(s), strength and dose form", terms: "SCD, SBD, BPCK, and GPCK",
+     n: {d: MEDADM_L3_RXCUI_TIER, c: Tier 1}, of: &administered {d: MEDADM_L3_RXCUI_TIER, c: [Tier 1, Tier 2, Tier 3, Tier 4, Unknown]}, source: MEDADM_L3_RXCUI_TIER}
+  - {table: MED_ADMIN, label: Tier 2, terms: "SBDF, SBDFP, SCDF, SCDFP, SBDG, SCDG, SCDGP, SBDC, BN, and MIN",
+     description: MEDADMIN_CODE encodes ingredient(s) and potentially strength or dose form. Can still represent medications with multiple ingredients with a single RXCUI.,
+     n: {d: MEDADM_L3_RXCUI_TIER, c: Tier 2}, of: *administered, source: MEDADM_L3_RXCUI_TIER}
+  - {table: MED_ADMIN, label: Tier 3, description: Requires more than one MEDADMIN_CODE to represent medications with multiple ingredients., terms: "SCDC, PIN, and IN",
+     n: {d: MEDADM_L3_RXCUI_TIER, c: Tier 3}, of: *administered, source: MEDADM_L3_RXCUI_TIER}
+  - {table: MED_ADMIN, label: Tier 4, description: MEDADMIN_CODE does not encode any ingredient information., terms: DF and DFG,
+     n: {d: MEDADM_L3_RXCUI_TIER, c: Tier 4}, of: *administered, source: MEDADM_L3_RXCUI_TIER}
+  - {table: MED_ADMIN, label: Unknown, description: MEDADMIN_CODE was not populated or could not be matched to the reference table, terms: n/a,
+     n: {d: MEDADM_L3_RXCUI_TIER, c: Unknown}, of: *administered, source: MEDADM_L3_RXCUI_TIER}
+
+result_completeness:
+  - {table: LAB_RESULT_CM, description: Number of distinct LAB_LOINCs, n: {d: LAB_L3_LOINC, x: LC, s: DISTINCT_CODE_N}, source: LAB_L3_LOINC}
+  - {table: LAB_RESULT_CM, description: Results mapped to a known LAB_LOINC, n: {d: LAB_L3_RECORDC, v: KNOWN_TEST, s: ALL_N},
+     of: &labs {d: LAB_L3_N, v: LAB_RESULT_CM_ID, s: [ALL_N, NULL_N]}, source: LAB_L3_RECORDC; LAB_L3_N}
+  - {table: LAB_RESULT_CM, description: Results mapped to a known LAB_LOINC with a known result, check: "3.09",
+     n: {d: LAB_L3_RECORDC, v: KNOWN_TEST_RESULT, s: ALL_N}, of: *labs, source: LAB_L3_RECORDC}
+  - {table: LAB_RESULT_CM, description: Quantitative results, n: &lab_numbers {d: LAB_L3_RECORDC, v: KNOWN_TEST_RESULT_NUM, s: ALL_N}, source: LAB_L3_RECORDC}
+  - {table: LAB_RESULT_CM, description: Quantitative results which fully specify the normal range,
+     n: {d: LAB_L3_RECORDC, v: KNOWN_TEST_RESULT_NUM_RANGE, s: ALL_N}, of: *lab_numbers, source: LAB_L3_RECORDC}
+  - {table: LAB_RESULT_CM, description: Quantitative results which specify the result unit, check: "3.12",
+     n: {d: LAB_L3_RECORDC, v: KNOWN_TEST_RESULT_NUM_UNIT, s: ALL_N}, of: *lab_numbers, source: LAB_L3_RECORDC}
+  - {table: OBS_CLIN, description: Number of distinct OBSCLIN_CODEs, n: {d: OBSCLIN_L3_CODE_TYPE, x: LC, s: DISTINCT_CODE_N}, source: OBSCLIN_L3_CODE_TYPE}
+  - {table: OBS_CLIN, description: Results mapped to a known OBSCLIN_CODE, n: {d: OBSCLIN_L3_RECORDC, v: KNOWN_TEST, s: ALL_N},
+     of: &observations {d: OBSCLIN_L3_N, v: OBSCLINID, s: [ALL_N, NULL_N]}, source: OBSCLIN_L3_RECORDC; OBSCLIN_L3_N}
+  - {table: OBS_CLIN, description: Results mapped to a known OBSCLIN_CODE with a known result, check: "3.16",
+     n: {d: OBSCLIN_L3_RECORDC, v: KNOWN_TEST_RESULT, s: ALL_N}, of: *observations, source: OBSCLIN_L3_RECORDC; OBSCLIN_L3_N}
+  - {table: OBS_CLIN, description: Quantitative results, n: &obs_numbers {d: OBSCLIN_L3_RECORDC, v: KNOWN_TEST_RESULT_NUM, s: ALL_N}, source: OBSCLIN_L3_RECORDC}
+  - {table: OBS_CLIN, description: Quantitative results which specify the result unit, check: "3.17",
+     n: {d: OBSCLIN_L3_RECORDC, v: KNOWN_TEST_RESULT_NUM_UNIT, s: ALL_N}, of: *obs_numbers, source: OBSCLIN_L3_RECORDC}
+
+result_definitions:
+  - [Number of distinct codes, "", Not null, "", "", ""]
+  - [Results mapped to a known code, KNOWN_TEST, Not null, "", "", ""]
+  - [Results mapped to a known code with a known result, KNOWN_TEST_RESULT, Not null, "", "",
+     "[RESULT_NUM is not null and RESULT_MODIFIER is not in (NI, UN, OT, null)] or RESULT_QUAL is not in (NI, UN, OT, null) or RESULT_TEXT is not null"]
+  - [Quantitative results, KNOWN_TEST_RESULT_NUM, Not null, Not null, "not in (NI, UN, OT, null)", ""]
+  - [Quantitative results which specify the result unit, KNOWN_TEST_RESULT_NUM_UNIT, Not null, Not null, "not in (NI, UN, OT, null)",
+     "RESULT_UNIT is not in ('NI', 'UN', 'OT', null)"]
+  - [Quantitative results which fully specify the normal range., KNOWN_TEST_RESULT_NUM_RANGE, Not null, Not null, "not in (NI, UN, OT, null)",
+     "[NORM_MODIFIER_LOW='EQ' and NORM_MODIFIER_HIGH='EQ' and NORM_RANGE_LOW is not null and NORM_RANGE_HIGH is not null] or [NORM_MODIFIER_LOW in ('GT','GE') and NORM_MODIFIER_HIGH='NO' and NORM_RANGE_LOW is not null and NORM_RANGE_HIGH is null] or [NORM_MODIFIER_HIGH in ('LE','LT') and NORM_MODIFIER_LOW='NO' and NORM_RANGE_HIGH is not null and NORM_RANGE_LOW is null]."]
+
+# ------------------------------------------------------------- section V
+changes:
+  encounter_types:
+    AV: Ambulatory Visit (AV)
+    ED: Emergency Department (ED)
+    IP: Inpatient (IP)
+    OA: Other Ambulatory (OA)
+    TH: Telehealth (TH) encounters

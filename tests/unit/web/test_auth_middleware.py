@@ -187,7 +187,7 @@ def test_enabled_pending_user_sees_pending_page(
     _set_cookie(app_client, _pending_cookie("pending-mw"))
     resp = app_client.get("/")
     assert resp.status_code == 200
-    assert "Awaiting approval" in resp.text
+    assert "Waiting for approval" in resp.text
 
 
 @pytest.mark.unit
@@ -213,7 +213,7 @@ def test_enabled_disabled_user_sees_pending_page(
     _set_cookie(app_client, _signed_cookie_value(session.session_id))
     resp = app_client.get("/")
     assert resp.status_code == 200
-    assert "Awaiting approval" in resp.text
+    assert "Account disabled" in resp.text
 
 
 @pytest.mark.unit
@@ -225,7 +225,7 @@ def test_enabled_active_admin_sees_console(
     _set_cookie(app_client, _cookie_for_role(Role.SYSTEM_ADMIN, "admin-mw"))
     resp = app_client.get("/")
     assert resp.status_code == 200
-    assert "Awaiting approval" not in resp.text
+    assert "Waiting for approval" not in resp.text
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,40 @@
+id: "1.21"
+name: DC 1.21
+part: part1
+edc_table: Table IID
+description: >-
+  STATE_FIPS, COUNTY_FIPS and RUCA_ZIP fields have non-conforming values
+  (alphabetical characters or discrepancies between STATE_FIPS and
+  COUNTY_FIPS)
+operator: edc_ratio
+source_tables:
+  - LDS_ADDRESS_HISTORY
+params:
+  percent: false
+  items:
+    - {table: LDS_ADDRESS_HISTORY, field: STATE_FIPS, of: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY,
+        v: STATE_FIPS, s: ALL_N, minus: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY, v: STATE_FIPS, s: VALID_N}}}
+    - {table: LDS_ADDRESS_HISTORY, field: COUNTY_FIPS, of: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY,
+        v: COUNTY_FIPS, s: ALL_N, minus: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY, v: COUNTY_FIPS,
+          s: VALID_N}}}
+    - {table: LDS_ADDRESS_HISTORY, field: RUCA_ZIP, of: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY,
+        v: RUCA_ZIP, s: ALL_N, minus: {d: LDSADRS_L3_N, t: LDS_ADDRESS_HISTORY, v: RUCA_ZIP, s: VALID_N}}}
+metrics:
+  - BAD_GEOCODE_ROWS
+exception_metrics:
+  - BAD_GEOCODE_ROWS
+thresholds:
+  bad_geocode_rows_gt: 0
+enabled: true
+severity: blocker
+applies_to_cdms: [pcornet_7_0]
+remediation:
+  hint: >-
+    STATE_FIPS is 2 digits, COUNTY_FIPS 5 digits starting with STATE_FIPS,
+    RUCA_ZIP a number. Check for lost leading zeros.
+doc_summary: >-
+  DC 1.21 (Table IID): the geographic codes of LDS_ADDRESS_HISTORY have the
+  right number of digits, and COUNTY_FIPS begins with STATE_FIPS.
+doc_interpretation: >-
+  BAD_GEOCODE_ROWS above zero (EXCEPTION) means that many records hold a code
+  that cannot be right.

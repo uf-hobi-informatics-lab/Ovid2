@@ -28,6 +28,7 @@ from typing import Any
 from ovid2.config import addresses as _addresses
 from ovid2.config import paths as _paths
 from ovid2.web import db as web_db
+from ovid2.web import words
 from ovid2.web.models import AddressDetail, AddressSummary, AddressWrite, WriteResult
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,8 @@ __all__ = [
     "list_addresses",
     "resolve_or_create_address",
     "resolve_picked_location",
+    "shown_name",
+    "space_path",
     "write_address",
 ]
 
@@ -139,14 +142,8 @@ def _writable_path(name: str) -> Path:
 
 def _validate_name(name: str) -> None:
     """Reject filename stems that would escape the configs directory."""
-    if not name:
-        raise AddressError("Address name is required.")
-    if not all(c.isalnum() or c in "-_." for c in name):
-        raise AddressError(
-            f"Invalid address name '{name}'. Use letters, digits, '-', '_', '.' only."
-        )
-    if name.startswith(".") or name.endswith(_SAMPLE_SUFFIX):
-        raise AddressError(f"Address name '{name}' is reserved.")
+    if problem := words.name_problem(name, "location", sample_suffix=_SAMPLE_SUFFIX):
+        raise AddressError(problem)
 
 
 def _hash(payload: dict[str, Any]) -> str:
@@ -254,6 +251,46 @@ def get_address(name: str) -> AddressDetail | None:
     )
 
 
+def space_path(name: str | None) -> str:
+    """Return where a location is in the Data Space (``/account/folder``).
+
+    Args:
+        name: Address config name, or ``None``.
+
+    Returns:
+        ``/<account>/<path…>`` in its real letters, or ``name`` itself when
+        the location is unknown or predates storage accounts.
+    """
+    if not name:
+        return ""
+    try:
+        detail = get_address(name)
+    except (OSError, ValueError, AddressError):
+        return name
+    if detail is None or not detail.connection:
+        return name
+    location = detail.location or {}
+    path = location.get("path")
+    parts = [path] if path else [v for v in location.values() if v]
+    tail = "/".join(str(p).replace("\\", "/").strip("/") for p in parts)
+    return f"/{detail.connection}/{tail}" if tail else f"/{detail.connection}"
+
+
+def shown_name(name: str | None) -> str:
+    """Return how every page names a location.
+
+    The operator's own name for it. A location picked while creating or
+    running a pipeline has only a generated name
+    (:func:`resolve_or_create_address`), so its Data Space path is shown
+    instead.
+    """
+    if not name or "__" not in name:
+        return name or ""
+    path = space_path(name)
+    account = path.lstrip("/").split("/", 1)[0]
+    return path if path != name and name.startswith(f"{account}__") else name
+
+
 def is_legacy_shape(detail: AddressDetail | dict[str, Any] | None) -> bool:
     """Return ``True`` when the address is stored in the pre-W7 shape.
 
@@ -312,8 +349,7 @@ def _merge_masked_updates(
             existing_value = (existing or {}).get(key)
             if not existing_value:
                 raise AddressError(
-                    f"Field '{key}' is masked but has no value on disk. "
-                    "Enter the real value before saving."
+                    f"Enter the real value of {words.label(key)}: nothing is stored for it yet."
                 )
             merged[key] = existing_value
         else:
@@ -416,7 +452,7 @@ def resolve_or_create_address(
             resolved to an empty location (no database/schema).
     """
     if not connection:
-        raise AddressError("A connection name is required to resolve an address.")
+        raise AddressError("Choose a storage account.")
 
     norm_loc = _normalise_location(location)
 
@@ -428,8 +464,7 @@ def resolve_or_create_address(
     # health summary. Filesystems (disc/s3) keep their valid root.
     if not norm_loc and is_warehouse_connection(connection):
         raise AddressError(
-            f"Choose a database/schema for '{connection}' before submitting — "
-            f"a warehouse connection has no runnable root."
+            f"Choose a database and a schema on '{connection}': a warehouse itself holds no tables."
         )
 
     reused = find_matching_address(connection, norm_loc)
@@ -471,7 +506,7 @@ def resolve_picked_location(connection: str, path: str, *, actor: str = "web") -
     """
     conn = (connection or "").strip()
     if not conn or connection_type(conn) is None:
-        raise AddressError(f"Storage account '{conn}' not found.")
+        raise AddressError(f"There is no storage account called '{conn}'.")
     folder = (path or "").strip().strip("/")
     if is_warehouse_connection(conn):
         depth = len([p for p in folder.split("/") if p])
@@ -520,11 +555,13 @@ def write_address(
     existing_raw: dict[str, Any] | None = None
     if existing_path is not None:
         if create_only:
-            raise AddressError(f"Address '{name}' already exists.")
+            raise AddressError(f"A location called '{name}' already exists.")
         try:
             existing_raw = _read_raw(existing_path)
         except (OSError, json.JSONDecodeError) as exc:
-            raise AddressError(f"Existing config is not readable: {exc}") from exc
+            raise AddressError(
+                f"The settings saved for this location cannot be read: {exc}"
+            ) from exc
 
     is_new_shape = bool(payload.connection or payload.location)
     is_legacy_shape = bool(payload.src_name or payload.src_args)
@@ -548,9 +585,8 @@ def write_address(
             # of new entry* is closed. Migration path: `ovid2 tools
             # migrate-addresses` or the equivalent web wizard.
             raise AddressError(
-                "Legacy-shape addresses are no longer creatable. "
-                "Pick an existing connection and provide a location, "
-                "or create a connection first at /connections/new."
+                "Locations in the old format can no longer be created. Choose a storage "
+                "account and a place on it, or create the storage account first."
             )
         doc = _build_legacy_shape_doc(payload, existing_raw)
 
@@ -589,7 +625,7 @@ def _build_new_shape_doc(name: str, payload: AddressWrite) -> dict[str, Any]:
     from ovid2.config import connections as _connections
 
     if _connections.locate_connection(str(payload.connection)) is None:
-        raise AddressError(f"Connection '{payload.connection}' is not on the config search path.")
+        raise AddressError(f"There is no storage account called '{payload.connection}'.")
     location = dict(payload.location or {})
     return {"connection": str(payload.connection), "location": location}
 
@@ -611,9 +647,9 @@ def _build_legacy_shape_doc(
     )
     merged_src_args = _merge_masked_updates(existing_src_args, dict(payload.src_args or {}))
     if payload.src_name == "disc" and not merged_src_args.get("path"):
-        raise AddressError("disc addresses require a non-empty 'path' argument.")
+        raise AddressError(words.missing_text("path"))
     if payload.src_name == "snowflake" and not merged_src_args.get("user"):
-        raise AddressError("snowflake addresses require a 'user' argument at write time.")
+        raise AddressError(words.missing_text("user"))
     return {"src_name": payload.src_name, "src_args": merged_src_args}
 
 
@@ -639,7 +675,7 @@ def delete_address(name: str, *, actor: str = "web") -> WriteResult:
     _validate_name(name)
     target = _writable_path(name)
     if not target.is_file():
-        raise AddressError(f"Address '{name}' not found under {_paths.configs_dir()}.")
+        raise AddressError(f"There is no location called '{name}' in {_paths.configs_dir()}.")
     before_hash: str | None = None
     try:
         before_hash = _hash(_read_raw(target))

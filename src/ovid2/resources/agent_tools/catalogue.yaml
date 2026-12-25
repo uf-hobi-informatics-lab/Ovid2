@@ -999,8 +999,8 @@ tools:
 
   # --------------------------------------------------------------- deletes
   # Proposals like every write, AND behind the human-approval gate: the
-  # first Run answers "awaiting approval"; an approver approves it on the
-  # Approvals page and the user presses Run again. Only routes that call
+  # first Run answers "awaiting approval"; another administrator approves it
+  # over /api/v1/approvals and the user presses Run again. Only routes that call
   # _gate(...) may be listed (contract-enforced). Call atlas_impact first.
 
   - name: delete_pipeline_config
@@ -1317,7 +1317,7 @@ tools:
   - name: list_report_sources
     description: >-
       List report sources: durable, aggregated datasets published by finished runs
-      (kind health / analysis / run_summary / health_trend), newest first. Each has
+      (kind edc / health / analysis / run_summary / health_trend), newest first. Each has
       source_id, kind, title, pipeline, batch_id, generated_at, dataset row counts and
       recommended_templates.
     method: GET
@@ -1326,7 +1326,7 @@ tools:
     params:
       type: object
       properties:
-        kind: {type: string, enum: [health, analysis, run_summary, health_trend]}
+        kind: {type: string, enum: [edc, health, analysis, run_summary, health_trend]}
         pipeline: {type: string}
         instance_id: {type: string}
         q: {type: string, description: "Substring of title / batch / id."}
@@ -1364,7 +1364,7 @@ tools:
     params:
       type: object
       properties:
-        source_kind: {type: string, enum: [health, analysis, run_summary, health_trend]}
+        source_kind: {type: string, enum: [edc, health, analysis, run_summary, health_trend]}
 
   - name: get_report_template
     description: One report template including its full layout (sections and blocks).
@@ -1521,7 +1521,7 @@ tools:
       properties:
         theme:
           type: string
-          description: "Base theme (default data-factory): clinical (light, calm hospital teal, IBM Plex), data-factory (light factory floor: concrete ground, safety-yellow gantry topbar, safety-orange accent, conveyor belts, stencilled titles, hazard tape), dune (light noon desert: bleached sand, basalt topbar and drawer, electric eye-blue accent, carved Cinzel capitals, wind ripples), financial (dark trading terminal, amber + green/red tickers, dense), lego (light toy bricks, primary red/blue/yellow/green, studded cards), matrix (black CRT, phosphor-green digital rain), spaceship (dark, sci-fi terminal, teal glow), super-mario-world (16-bit sky blue, cream boxes, brick red + coin gold)."
+          description: "Base theme (default clinical): clinical (light, calm hospital teal, IBM Plex), data-factory (light factory floor: concrete ground, safety-yellow gantry topbar, safety-orange accent, conveyor belts, stencilled titles, hazard tape), dune (light noon desert: bleached sand, basalt topbar and drawer, electric eye-blue accent, carved Cinzel capitals, wind ripples), financial (dark trading terminal, amber + green/red tickers, dense), lego (light toy bricks, primary red/blue/yellow/green, studded cards), matrix (black CRT, phosphor-green digital rain), spaceship (dark, sci-fi terminal, teal glow), super-mario-world (16-bit sky blue, cream boxes, brick red + coin gold)."
           enum: [clinical, data-factory, dune, financial, lego, matrix, spaceship, super-mario-world]
         colors:
           type: object
@@ -1778,7 +1778,7 @@ tools:
     description: >-
       UI: press a control on the user's current page - its controls (name, label,
       kind, state, items, options) are in the system prompt - e.g. "collapse all",
-      "expand that account", "show the heat overlay", "turn off running on top",
+      "expand that account", "show the heat overlay", "hide the past runs",
       "open the Sample data tab", "test that connection". control is a listed
       name; item picks one of a control's items; state (on / off / open / closed)
       says the state you want for a toggle or disclosure (pressing a control

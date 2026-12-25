@@ -58,6 +58,11 @@
                 "is_count": {
                     "type": "boolean",
                     "description": "A record/patient count — subject to the layout's small-cell suppression threshold."
+                },
+                "derived_from": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+                    "description": "The count column this value is worked out from (a percentage): hidden whenever that count is."
                 }
             }
         }

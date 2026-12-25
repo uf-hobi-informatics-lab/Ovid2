@@ -1,111 +1,112 @@
 {% extends "base.html" %}
-{% block title %}{{ ws.display_name }} &mdash; Workspaces &mdash; Ovid2{% endblock %}
-{% block content %}
+{% import "_icons.html" as icons %}
 {% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
+{% import "_cards.html" as cards with context %}
+{% import "_form.html" as form with context %}
+{% block title %}{{ ws.display_name }} &mdash; Ovid2{% endblock %}
+{% block content %}
+{#
+  One workspace — an item page (rule U4): facts, its members, and for system
+  administrators its name. A workspace administrator only sees the members.
+#}
+{% set url = "/workspaces/" ~ ws.workspace_id %}
+{% set archived = ws.status == "archived" %}
+{% set ws_words = {"admin": "Manages members", "member": "Member"} %}
 <section class="page">
-  <div class="page-header">
-    <h1>{{ ws.display_name }} <span class="mono small">{{ ws.workspace_id }}</span>
-      <span class="badge status-{{ ws.status }}">{{ ws.status }}</span>
-      {% call help.tip_block() %}Members share this workspace's pipelines, workflows, jobs, reports and configuration. A member's own role still decides what they may do here. A workspace <code>admin</code> may add and remove members of this workspace and nothing more.{% endcall %}
-    </h1>
-    {% if is_system_admin %}<a class="link-button small" href="/workspaces">&larr; All workspaces</a>{% endif %}
-  </div>
+  {% call page.header(ws.display_name, parent="Workspaces" if is_system_admin else "", parent_url="/workspaces", item=True,
+                      badge=page.badge("Archived", "is-off") if archived else page.badge("Active", "is-on"),
+                      help_text="Members see everything in this workspace: its pipelines, workflows, runs, reports, storage and secrets. What a member may do here is still their own role. Someone who manages members can add and remove people, and nothing more.") %}
+    {% if is_system_admin and not is_default %}
+    {% call page.menu("More for " ~ ws.display_name, item=ws.workspace_id) %}
+      {% if not archived %}
+      {{ page.menu_post("Archive", url ~ "/archive", "eye-off", danger=True,
+                        confirm="Archive " ~ ws.display_name ~ "? Its members no longer see it. Nothing is deleted. A second administrator has to approve it.") }}
+      {% else %}
+      {{ page.menu_post("Restore", url ~ "/restore", "undo") }}
+      {% if is_empty %}
+      {{ page.menu_post("Delete", url ~ "/delete", "trash", danger=True,
+                        confirm="Delete " ~ ws.display_name ~ "? A second administrator has to approve it.") }}
+      {% endif %}
+      {% endif %}
+    {% endcall %}
+    {% endif %}
+  {% endcall %}
+  {% if ws.description %}<p class="pg-lead">{{ ws.description }}</p>{% endif %}
 
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
-  {% if notice %}<div class="flash">{{ notice }}</div>{% endif %}
+  {% call page.facts() %}
+    {{ page.fact("Short name", ws.workspace_id) }}
+    {{ page.fact("Members", members | length) }}
+    {% call page.fact("Made") %}{{ page.when(ws.created_at) }}{% endcall %}
+  {% endcall %}
 
-  <h2 class="small">Members ({{ members | length }})</h2>
-  <div class="table-wrap">
-    <table class="runs-table">
-      <thead>
-        <tr><th>Email</th><th>Name</th><th>Role</th><th>Workspace role</th><th>Added</th><th></th></tr>
-      </thead>
-      <tbody>
-        {% for m in members %}
-          <tr>
-            <td class="mono">{{ m.email or m.user_id }}</td>
-            <td>{{ m.name or "&mdash;" | safe }}</td>
-            <td><span class="badge status-{{ m.role }}">{{ m.role or "&mdash;" | safe }}</span>{% if m.status and m.status != 'active' %} <span class="badge status-{{ m.status }}">{{ m.status }}</span>{% endif %}</td>
-            <td>
-              <form action="/workspaces/{{ ws.workspace_id }}/members" method="post" class="ws-inline-form">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="user_id" value="{{ m.user_id }}">
-                <select name="ws_role" aria-label="Workspace role for {{ m.email or m.user_id }}">
-                  {% for r in ws_roles %}<option value="{{ r }}" {% if m.ws_role == r %}selected{% endif %}>{{ r }}</option>{% endfor %}
-                </select>
-                <button type="submit" class="link-button small">save</button>
-              </form>
-            </td>
-            <td class="small">{{ m.added_at | localtime }}</td>
-            <td>
-              <form action="/workspaces/{{ ws.workspace_id }}/members/{{ m.user_id }}/remove" method="post" class="ws-inline-form">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="link-button small danger">remove</button>
-              </form>
-            </td>
-          </tr>
-        {% else %}
-          <tr><td colspan="6" class="empty">No members yet.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {% call cards.rows_group("Members") %}
+    {% if members %}
+    {% call cards.rows("Members") %}
+      {% for m in members %}
+        {% set who = m.email or m.user_id %}
+        {% call cards.row(who, sub=m.name or "",
+                          meta=(m.role | label if m.role else "No role") ~ (" (" ~ (m.status | label | lower) ~ ")" if m.status and m.status != "active" else "") ~ ", added " ~ (m.added_at | when | in_sentence),
+                          badge=page.badge(ws_words.get(m.ws_role, m.ws_role), "is-on" if m.ws_role == "admin" else "is-off"),
+                          attrs={"data-member-row": m.user_id}) %}
+          {% call page.menu("Change " ~ who, item=who) %}
+            {% for r in ws_roles if r != m.ws_role %}
+            {{ page.menu_post("Let them manage members" if r == "admin" else "Make a plain member" if r == "member" else r, url ~ "/members", "shield-check",
+                              fields={"user_id": m.user_id, "ws_role": r}) }}
+            {% endfor %}
+            {{ page.menu_post("Remove", url ~ "/members/" ~ m.user_id ~ "/remove", "trash", danger=True,
+                              confirm="Remove " ~ who ~ " from " ~ ws.display_name ~ "?") }}
+          {% endcall %}
+        {% endcall %}
+      {% endfor %}
+    {% endcall %}
+    {% else %}
+    <p class="pg-none">No members yet.</p>
+    {% endif %}
+  {% endcall %}
 
-  {% if ws.status == 'active' %}
-  <h2 class="small">Add a member {% call help.tip_block() %}Pick from the users known to Ovid2. Someone who has never signed in is not listed yet: ask them to sign in once (a pending user can be added before an administrator activates them).{% endcall %}</h2>
-  {% if candidates %}
-  <form data-assistant-form="off" action="/workspaces/{{ ws.workspace_id }}/members" method="post" class="form-grid">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>User
-      <select name="user_id" required>
-        {% for u in candidates %}
-          <option value="{{ u.user_id }}">{{ u.email or u.user_id }}{% if u.name %} ({{ u.name }}){% endif %}{% if u.status != 'active' %} &mdash; {{ u.status }}{% endif %}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label>Workspace role
-      <select name="ws_role">
-        {% for r in ws_roles %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
-      </select>
-    </label>
-    <div><button type="submit" class="button primary">Add member</button></div>
-  </form>
-  {% else %}
-    <p class="empty">Every known user is already a member.</p>
-  {% endif %}
+  {% if not archived %}
+  {% call page.section("Add a member", help_text="Everybody who signed in to Ovid2 at least once is listed. Ask someone who is missing to sign in first.") %}
+    {% if candidates %}
+    <form method="post" action="{{ url }}/members" data-assistant-form="off">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% call form.fields() %}
+        {% call form.field("Person", for_id="member-user", required=True) %}
+          <select id="member-user" name="user_id" required>
+            {% for u in candidates %}
+            <option value="{{ u.user_id }}">{{ u.email or u.user_id }}{% if u.name %}, {{ u.name }}{% endif %}{% if u.status != "active" %} (waiting for approval){% endif %}</option>
+            {% endfor %}
+          </select>
+        {% endcall %}
+        {% call form.field("In this workspace", for_id="member-role") %}
+          <select id="member-role" name="ws_role">
+            {% for r in ws_roles %}<option value="{{ r }}"{{ " selected" if r == "member" }}>{{ ws_words.get(r, r) }}</option>{% endfor %}
+          </select>
+        {% endcall %}
+      {% endcall %}
+      {{ form.section_save("Add") }}
+    </form>
+    {% else %}
+    <p class="pg-none">Everybody who signed in to Ovid2 is already a member.</p>
+    {% endif %}
+  {% endcall %}
   {% endif %}
 
   {% if is_system_admin %}
-  <h2 class="small">Settings</h2>
-  <form data-assistant-form="off" action="/workspaces/{{ ws.workspace_id }}/edit" method="post" class="form-grid">
+  {% call page.section("Name and description") %}
+  <form method="post" action="{{ url }}/edit" data-assistant-form="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>Name <input type="text" name="display_name" value="{{ ws.display_name }}" required maxlength="80"></label>
-    <label>Description <input type="text" name="description" value="{{ ws.description }}" maxlength="500"></label>
-    <div><button type="submit" class="button">Save</button></div>
+    {% call form.fields() %}
+      {% call form.field("Name", for_id="ws-name", required=True) %}
+        <input id="ws-name" type="text" name="display_name" value="{{ ws.display_name }}" required maxlength="80" autocomplete="off">
+      {% endcall %}
+      {% call form.field("Description", for_id="ws-desc") %}
+        <input id="ws-desc" type="text" name="description" value="{{ ws.description }}" maxlength="500" autocomplete="off">
+      {% endcall %}
+    {% endcall %}
+    {{ form.section_save("Save") }}
   </form>
-
-  {% if not is_default %}
-  <h2 class="small">Lifecycle {% call help.tip_block() %}Archiving hides the workspace from every member (nothing is deleted). Deleting is only possible for an archived workspace that holds no jobs, reports or configuration files. Both need approval from a second administrator.{% endcall %}</h2>
-  <div class="button-row">
-    {% if ws.status == 'active' %}
-      <form action="/workspaces/{{ ws.workspace_id }}/archive" method="post" class="ws-inline-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="button danger">Archive workspace</button>
-      </form>
-    {% else %}
-      <form action="/workspaces/{{ ws.workspace_id }}/restore" method="post" class="ws-inline-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="button">Restore workspace</button>
-      </form>
-      {% if is_empty %}
-      <form action="/workspaces/{{ ws.workspace_id }}/delete" method="post" class="ws-inline-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="button danger">Delete workspace</button>
-      </form>
-      {% endif %}
-    {% endif %}
-  </div>
-  {% endif %}
+  {% endcall %}
   {% endif %}
 </section>
 {% endblock %}

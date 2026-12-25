@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ovid2.config import llms as _llms
@@ -27,6 +27,7 @@ from ovid2.web.auth.csrf import require_csrf
 from ovid2.web.auth.deps import require_capability
 from ovid2.web.auth.roles import Capability
 from ovid2.web.models import LlmWrite, SettingsLlm
+from ovid2.web.routes._say import go_to, not_here
 from ovid2.web.services import assistant_drafts_svc, llms_svc, rename_svc, settings_svc
 from ovid2.web.templating import templates
 
@@ -45,11 +46,6 @@ def _split_form(form: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
         elif key.startswith("sec_") and value.strip() != "":
             secrets[key[4:]] = value.strip()
     return args, secrets
-
-
-def _err(url: str, exc: Exception) -> RedirectResponse:
-    sep = "&" if "?" in url else "?"
-    return RedirectResponse(url=f"{url}{sep}error={quote(str(exc))}", status_code=303)
 
 
 @router.get("/llms", response_class=HTMLResponse)
@@ -111,8 +107,8 @@ async def llms_routing_post(
             raise ValueError("Pick at least a general LLM before enabling the assistant.")
         settings_svc.save_settings(current.model_copy(update={"llm": llm}), actor="web")
     except (ValueError, settings_svc.SettingsError) as exc:
-        return _err("/llms", exc)
-    return RedirectResponse(url="/llms?flash=Routing+saved", status_code=303)
+        return go_to("/llms", error=exc)
+    return go_to("/llms", flash="Saved.")
 
 
 @router.get("/llms/new", response_class=HTMLResponse)
@@ -168,9 +164,9 @@ async def llm_create_post(
         draft_id = form.get(assistant_drafts_svc.FORM_FIELD, "")
         if draft_id.isalnum() and len(draft_id) <= 64:
             url += f"&{assistant_drafts_svc.FORM_FIELD}={draft_id}"
-        return _err(url, exc)
+        return go_to(url, error=exc)
     assistant_drafts_svc.complete_from_form(request, form, {"name": name})
-    return RedirectResponse(url=f"/llms/{quote(name)}?flash=Saved", status_code=303)
+    return go_to(f"/llms/{quote(name)}", flash="Saved.")
 
 
 @router.get("/llms/{name}/edit", response_class=HTMLResponse)
@@ -178,7 +174,7 @@ def llm_edit_page(request: Request, name: str, error: str | None = None) -> HTML
     """Render the edit form."""
     detail = llms_svc.get_llm(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"LLM connection '{name}' not found.")
+        raise not_here("LLM", name)
     return templates.TemplateResponse(
         request,
         "llm_edit.html",
@@ -201,13 +197,14 @@ def llm_test_post(request: Request, name: str, _csrf: None = Depends(require_csr
     """Probe and re-render the detail page."""
     detail = llms_svc.get_llm(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"LLM connection '{name}' not found.")
+        raise not_here("LLM", name)
     report = llms_svc.test_llm(name)
     return templates.TemplateResponse(
         request,
         "llm_detail.html",
         {
             "llm": detail,
+            "fields": _llms.llm_field_spec(detail.provider)["args"],
             "test_result": report,
             "routing": settings_svc.get_settings().llm,
         },
@@ -222,8 +219,8 @@ def llm_delete_post(
     try:
         llms_svc.delete_llm(name, actor="web")
     except llms_svc.LlmError as exc:
-        return _err(f"/llms/{quote(name)}", exc)
-    return RedirectResponse(url="/llms?flash=Deleted", status_code=303)
+        return go_to(f"/llms/{quote(name)}", error=exc)
+    return go_to("/llms", flash=f"Deleted {name}.")
 
 
 @router.get("/llms/{name}", response_class=HTMLResponse)
@@ -233,12 +230,13 @@ def llm_detail_page(
     """Render one LLM connection (masked key)."""
     detail = llms_svc.get_llm(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"LLM connection '{name}' not found.")
+        raise not_here("LLM", name)
     return templates.TemplateResponse(
         request,
         "llm_detail.html",
         {
             "llm": detail,
+            "fields": _llms.llm_field_spec(detail.provider)["args"],
             "test_result": None,
             "error": error,
             "flash": flash,
@@ -259,7 +257,7 @@ async def llm_update_post(
         try:
             rename_svc.rename("llm", name, new_name, actor="web")
         except rename_svc.RenameError as exc:
-            return _err(f"/llms/{quote(name)}/edit", exc)
+            return go_to(f"/llms/{quote(name)}/edit", error=exc)
         name = new_name
     provider = form.get("provider", "openai_compatible")
     role = form.get("role", "general")
@@ -271,9 +269,9 @@ async def llm_update_post(
             actor="web",
         )
     except (llms_svc.LlmError, ValueError) as exc:
-        return _err(f"/llms/{quote(name)}/edit", exc)
+        return go_to(f"/llms/{quote(name)}/edit", error=exc)
     assistant_drafts_svc.complete_from_form(request, form, {"name": name})
-    return RedirectResponse(url=f"/llms/{quote(name)}?flash=Saved", status_code=303)
+    return go_to(f"/llms/{quote(name)}", flash="Saved.")
 
 
 if __name__ == "__main__":  # pragma: no cover

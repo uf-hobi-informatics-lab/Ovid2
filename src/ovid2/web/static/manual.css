@@ -355,7 +355,8 @@
 
 /* Tables */
 .om-content .table-wrap { overflow-x: auto; border: 1px solid var(--om-border); border-radius: var(--om-radius); }
-.om-content table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+/* Words stay whole; a table that is too wide scrolls in its own box. */
+.om-content table { width: 100%; border-collapse: collapse; font-size: 0.88rem; overflow-wrap: break-word; }
 .om-content th,
 .om-content td { padding: 0.5rem 0.75rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--om-border); }
 .om-content th {
@@ -556,6 +557,33 @@
   }
   .om-home { grid-template-columns: var(--om-side-w) minmax(0, 1fr); }
 }
+
+/* ------------------------------------------------------------------ *
+ * Inside the control panel (.om-web): the panel's own text sizes and
+ * plain headings, like every other page. The title row is the panel's.
+ * ------------------------------------------------------------------ */
+
+.om-web { gap: var(--space-4, 1rem); font-size: var(--fs-md, 15px); line-height: 1.6; }
+.om-web .om-article { max-width: none; }
+.om-web .om-content, .om-web .om-header, .om-web .om-hero { max-width: var(--om-measure); }
+.om-web :is(.om-side, .om-toc) { align-self: start; }
+.om-web .om-num { opacity: 1; }
+.om-web .om-header { margin-bottom: 1.25rem; padding-bottom: 1rem; }
+.om-web .om-hero { margin-bottom: 1.25rem; }
+.om-web .om-lead { font-size: var(--fs-md, 1rem); }
+.om-web .om-content h2 { font-size: var(--fs-lg, 1.15rem); margin: 2rem 0 0.7rem; padding-top: 1.1rem; }
+.om-web .om-content h3 { font-size: var(--fs-md, 1rem); margin: 1.5rem 0 0.5rem; }
+.om-web .om-content h4 { font-size: var(--fs-sm, 0.85rem); margin: 1.25rem 0 0.4rem; }
+.om-web :is(.om-badge, .om-toc-title, .om-index h2, .om-content th, .callout-title, .om-pager-dir) {
+  font-family: inherit;
+  font-size: var(--fs-xs, 0.75rem);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.om-web .om-index h2 { font-size: var(--fs-md, 1rem); font-weight: 600; color: var(--om-fg); margin-bottom: 0.6rem; }
+.om-web .om-index > ol > li { padding: 0.7rem 0; }
+.om-web .om-index-title { font-size: var(--fs-md, 1rem); }
+.om-web .om-paths { margin-bottom: 1.75rem; }
 
 @media print {
   .om-side, .om-toc, .om-pager, .om-copy, .om-edit { display: none !important; }

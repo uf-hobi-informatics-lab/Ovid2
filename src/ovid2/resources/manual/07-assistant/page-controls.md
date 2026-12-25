@@ -10,7 +10,7 @@ audience: [user, admin, developer]
 ```text
 "collapse all the workflows"         ─► navigator: collapse all
 "show the heat overlay"              ─► navigator: overlays › heat on
-"turn off running on top"            ─► navigator: running on top off
+"hide the past runs"                 ─► navigator: Past runs off
 "open the demo_blob account"         ─► Data Space: the account opens in the tree
 "show me the DEMOGRAPHIC sample"     ─► Data Space: the table opens on Sample data
 "test the lake storage account"      ─► Storage: that card's Test button

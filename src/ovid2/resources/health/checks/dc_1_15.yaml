@@ -1,0 +1,54 @@
+id: "1.15"
+name: DC 1.15
+part: part1
+edc_table: Table IID
+description: >-
+  Fields with undefined lengths that are present in more than one table
+  (patient, encounter, prescribing, procedure and provider ids) do not have
+  harmonized field lengths
+operator: edc_structure
+source_tables:
+  - HARVEST
+  - DEMOGRAPHIC
+  - ENROLLMENT
+  - ENCOUNTER
+  - DIAGNOSIS
+  - PROCEDURES
+  - DEATH
+  - VITAL
+  - LAB_RESULT_CM
+  - PRESCRIBING
+  - DISPENSING
+  - CONDITION
+  - PRO_CM
+  - PCORNET_TRIAL
+  - DEATH_CAUSE
+  - PROVIDER
+  - MED_ADMIN
+  - OBS_CLIN
+  - OBS_GEN
+  - HASH_TOKEN
+  - LDS_ADDRESS_HISTORY
+  - IMMUNIZATION
+  - LAB_HISTORY
+  - EXTERNAL_MEDS
+  - PAT_RELATIONSHIP
+params:
+  not_assessed: Field lengths are a property of SAS files; the storage Ovid2 reads does not declare
+    them.
+metrics:
+  - LENGTH_DIFFERENCES
+exception_metrics:
+  - LENGTH_DIFFERENCES
+enabled: true
+severity: info
+applies_to_cdms: [pcornet_7_0]
+remediation:
+  hint: >-
+    Nothing to repair in Ovid2. When the DataMart is exported to SAS, give each
+    id the same length in every table.
+doc_summary: >-
+  DC 1.15 (Table IID): an id has the same declared length in every table. Only
+  SAS files declare lengths, so Ovid2 lists the check as not applicable.
+doc_interpretation: >-
+  Always not applicable.

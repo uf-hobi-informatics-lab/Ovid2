@@ -8,25 +8,32 @@ can swap only what changed.
 from __future__ import annotations
 
 import logging
-from datetime import UTC
-from typing import Any
-from urllib.parse import quote
+from collections.abc import Callable
+from datetime import UTC, date
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from ovid2.config import addresses as _addresses
+from ovid2.config.settings import DOCKER_IMAGE
 from ovid2.web.auth.csrf import require_csrf
 from ovid2.web.auth.deps import require_capability
 from ovid2.web.auth.roles import Capability, Role
 from ovid2.web.models import (
     AddressWrite,
+    ConnectionDetail,
+    ConnectionTestReport,
     ConnectionWrite,
+    EngineDetail,
+    EngineTestReport,
     EngineWrite,
     FormatterWrite,
     GlobalSettings,
     JobSubmitRequest,
     MapperWrite,
+    PipelineConfigSummary,
     PipelineTrigger,
     PipelineWrite,
     ScaffoldPipelineRequest,
@@ -39,9 +46,11 @@ from ovid2.web.models import (
     SettingsWorker,
     normalize_kind,
 )
+from ovid2.web.routes._say import go_to, not_here
 from ovid2.web.services import (
     addresses_svc,
     assistant_drafts_svc,
+    builder_svc,
     cdms_svc,
     connections_svc,
     dataspace_svc,
@@ -63,10 +72,14 @@ from ovid2.web.services import (
     settings_svc,
     templates_svc,
     timeline_svc,
+    transforms_svc,
     users_svc,
 )
 from ovid2.web.settings import DASHBOARD_POLL_MS, RUN_EVENTS_POLL_MS
 from ovid2.web.templating import templates
+
+if TYPE_CHECKING:
+    from ovid2.cdm.handle import CdmHandle
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +108,7 @@ router = APIRouter()
 # ---------------------------------------------------------------------------
 # Dashboard (``/``)
 #
-# ``/`` is the card-grid dashboard. The former terminal-styled console
+# ``/`` is the Dashboard. The former terminal-styled console
 # landing page was removed; ``/dashboard`` permanently redirects here so
 # old bookmarks keep working. The Ctrl-K command palette (``cmdk.js``)
 # is built client-side from the RBAC-filtered nav drawer, so no
@@ -106,24 +119,15 @@ router = APIRouter()
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 def dashboard(request: Request) -> HTMLResponse:
-    """Render the card-grid dashboard — the control panel's landing page."""
-    from ovid2.web.services import metrics_svc
-
-    health = health_svc.collect_health()
-    runs = runs_svc.list_runs(limit=10, offset=0)
-    jobs = jobs_svc.list_jobs(limit=10, offset=0)
-    cooking = metrics_svc.briefing_cooking()
+    """Render the Dashboard — the control panel's landing page."""
     return templates.TemplateResponse(
-        request,
-        "dashboard.html",
-        {
-            "health": health,
-            "runs": runs,
-            "jobs": jobs,
-            "cooking": cooking,
-            "poll_ms": DASHBOARD_POLL_MS,
-        },
+        request, "dashboard.html", {**_dashboard_context(), "poll_ms": DASHBOARD_POLL_MS}
     )
+
+
+def _dashboard_context() -> dict[str, Any]:
+    """Return what the Dashboard shows, on the page and on every re-read."""
+    return {"health": health_svc.collect_health(), "activity": runs_svc.activity()}
 
 
 @router.get("/dashboard", include_in_schema=False)
@@ -134,18 +138,8 @@ def dashboard_legacy_redirect() -> RedirectResponse:
 
 @router.get("/partials/dashboard", response_class=HTMLResponse, include_in_schema=False)
 def dashboard_partial(request: Request) -> HTMLResponse:
-    """HTMX polling target — refreshed table body + health badges."""
-    from ovid2.web.services import metrics_svc
-
-    health = health_svc.collect_health()
-    runs = runs_svc.list_runs(limit=10, offset=0)
-    jobs = jobs_svc.list_jobs(limit=10, offset=0)
-    cooking = metrics_svc.briefing_cooking()
-    return templates.TemplateResponse(
-        request,
-        "_dashboard_body.html",
-        {"health": health, "runs": runs, "jobs": jobs, "cooking": cooking},
-    )
+    """HTMX polling target — the numbers and the lists of the Dashboard."""
+    return templates.TemplateResponse(request, "_dashboard_body.html", _dashboard_context())
 
 
 # ---------------------------------------------------------------------------
@@ -174,13 +168,14 @@ def addresses_page(request: Request) -> HTMLResponse:
     reads from or writes to. Most are created by the shared location
     picker; this tab lists, tests and edits them (rule U5).
     """
-    from ovid2.web.services import atlas_svc
-
-    where = {row["name"]: row["batch"] for row in atlas_svc.pick_options()["saved"]}
     return templates.TemplateResponse(
         request,
         "addresses.html",
-        {"addresses": addresses_svc.list_addresses(), "where": where},
+        {
+            "addresses": addresses_svc.list_addresses(),
+            # A location is what its storage account is.
+            "types": {c.name: c.type for c in connections_svc.list_connections()},
+        },
     )
 
 
@@ -191,15 +186,15 @@ def addresses_page(request: Request) -> HTMLResponse:
 # ``/addresses/new`` would collide with ``/addresses/{name}`` unless
 # declared first.
 #
-# The create flow is two-step:
+# The create flow is one form in two addresses:
 #
-#   1. GET  /addresses/new         → pick a connection.
-#   2. GET  /addresses/new/step2   → fill a location for that connection.
+#   1. GET  /addresses/new         → the name and the storage account.
+#   2. GET  /addresses/new/step2   → the same, with that account's fields.
 #   3. POST /addresses             → persist.
 #
 # Edit flow branches by shape:
 #
-#   * W7 rows (``{connection, location}``) render ``address_edit_connection.html``.
+#   * W7 rows (``{connection, location}``) render ``address_new_form.html``.
 #   * Legacy rows (``{src_name, src_args}``) still use the original
 #     ``address_edit.html`` and show a "convert" banner.
 # ---------------------------------------------------------------------------
@@ -257,18 +252,29 @@ def address_new_pick_connection(
     request: Request,
     error: str | None = None,
 ) -> HTMLResponse:
-    """Step 1 — pick the backing connection.
+    """Start a new location: its name and its storage account.
 
-    Renders every existing connection as a table row with a *Choose*
-    button that links to :func:`address_new_step2`. When no
-    connections are configured yet, points the operator at
-    ``/connections/new``.
+    Choosing the account loads :func:`address_new_step2`, the same form
+    with the fields its type has. Without any storage account the page
+    points at ``/connections/new``.
     """
+    return _new_location_page(request, None, error)
+
+
+def _new_location_page(
+    request: Request, account: ConnectionDetail | None, error: str | None
+) -> HTMLResponse:
+    """Render the "new location" form, with the place's fields once the account is known."""
     return templates.TemplateResponse(
         request,
-        "address_new_pick_connection.html",
+        "address_new_form.html",
         {
-            "connections": connections_svc.list_connections(),
+            "mode": "new",
+            "name": "",
+            "accounts": connections_svc.list_connections(),
+            "connection": account,
+            "location_spec": _get_location_spec(account.type) if account else [],
+            "location": {},
             "error": error,
         },
     )
@@ -282,35 +288,21 @@ def address_new_pick_connection(
 )
 def address_new_step2(
     request: Request,
-    connection: str,
+    connection: str = "",
     error: str | None = None,
 ) -> HTMLResponse | RedirectResponse:
-    """Step 2 — fill the location fields for the chosen connection.
+    """The "new location" form for the chosen storage account.
 
     Args:
         connection: Filename stem of an existing connection.
         error: Optional error text carried across a POST redirect.
     """
+    if not connection:
+        return go_to("/addresses/new")
     detail = connections_svc.get_connection(connection)
     if detail is None:
-        # Bounce back to step 1 with a helpful flash.
-        return RedirectResponse(
-            url=f"/addresses/new?error=Connection+%27{connection}%27+not+found",
-            status_code=303,
-        )
-    location_spec = _get_location_spec(detail.type)
-    return templates.TemplateResponse(
-        request,
-        "address_new_form.html",
-        {
-            "mode": "new",
-            "name": "",
-            "connection": detail,
-            "location_spec": location_spec,
-            "location": {},
-            "error": error,
-        },
-    )
+        return go_to("/addresses/new", error=f"There is no storage account called '{connection}'.")
+    return _new_location_page(request, detail, error)
 
 
 def _parse_location_form(
@@ -390,10 +382,7 @@ async def address_create_post(request: Request) -> RedirectResponse:
 
     detail = connections_svc.get_connection(connection_name) if connection_name else None
     if detail is None:
-        return RedirectResponse(
-            url="/addresses/new?error=Pick+a+connection+first",
-            status_code=303,
-        )
+        return go_to("/addresses/new", error="Choose a storage account first.")
     location_spec = _get_location_spec(detail.type)
     location = _parse_location_form({k: str(v) for k, v in form.items()}, location_spec)
 
@@ -401,12 +390,10 @@ async def address_create_post(request: Request) -> RedirectResponse:
         payload = AddressWrite(connection=connection_name, location=location)
         addresses_svc.write_address(name, payload, actor="web", create_only=True)
     except (addresses_svc.AddressError, ValueError) as exc:
-        return RedirectResponse(
-            url=_keep_draft(f"/addresses/new/step2?connection={connection_name}&error={exc}", form),
-            status_code=303,
-        )
+        step = _keep_draft(f"/addresses/new/step2?connection={connection_name}", form)
+        return go_to(step, error=exc)
     assistant_drafts_svc.complete_from_form(request, form, {"name": name})
-    return RedirectResponse(url=f"/addresses/{name}", status_code=303)
+    return go_to(f"/addresses/{name}", flash="Saved.")
 
 
 @router.get(
@@ -427,7 +414,7 @@ def address_edit_page(
     """
     detail = addresses_svc.get_address(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Address '{name}' not found.")
+        raise not_here("location", name)
 
     if addresses_svc.is_legacy_shape(detail):
         return templates.TemplateResponse(
@@ -473,12 +460,12 @@ def address_delete_post(request: Request, name: str) -> RedirectResponse:
         addresses_svc.delete_address(name, actor="web")
     except addresses_svc.AddressError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RedirectResponse(url="/addresses", status_code=303)
+    return go_to("/addresses", flash=f"Deleted {name}.")
 
 
 @router.get("/addresses/{name}", response_class=HTMLResponse, include_in_schema=False)
 def address_detail_page(request: Request, name: str) -> HTMLResponse:
-    """Render one address config with masked secrets."""
+    """Render one location: where it is, who uses it, its settings (masked)."""
     detail = addresses_svc.get_address(name)
     return templates.TemplateResponse(
         request,
@@ -487,6 +474,8 @@ def address_detail_page(request: Request, name: str) -> HTMLResponse:
             "address": detail,
             "name": name,
             "is_legacy": addresses_svc.is_legacy_shape(detail),
+            "fields": _get_location_spec(detail.src_name) if detail else [],
+            "pipelines": _pipelines_where(lambda p: name in (p.input_address, p.output_address)),
         },
     )
 
@@ -510,17 +499,14 @@ async def address_update_post(request: Request, name: str) -> RedirectResponse:
     try:
         name = _rename_from_form("address", name, form_str)
     except rename_svc.RenameError as exc:
-        return RedirectResponse(
-            url=f"/addresses/{name}/edit?error={quote(str(exc))}", status_code=303
-        )
+        return go_to(f"/addresses/{name}/edit", error=exc)
     connection_name = form_str.get("connection", "").strip()
 
     if connection_name:
         detail = connections_svc.get_connection(connection_name)
         if detail is None:
-            return RedirectResponse(
-                url=f"/addresses/{name}/edit?error=Connection+not+found",
-                status_code=303,
+            return go_to(
+                f"/addresses/{name}/edit", error="There is no storage account with this name."
             )
         location_spec = _get_location_spec(detail.type)
         location = _parse_location_form(form_str, location_spec)
@@ -533,9 +519,9 @@ async def address_update_post(request: Request, name: str) -> RedirectResponse:
     try:
         addresses_svc.write_address(name, payload, actor="web")
     except (addresses_svc.AddressError, ValueError) as exc:
-        return RedirectResponse(url=f"/addresses/{name}/edit?error={exc}", status_code=303)
+        return go_to(f"/addresses/{name}/edit", error=exc)
     assistant_drafts_svc.complete_from_form(request, form_str, {"name": name})
-    return RedirectResponse(url=f"/addresses/{name}", status_code=303)
+    return go_to(f"/addresses/{name}", flash="Saved.")
 
 
 # ---------------------------------------------------------------------------
@@ -590,8 +576,8 @@ async def secret_create_post(
         payload = SecretWrite(values=values)
         secrets_svc.write_secret(name, payload, actor="web", create_only=True)
     except (secrets_svc.SecretError, ValueError) as exc:
-        return RedirectResponse(url=f"/secrets/new?error={exc}", status_code=303)
-    return RedirectResponse(url="/secrets", status_code=303)
+        return go_to("/secrets/new", error=exc)
+    return go_to("/secrets", flash=f"Saved {name}.")
 
 
 @router.get(
@@ -607,7 +593,7 @@ def secret_edit_page(
     """Render the edit form for an existing secret (keys only — no values)."""
     detail = secrets_svc.get_secret(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Secret '{name}' not found.")
+        raise not_here("secret", name)
     return templates.TemplateResponse(
         request,
         "secret_edit.html",
@@ -634,7 +620,7 @@ def secret_delete_post(
         secrets_svc.delete_secret(name, actor="web")
     except secrets_svc.SecretError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RedirectResponse(url="/secrets", status_code=303)
+    return go_to("/secrets", flash=f"Deleted {name}.")
 
 
 @router.post(
@@ -653,8 +639,8 @@ async def secret_update_post(
         payload = SecretWrite(values=values)
         secrets_svc.write_secret(name, payload, actor="web")
     except (secrets_svc.SecretError, ValueError) as exc:
-        return RedirectResponse(url=f"/secrets/{name}/edit?error={exc}", status_code=303)
-    return RedirectResponse(url="/secrets", status_code=303)
+        return go_to(f"/secrets/{name}/edit", error=exc)
+    return go_to("/secrets", flash=f"Saved {name}.")
 
 
 # ---------------------------------------------------------------------------
@@ -768,8 +754,8 @@ def user_activate_post(
     try:
         users_svc.activate(user_id, _parse_assignable_role(role), actor="web")
     except users_svc.UserError as exc:
-        return RedirectResponse(url=f"/users?error={exc}", status_code=303)
-    return RedirectResponse(url="/users", status_code=303)
+        return go_to("/users", error=exc)
+    return go_to("/users", flash="The account is enabled.")
 
 
 @router.post(
@@ -798,8 +784,8 @@ def user_role_post(
     try:
         users_svc.set_role(user_id, _parse_assignable_role(role), actor="web")
     except users_svc.UserError as exc:
-        return RedirectResponse(url=f"/users?error={exc}", status_code=303)
-    return RedirectResponse(url="/users", status_code=303)
+        return go_to("/users", error=exc)
+    return go_to("/users", flash="The role is changed.")
 
 
 @router.post(
@@ -826,8 +812,8 @@ def user_disable_post(
     try:
         users_svc.disable(user_id, actor="web")
     except users_svc.UserError as exc:
-        return RedirectResponse(url=f"/users?error={exc}", status_code=303)
-    return RedirectResponse(url="/users", status_code=303)
+        return go_to("/users", error=exc)
+    return go_to("/users", flash="The account is disabled.")
 
 
 @router.post(
@@ -854,8 +840,8 @@ def user_enable_post(
     try:
         users_svc.enable(user_id, actor="web")
     except users_svc.UserError as exc:
-        return RedirectResponse(url=f"/users?error={exc}", status_code=303)
-    return RedirectResponse(url="/users", status_code=303)
+        return go_to("/users", error=exc)
+    return go_to("/users", flash="The account is enabled.")
 
 
 # ---------------------------------------------------------------------------
@@ -870,41 +856,41 @@ def runs_page(
     offset: int = Query(0, ge=0),
     status: str | None = None,
     pipeline: str | None = None,
+    q: str | None = None,
     selected: str | None = None,
-) -> HTMLResponse:
-    """Merged runs workspace: run-history list (left) + live console (right).
+) -> Response:
+    """Render the run history, newest first.
 
-    Newest-first paginated list on the left; the right region shows the
-    console for the ``selected`` run (an ``instance_id`` or ``batch_id``).
-    When ``selected`` is omitted, the most-recent run is auto-selected so
-    the workspace never opens with an empty canvas.
+    ``?selected=<run>`` is the address the page had while a run opened beside
+    the list: it leads to that run's own page.
     """
-    response = runs_svc.list_runs(limit=limit, offset=offset, status=status, pipeline=pipeline)
-    # Auto-select the newest run when the caller did not pin one.
-    if not selected and response.runs:
-        top = response.runs[0]
-        selected = top.instance_id or top.batch_id
-    context: dict[str, object] = {
-        "runs": response,
-        "status": status,
-        "pipeline": pipeline,
-        "selected": selected,
-        "pipeline_names": _run_filter_pipelines(),
-    }
     if selected:
-        context.update(_run_detail_context(selected))
-    return templates.TemplateResponse(request, "runs.html", context)
+        return RedirectResponse(url=f"/runs/{quote(selected)}", status_code=302)
+    return templates.TemplateResponse(
+        request,
+        "runs.html",
+        {
+            "runs": runs_svc.list_runs(
+                limit=limit, offset=offset, status=status, pipeline=pipeline, text=q
+            ),
+            "status": status,
+            "pipeline": pipeline,
+            "text": q,
+            "pipeline_names": _run_filter_pipelines(),
+        },
+    )
 
 
 def _run_filter_pipelines() -> list[str]:
     """Return the names the runs-page pipeline filter offers (UI rule U2).
 
-    Every configured pipeline's package / label plus every installed
-    package — the values a run's ``pipeline`` field can take.
+    Every saved pipeline, its package or job label, and every installed
+    package — what a run can be filtered by (:func:`runs_svc.list_runs`).
     """
-    names = {c.pipeline for c in pipelines_svc.list_pipelines() if c.pipeline}
-    names.update(pipelines_meta_svc.discover_pipelines())
-    return sorted(names)
+    names = set(pipelines_meta_svc.discover_pipelines())
+    for config in pipelines_svc.list_pipelines():
+        names.update(n for n in (config.name, config.pipeline) if n)
+    return sorted(names, key=str.casefold)
 
 
 @router.get("/partials/runs/list", response_class=HTMLResponse, include_in_schema=False)
@@ -914,24 +900,23 @@ def runs_list_partial(
     offset: int = Query(0, ge=0),
     status: str | None = None,
     pipeline: str | None = None,
-    selected: str | None = None,
+    q: str | None = None,
+    view: Literal["rows", "side"] = "rows",
 ) -> HTMLResponse:
-    """Return one page of run-list rows for the infinite-scroll append.
+    """Return one page of run rows, without the page around them.
 
-    Rendered by the trailing sentinel in ``_runs_list_rows.html`` when it
-    scrolls into view (``hx-trigger="revealed"``). Emits only the ``<li>``
-    rows plus a fresh sentinel for the following page.
+    ``view`` is where they go: the Runs page, or the list beside an open run.
+
+    The last row fetches the next page when it scrolls into view, and
+    ``static/runs_list.js`` re-reads the rows whose run moved on.
     """
-    response = runs_svc.list_runs(limit=limit, offset=offset, status=status, pipeline=pipeline)
+    response = runs_svc.list_runs(
+        limit=limit, offset=offset, status=status, pipeline=pipeline, text=q
+    )
     return templates.TemplateResponse(
         request,
-        "_runs_list_rows.html",
-        {
-            "runs": response,
-            "status": status,
-            "pipeline": pipeline,
-            "selected": selected,
-        },
+        "_run_side_rows.html" if view == "side" else "_runs_list_rows.html",
+        {"runs": response, "status": status, "pipeline": pipeline, "text": q},
     )
 
 
@@ -990,98 +975,38 @@ def _iso_to_epoch_ms(value: str | None) -> int | None:
     return int(dt.timestamp() * 1000)
 
 
-def _friendly_address(name: str | None) -> str | None:
-    """Render an address config name as a human-readable ``connection/path``.
-
-    The run-detail Input/Output fields store the *filename stem* of the
-    address config (e.g. ``my-account__sandbox_ovid_19r2``),
-    which is opaque to operators. When the config resolves to a W7
-    ``{connection, location}`` shape we present it as a leading-slash
-    ``/<connection>/<location-path>`` with the path lower-cased and its
-    separators normalised to ``/`` (e.g.
-    ``/my-account/sandbox/ovid_19r2``).
-
-    Falls back to the raw ``name`` for legacy-shape configs, missing
-    files, or any resolution error so the field never renders empty.
-
-    Args:
-        name: Address config filename stem, or ``None``.
-
-    Returns:
-        The friendly ``/connection/path`` string, the raw name on
-        fallback, or ``None`` when ``name`` is falsy.
-    """
-    if not name:
-        return name
-    try:
-        detail = addresses_svc.get_address(name)
-    except Exception:
-        return name
-    if detail is None or not getattr(detail, "connection", None):
-        return name
-    location = getattr(detail, "location", None) or {}
-    raw_path = location.get("path")
-    if raw_path:
-        path = str(raw_path).replace("\\", "/").strip("/").lower()
-    else:
-        # No explicit ``path`` — join whatever non-empty location values
-        # exist (database / bucket / prefix / …) so the field is still
-        # informative rather than bare.
-        parts = [str(v).strip("/").lower() for v in location.values() if v]
-        path = "/".join(parts)
-    connection = str(detail.connection)
-    return f"/{connection}/{path}" if path else f"/{connection}"
-
-
 @router.get("/runs/{identifier}", response_class=HTMLResponse, include_in_schema=False)
 def run_detail_page(
     request: Request,
     identifier: str,
     flash: str | None = None,
 ) -> HTMLResponse:
-    """Render a run's console — dual-mode.
+    """Render one run's page.
 
-    ``identifier`` may be either a ``batch_id`` (from the run list) or an
-    ``instance_id`` (event log).
-
-    * A normal (full-page) GET renders the merged runs workspace with
-      this run pre-selected, so bookmarks / deep links land on the full
-      list + console layout.
-    * A ``X-Requested-With: fetch`` GET (issued by ``live.js``'s in-place
-      navigation) renders ONLY the run-console fragment so the detail
-      region can be swapped without re-rendering the page shell.
+    ``identifier`` may be either a ``batch_id`` or an ``instance_id``
+    (event log). A ``X-Requested-With: fetch`` GET, sent by ``live.js``
+    when another run is opened, gets the run without the page and the list
+    of runs around it, to be swapped in without a reload.
     """
     context = _run_detail_context(identifier)
-    # ``flash`` is intentionally no longer rendered on the run page — the
-    # "Submitted job <id>" bar was redundant with the job-details box.
-    # The param is still accepted so existing redirect URLs don't 404.
+    # ``flash`` is accepted so existing redirect URLs don't break, but the
+    # page itself already says what the run is doing.
     context["flash"] = flash
-
     if request.headers.get("X-Requested-With") == "fetch":
         return templates.TemplateResponse(request, "run_detail.html", context)
-
-    # Full page: render the merged workspace with this run selected.
-    response = runs_svc.list_runs(limit=50, offset=0)
-    context.update(
-        {
-            "runs": response,
-            "status": None,
-            "pipeline": None,
-            "selected": identifier,
-            "pipeline_names": _run_filter_pipelines(),
-        }
-    )
-    return templates.TemplateResponse(request, "runs.html", context)
+    context["runs"] = runs_svc.list_runs(limit=50, offset=0)
+    context["pipeline_names"] = _run_filter_pipelines()
+    return templates.TemplateResponse(request, "run.html", context)
 
 
 def _run_detail_context(identifier: str) -> dict[str, object]:
-    """Build the shared run-console render context for ``identifier``.
+    """Build the render context of a run's page for ``identifier``.
 
     ``identifier`` may be a ``batch_id`` or an ``instance_id``. We resolve
     the run row when the former matches and always pass the identifier
     through as the event-stream cursor. When the identifier maps to a
-    web-tier job, we also fetch that record so the console can render
-    Cancel / Rerun controls, engine, addresses, and the elapsed anchors.
+    web-tier job, we also fetch that record so the page can show its name,
+    its flow, its Cancel / Rerun button and the elapsed anchors.
     """
     run = runs_svc.get_run(identifier)
     instance_id = run.instance_id if run and run.instance_id else identifier
@@ -1116,8 +1041,14 @@ def _run_detail_context(identifier: str) -> dict[str, object]:
         check_packages = _str_list_or_none(ea.get("packages"))
         check_checks = _str_list_or_none(ea.get("checks"))
     # Whether a data-health report artifact exists for this run — drives
-    # the "View report" link and the health console.
+    # the Report button and the health console.
     report_available = health_report_svc.report_available(instance_id)
+    # The saved pipeline the run was started from: the run's name, as in
+    # the Runs list (a run keeps it when the pipeline is renamed or gone).
+    saved_name = str(job.extra_args.get("config") or "") if job else ""
+    still_saved = bool(saved_name) and pipelines_svc.get_pipeline(saved_name) is not None
+    # Its package; for a kind without one (copy, health) this is a label.
+    package = (job.pipeline if job else None) or (run.pipeline if run else None) or ""
     # Anchor the elapsed clock to the real job start so a page refresh
     # resumes the timer instead of restarting from zero. Fall back to
     # the scheduler tracker's processing-start when the web job hasn't
@@ -1158,8 +1089,10 @@ def _run_detail_context(identifier: str) -> dict[str, object]:
         "instance_id": instance_id,
         "poll_ms": RUN_EVENTS_POLL_MS,
         "engine": engine,
-        "input_address": _friendly_address(job.input_address) if job else None,
-        "output_address": _friendly_address(job.output_address) if job else None,
+        "run_name": saved_name or package or identifier,
+        "saved_pipeline": saved_name if still_saved else "",
+        "package": package if package in set(pipelines_meta_svc.discover_pipelines()) else "",
+        "links": _flow_links(job.input_address, engine, job.output_address) if job else {},
         "started_at_ms": _iso_to_epoch_ms(started_iso),
         "ended_at_ms": _iso_to_epoch_ms(ended_iso),
         "server_now_ms": _now_epoch_ms(),
@@ -1169,13 +1102,15 @@ def _run_detail_context(identifier: str) -> dict[str, object]:
         "check_parts": check_parts,
         "check_packages": check_packages,
         "check_checks": check_checks,
+        "check_as_of": str(job.extra_args.get("as_of") or "") if job else "",
+        "check_previous": str(job.extra_args.get("prev_input_address") or "") if job else "",
         "queue": jobs_svc.queue_position(job.job_id) if job else None,
     }
 
 
 @router.get("/runs/{instance_id}/report", response_class=HTMLResponse, include_in_schema=False)
 def run_report_page(request: Request, instance_id: str) -> HTMLResponse:
-    """Render the clickable data-health report viewer for a run.
+    """Render the data-health report of a run.
 
     Reads the JSON report artifact via :mod:`health_report_svc` (the
     sanctioned pipeline→web hand-off). Returns 404 when the run produced
@@ -1184,21 +1119,23 @@ def run_report_page(request: Request, instance_id: str) -> HTMLResponse:
     """
     report = health_report_svc.get_report(instance_id)
     if report is None:
-        raise HTTPException(status_code=404, detail=f"No health report for run '{instance_id}'.")
-    # Group checks by part for the nav tree.
-    checks = report.get("checks", []) if isinstance(report, dict) else []
-    parts: dict[str, list[dict[str, Any]]] = {}
-    for check in checks:
-        parts.setdefault(str(check.get("part", "other")), []).append(check)
+        raise HTTPException(status_code=404, detail="This run left no health report.")
+    # The run's own page has its name and its engine; a run from the command
+    # line has neither, only the package the report names.
+    job = jobs_svc.get_job_by_instance(instance_id)
+    extra = (job.extra_args or {}) if job else {}
+    engine = extra.get("engine")
     return templates.TemplateResponse(
         request,
         "health_report.html",
         {
             "instance_id": instance_id,
+            "run_name": extra.get("config") or report.get("pipeline") or instance_id,
+            "engine": engine,
+            "links": _flow_links(report.get("input_address"), engine, report.get("output_address")),
             "report": report,
-            "summary": report.get("summary", {}),
-            "checks": checks,
-            "parts": parts,
+            "summary": report.get("summary") or {},
+            "checks": report.get("checks") or [],
         },
     )
 
@@ -1255,19 +1192,13 @@ def run_pulse_partial(request: Request, instance_id: str) -> HTMLResponse:
     include_in_schema=False,
 )
 def run_job_status_partial(request: Request, instance_id: str) -> HTMLResponse:
-    """HTMX polling target — refreshed job-status badge + failure banner.
+    """HTMX polling target — the notice at the top of a run's page.
 
-    Complements the timeline / events / pulse polls: the job-status
-    badge (``job: queued`` / ``running`` / ``failed`` / ``done`` /
-    ``cancelled``) and the failure-reason banner (rendered only when
-    ``status == 'failed'`` and ``error`` is set) live on the run
-    detail page and used to be server-rendered once at page load.
-    That meant a browser tab left open through the run's lifecycle
-    still displayed ``job: queued`` even after the worker had
-    reported a terminal state. This partial re-renders that block
-    on each poll; the template embeds a tiny inline script that
-    strips the polling attributes off the wrapper once the job
-    reaches a terminal state, so the loop halts naturally.
+    It says what a draft or a queued run is waiting for and why a run
+    failed, and carries the server's word on the state in a hidden marker
+    that ``live.js`` puts on the badge — so a tab left open through the
+    run's lifecycle stays right even when the event log says nothing. Once
+    the run is over it answers 286, HTMX's word for "stop asking".
     """
     job = jobs_svc.get_job_by_instance(instance_id)
     queue = jobs_svc.queue_position(job.job_id) if job else None
@@ -1277,8 +1208,11 @@ def run_job_status_partial(request: Request, instance_id: str) -> HTMLResponse:
         {
             "job": job,
             "queue": queue,
+            "started_at_ms": _iso_to_epoch_ms(job.started_at) if job else None,
             "ended_at_ms": _iso_to_epoch_ms(job.ended_at) if job else None,
+            "report_available": health_report_svc.report_available(instance_id),
         },
+        status_code=286 if job and job.status in {"done", "failed", "cancelled"} else 200,
     )
 
 
@@ -1290,13 +1224,11 @@ def run_job_status_partial(request: Request, instance_id: str) -> HTMLResponse:
 def runs_list_status_partial(
     ids: str = Query("", max_length=8000),
 ) -> JSONResponse:
-    """Return the current run-list badge for each requested instance.
+    """Return the current state of each requested run (``{instance id: state}``).
 
-    The Jobs list is server-rendered once; after ▶ launch only the right
-    detail pane is swapped, so a launched draft's row kept its stale
-    ``DRAFT`` badge until a full reload. ``live.js`` polls this endpoint
-    (comma-separated ``ids``) for rows that are still in a non-terminal
-    state and patches their badge text / class in place.
+    The Runs list is rendered once; ``static/runs_list.js`` polls this
+    endpoint (comma-separated ``ids``) for the rows whose run is not over
+    and re-reads the ones that moved on.
     """
     wanted = [i.strip() for i in ids.split(",") if i.strip()]
     statuses = jobs_svc.statuses_for_instances(wanted)
@@ -1332,13 +1264,11 @@ def pipeline_packages_page(request: Request) -> HTMLResponse:
 
 @router.get("/pipeline-packages/new", response_class=HTMLResponse, include_in_schema=False)
 def pipeline_new_page(request: Request, error: str | None = None) -> HTMLResponse:
-    """Step 1 of creating a pipeline — pick a type / template.
+    """Render the "new package" form: a name and the template to copy.
 
-    ETL pipelines scaffold a fresh pipeline package from a template;
-    the operator then lands on the pipeline editor to wire storage +
-    warehouse and personalise the pipeline. The non-ETL kinds
-    (analysis / dq_checks / copy / move) don't bind a pipeline
-    package, so they link straight to the blank pipeline form.
+    A package holds how each table is read, mapped and repaired. A run
+    config that uses it is made on ``/pipelines/new``, which can also copy
+    a template on the way.
 
     Registered ahead of ``/pipeline-packages/{name}`` so the literal
     ``new`` segment is not captured by the ``{name}`` path parameter.
@@ -1348,7 +1278,6 @@ def pipeline_new_page(request: Request, error: str | None = None) -> HTMLRespons
         "pipeline_new.html",
         {
             "templates": templates_svc.list_pipeline_templates(),
-            "kind_choices": _kind_choices(),
             "error": error,
         },
     )
@@ -1380,18 +1309,14 @@ async def pipeline_new_post(request: Request) -> HTMLResponse | RedirectResponse
             "pipeline_new.html",
             {
                 "templates": templates_svc.list_pipeline_templates(),
-                "kind_choices": _kind_choices(),
                 "error": str(exc),
-                "form": form,
+                "typed": form,
             },
             status_code=400,
         )
     # Land on the new pipeline's editor hub so the operator personalises
     # its dictionaries / formatters / fixers before wiring storage.
-    return RedirectResponse(
-        url=f"/pipeline-packages/{result.name}",
-        status_code=303,
-    )
+    return go_to(f"/pipeline-packages/{result.name}", flash="The package is made.")
 
 
 @router.post(
@@ -1420,7 +1345,7 @@ async def pipeline_package_delete_post(request: Request, name: str) -> RedirectR
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except pipeline_packages_svc.PackageDeleteError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RedirectResponse(url=nxt, status_code=303)
+    return go_to(nxt, flash=f"Deleted {name}.")
 
 
 @router.get(
@@ -1449,7 +1374,7 @@ def pipeline_builder_page(
     try:
         inspection = pipeline_inspect_svc.inspect_package(name).to_dict()
     except LookupError:
-        raise HTTPException(status_code=404, detail=f"Pipeline '{name}' not found.") from None
+        raise not_here("package", name) from None
     pipeline_config = next((s for s in pipelines_svc.list_pipelines() if s.pipeline == name), None)
     return templates.TemplateResponse(
         request,
@@ -1510,7 +1435,11 @@ def navigator_page(
             "nav_active": "navigator",
             "boot": {"graph": graph},
             "kind_choices": kind_choices(),
-            "layers": [("algorithm", "algorithms"), ("compute", "compute"), ("storage", "storage")],
+            "layers": [
+                ("algorithm", "Type and package"),
+                ("compute", "Engine"),
+                ("storage", "Input and output"),
+            ],
             "workspace": active_workspace(),
             "initial": {"p": p or "", "t": t or "", "f": f or "", "node": node or ""},
             "can_write": _can_manage_config(request),
@@ -1538,24 +1467,74 @@ _NAVIGATOR_GROUP_LABELS: dict[str, str] = {
 
 
 @router.get("/transforms", response_class=HTMLResponse, include_in_schema=False)
-def transforms_library_page(request: Request, name: str | None = None) -> HTMLResponse:
-    """The transform library: reusable chains ("UDFs") + the op catalogue.
+def transforms_library_page(
+    request: Request, name: str | None = None, tab: str | None = None
+) -> HTMLResponse:
+    """The transforms: reusable chains ("UDFs"), or the form of one (``?name=``).
 
-    Lists user chains (``$XDG_CONFIG_HOME/ovid2/transforms``) and shipped
-    chains, lets the operator create / edit / duplicate a chain in the
-    Form ↔ YAML builder, and assign it to tables of any pipeline.
+    The list shows the user's chains (``$XDG_CONFIG_HOME/ovid2/transforms``)
+    and the shipped ones; ``?tab=operations`` lists what a chain is built from.
     """
+    if name:
+        return _transform_form(request, name=name)
     return templates.TemplateResponse(
         request,
         "transforms_library.html",
         {
-            "initial_name": name or "",
-            "pipelines": pipelines_meta_svc.discover_pipelines(),
-            # UI rule U2: per-package CDM table rosters for the assign picker.
+            "tab": "operations" if tab == "operations" else "transforms",
+            "transforms": builder_svc.list_library_transforms(),
+            "operations": transforms_svc.list_transforms(),
+            "can_write": _can_manage_config(request),
+        },
+    )
+
+
+@router.get(
+    "/transforms/new",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    dependencies=[Depends(require_capability(Capability.MANAGE_CONFIG))],
+)
+def transform_new_page(
+    request: Request, source: str | None = Query(None, alias="from")
+) -> HTMLResponse:
+    """The form of a new transform, empty or a copy of ``?from=``."""
+    return _transform_form(request, copy_of=source or "")
+
+
+def _transform_form(request: Request, *, name: str = "", copy_of: str = "") -> HTMLResponse:
+    """Render the form of one library transform (Form ↔ YAML).
+
+    Args:
+        request: The current request.
+        name: The transform to open; empty for a new one.
+        copy_of: The transform a new one starts from.
+    """
+    doc: dict[str, Any] | None = None
+    try:
+        for wanted in (name, copy_of):
+            if wanted:
+                doc = builder_svc.get_library_transform(wanted)
+                if doc is None:
+                    raise builder_svc.BuilderError(f"There is no transform called '{wanted}'.")
+    except builder_svc.BuilderError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    can_write = _can_manage_config(request)
+    scope = str(doc["scope"]) if name and doc else "user"
+    return templates.TemplateResponse(
+        request,
+        "transform_edit.html",
+        {
+            "name": name,
+            "from_name": copy_of,
+            "scope": scope,
+            "editable": can_write and scope == "user",
+            "can_write": can_write,
+            "usage": builder_svc.chain_usage(name) if name else [],
+            # UI rule U2: each package's tables, for "Use it in".
             "pipeline_tables": {
                 p: _cdm_tables_for(None, p) for p in pipelines_meta_svc.discover_pipelines()
             },
-            "can_write": _can_manage_config(request),
         },
     )
 
@@ -1614,7 +1593,7 @@ def report_studio_page(request: Request, report_id: str) -> HTMLResponse:
             report_id, reports_svc.Principal.of(ctx.user_id, ctx.role.value)
         )
     except reports_svc.ReportNotFound as exc:
-        raise HTTPException(status_code=404, detail=f"Report '{report_id}' not found.") from exc
+        raise not_here("report", report_id) from exc
     return templates.TemplateResponse(
         request,
         "report_studio.html",
@@ -1649,33 +1628,36 @@ def _can_manage_config(request: Request) -> bool:
     include_in_schema=False,
 )
 def pipeline_detail_page(request: Request, name: str) -> HTMLResponse:
-    """Show metadata + spec roster for one pipeline (its owned package).
+    """Show one package: the pipelines that use it and what it holds."""
+    from ovid2.cdm.registry import resolve_cdm_for_pipeline
+    from ovid2.tools.pipeline_identity import IDENTITY_FIELDS
+    from ovid2.tools.templates import TEMPLATES
+    from ovid2.web import words
 
-    Also surfaces the matching runnable pipeline definition (pipeline
-    config) when one exists with the same name, so the hub links its
-    trigger + input / output + warehouse alongside the editable
-    formatters / mappers / dictionaries / fixers.
-    """
     pipeline = name
     detail = pipelines_meta_svc.get_pipeline(pipeline)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Pipeline '{pipeline}' not found.")
-    pipeline_config = None
-    package_configs: list[str] = []
-    for summary in pipelines_svc.list_pipelines():
-        if summary.pipeline == pipeline:
-            if pipeline_config is None:
-                pipeline_config = summary
-            package_configs.append(summary.name)
-    from ovid2.tools.templates import TEMPLATES
-
+        raise not_here("package", pipeline)
+    try:
+        cdm = resolve_cdm_for_pipeline(pipeline).name
+    except (ValueError, ImportError):
+        cdm = ""
+    known = {f.key: f for f in IDENTITY_FIELDS}
     return templates.TemplateResponse(
         request,
         "pipeline_detail.html",
         {
             "pipeline": detail,
-            "pipeline_config": pipeline_config,
-            "package_configs": sorted(package_configs),
+            "cdm": cdm,
+            "pipelines": _pipelines_where(lambda p: p.pipeline == pipeline),
+            # The builder's names for the settings ("Datamart id" for DATAMARTID).
+            "settings": [
+                (
+                    known[key].label if key in known else words.label(key),
+                    words.value_text(value, listed=key in known and bool(known[key].choices)),
+                )
+                for key, value in detail.settings.items()
+            ],
             "is_template_source": any(t.source_pipeline == pipeline for t in TEMPLATES.values()),
             "can_write": _can_manage_config(request),
         },
@@ -1696,7 +1678,9 @@ def pipeline_file_preview_page(
     pipeline = name
     result = pipelines_meta_svc.read_pipeline_file(pipeline, relative_path)
     if result is None:
-        raise HTTPException(status_code=404, detail="File not found or not permitted.")
+        raise HTTPException(
+            status_code=404, detail="There is no such file in this package, or it may not be shown."
+        )
     path, content = result
     return templates.TemplateResponse(
         request,
@@ -1722,24 +1706,45 @@ def pipeline_file_preview_page(
     include_in_schema=False,
 )
 def formatter_new_page(
-    request: Request,
-    name: str,
-    error: str | None = None,
+    request: Request, name: str, table: str = "", error: str | None = None
 ) -> HTMLResponse:
-    """Render the "new formatter" YAML editor for a pipeline."""
-    pipeline = name
-    if pipelines_meta_svc.get_pipeline(pipeline) is None:
-        raise HTTPException(status_code=404, detail=f"Pipeline '{pipeline}' not found.")
+    """Render the form of a new formatter; ``?table=`` fills in its text."""
+    return _new_spec_page(request, "formatter", name, table, error)
+
+
+def _new_spec_page(
+    request: Request, noun: str, package: str, table: str, error: str | None
+) -> HTMLResponse:
+    """Render the form of a new formatter or mapper (``noun``).
+
+    The table comes first (UI rule U2: one of the data model's, and only
+    those without one yet): the text then starts with its columns.
+    """
+    detail = pipelines_meta_svc.get_pipeline(package)
+    if detail is None:
+        raise not_here("package", package)
+    have = {
+        Path(f.name).stem for f in (detail.formatters if noun == "formatter" else detail.mappers)
+    }
+    cdm = _cdm_for(None, package)
+    known = list(cdm.tables()) if cdm else []
+    if table not in known or table in have:
+        table = ""
+    start = table or "my_table"
     return templates.TemplateResponse(
         request,
-        "formatter_edit.html",
+        f"{noun}_edit.html",
         {
             "mode": "new",
-            "pipeline": pipeline,
-            "table": "",
-            "raw_text": "adapter: source_passthrough\n",
-            # UI rule U2: the table must be one of the pipeline CDM's tables.
-            "cdm_tables": _cdm_tables_for(None, pipeline),
+            "pipeline": package,
+            "table": table,
+            "tables": [t for t in known if t not in have],
+            "any_table": not known,
+            "raw_text": mappers_svc.start_text(start)
+            if noun == "mapper"
+            else formatters_svc.start_text(
+                start, cdm.load_table_columns(table) if cdm and table else ()
+            ),
             "error": error,
         },
     )
@@ -1759,10 +1764,7 @@ def formatter_detail_page(
     pipeline = name
     detail = formatters_svc.get_formatter(pipeline, table)
     if detail is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Formatter '{pipeline}/{table}' not found.",
-        )
+        raise not_here("formatter", f"{pipeline}/{table}")
     return templates.TemplateResponse(
         request,
         "formatter_detail.html",
@@ -1785,14 +1787,11 @@ def formatter_edit_page(
     pipeline = name
     detail = formatters_svc.get_formatter(pipeline, table)
     if detail is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Formatter '{pipeline}/{table}' not found.",
-        )
+        raise not_here("formatter", f"{pipeline}/{table}")
     if detail.source_kind != "yaml":
         raise HTTPException(
             status_code=400,
-            detail=f"Formatter '{pipeline}/{table}' is a Python-dict spec; edit on disk.",
+            detail=f"The {table} formatter is written in Python. Edit its file on the server.",
         )
     return templates.TemplateResponse(
         request,
@@ -1821,14 +1820,11 @@ async def formatter_create_post(request: Request, name: str) -> RedirectResponse
     raw_text = str(form.get("raw_text", ""))
     try:
         payload = FormatterWrite(raw_text=raw_text)
-        formatters_svc.save_formatter(pipeline, table, payload, actor="web")
+        formatters_svc.save_formatter(pipeline, table, payload, actor="web", create_only=True)
     except (formatters_svc.FormatterError, ValueError) as exc:
-        return RedirectResponse(
-            url=f"/pipeline-packages/{pipeline}/formatters/new?error={exc}", status_code=303
-        )
-    return RedirectResponse(
-        url=f"/pipeline-packages/{pipeline}/formatters/{table}", status_code=303
-    )
+        url = f"/pipeline-packages/{pipeline}/formatters/new?table={quote(table)}"
+        return go_to(url, error=exc)
+    return go_to(f"/pipeline-packages/{pipeline}/formatters/{table}", flash="Saved.")
 
 
 @router.post(
@@ -1846,13 +1842,8 @@ async def formatter_update_post(request: Request, name: str, table: str) -> Redi
         payload = FormatterWrite(raw_text=raw_text)
         formatters_svc.save_formatter(pipeline, table, payload, actor="web")
     except (formatters_svc.FormatterError, ValueError) as exc:
-        return RedirectResponse(
-            url=f"/pipeline-packages/{pipeline}/formatters/{table}/edit?error={exc}",
-            status_code=303,
-        )
-    return RedirectResponse(
-        url=f"/pipeline-packages/{pipeline}/formatters/{table}", status_code=303
-    )
+        return go_to(f"/pipeline-packages/{pipeline}/formatters/{table}/edit", error=exc)
+    return go_to(f"/pipeline-packages/{pipeline}/formatters/{table}", flash="Saved.")
 
 
 @router.post(
@@ -1868,7 +1859,7 @@ def formatter_delete_post(request: Request, name: str, table: str) -> RedirectRe
         formatters_svc.delete_formatter(pipeline, table, actor="web")
     except formatters_svc.FormatterError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RedirectResponse(url=f"/pipeline-packages/{pipeline}", status_code=303)
+    return go_to(f"/pipeline-packages/{pipeline}", flash=f"Deleted the {table} formatter.")
 
 
 @router.post(
@@ -1894,27 +1885,10 @@ def formatter_validate_partial(request: Request, name: str) -> HTMLResponse:
     include_in_schema=False,
 )
 def mapper_new_page(
-    request: Request,
-    name: str,
-    error: str | None = None,
+    request: Request, name: str, table: str = "", error: str | None = None
 ) -> HTMLResponse:
-    """Render the "new mapper" YAML editor for a pipeline."""
-    pipeline = name
-    if pipelines_meta_svc.get_pipeline(pipeline) is None:
-        raise HTTPException(status_code=404, detail=f"Pipeline '{pipeline}' not found.")
-    return templates.TemplateResponse(
-        request,
-        "mapper_edit.html",
-        {
-            "mode": "new",
-            "pipeline": pipeline,
-            "table": "",
-            "raw_text": "ops: []\n",
-            # UI rule U2: the table must be one of the pipeline CDM's tables.
-            "cdm_tables": _cdm_tables_for(None, pipeline),
-            "error": error,
-        },
-    )
+    """Render the form of a new mapper; ``?table=`` fills in its text."""
+    return _new_spec_page(request, "mapper", name, table, error)
 
 
 @router.get(
@@ -1931,10 +1905,7 @@ def mapper_detail_page(
     pipeline = name
     detail = mappers_svc.get_mapper(pipeline, table)
     if detail is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Mapper '{pipeline}/{table}' not found.",
-        )
+        raise not_here("mapper", f"{pipeline}/{table}")
     return templates.TemplateResponse(
         request,
         "mapper_detail.html",
@@ -1957,14 +1928,11 @@ def mapper_edit_page(
     pipeline = name
     detail = mappers_svc.get_mapper(pipeline, table)
     if detail is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Mapper '{pipeline}/{table}' not found.",
-        )
+        raise not_here("mapper", f"{pipeline}/{table}")
     if detail.source_kind != "yaml":
         raise HTTPException(
             status_code=400,
-            detail=f"Mapper '{pipeline}/{table}' is a SPEC-dict module; edit on disk.",
+            detail=f"The {table} mapper is written in Python. Edit its file on the server.",
         )
     return templates.TemplateResponse(
         request,
@@ -1993,12 +1961,11 @@ async def mapper_create_post(request: Request, name: str) -> RedirectResponse:
     raw_text = str(form.get("raw_text", ""))
     try:
         payload = MapperWrite(raw_text=raw_text)
-        mappers_svc.save_mapper(pipeline, table, payload, actor="web")
+        mappers_svc.save_mapper(pipeline, table, payload, actor="web", create_only=True)
     except (mappers_svc.MapperError, ValueError) as exc:
-        return RedirectResponse(
-            url=f"/pipeline-packages/{pipeline}/mappers/new?error={exc}", status_code=303
-        )
-    return RedirectResponse(url=f"/pipeline-packages/{pipeline}/mappers/{table}", status_code=303)
+        url = f"/pipeline-packages/{pipeline}/mappers/new?table={quote(table)}"
+        return go_to(url, error=exc)
+    return go_to(f"/pipeline-packages/{pipeline}/mappers/{table}", flash="Saved.")
 
 
 @router.post(
@@ -2016,11 +1983,8 @@ async def mapper_update_post(request: Request, name: str, table: str) -> Redirec
         payload = MapperWrite(raw_text=raw_text)
         mappers_svc.save_mapper(pipeline, table, payload, actor="web")
     except (mappers_svc.MapperError, ValueError) as exc:
-        return RedirectResponse(
-            url=f"/pipeline-packages/{pipeline}/mappers/{table}/edit?error={exc}",
-            status_code=303,
-        )
-    return RedirectResponse(url=f"/pipeline-packages/{pipeline}/mappers/{table}", status_code=303)
+        return go_to(f"/pipeline-packages/{pipeline}/mappers/{table}/edit", error=exc)
+    return go_to(f"/pipeline-packages/{pipeline}/mappers/{table}", flash="Saved.")
 
 
 @router.post(
@@ -2036,7 +2000,7 @@ def mapper_delete_post(request: Request, name: str, table: str) -> RedirectRespo
         mappers_svc.delete_mapper(pipeline, table, actor="web")
     except mappers_svc.MapperError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RedirectResponse(url=f"/pipeline-packages/{pipeline}", status_code=303)
+    return go_to(f"/pipeline-packages/{pipeline}", flash=f"Deleted the {table} mapper.")
 
 
 @router.post(
@@ -2083,11 +2047,28 @@ def _resolve_submit_endpoint(
     if (mode or "").strip() == "browse":
         conn = (connection or "").strip()
         if not conn:
-            raise addresses_svc.AddressError("Pick a storage account to browse before submitting.")
+            raise addresses_svc.AddressError("Choose a storage account.")
         folder = (location or "").strip().strip("/")
         loc: dict[str, object] = {"path": folder} if folder else {}
         return addresses_svc.resolve_or_create_address(conn, loc, actor="web")
     return (address or "").strip()
+
+
+def _chosen_side(form: dict[str, str], role: str) -> str:
+    """Return the location a form chose for ``role``, as an address name.
+
+    The shared picker (``_io.html``: ``browse``) fills either
+    ``<role>_address``, a saved location, or ``<role>_connection`` and
+    ``<role>_location``, a storage account and a folder in it. ``""`` when
+    nothing was chosen.
+
+    Raises:
+        addresses_svc.AddressError: When the account does not exist.
+    """
+    connection = form.get(f"{role}_connection", "").strip()
+    if connection:
+        return _resolve_submit_endpoint("browse", "", connection, form.get(f"{role}_location", ""))
+    return form.get(f"{role}_address", "").strip()
 
 
 def _overwrite_confirm_page(
@@ -2155,35 +2136,30 @@ async def _form_fields(request: Request) -> list[tuple[str, str]]:
 
 def _submit_package_kinds(
     preselect_pipeline: str, preselect_kind: str | None
-) -> tuple[dict[str, list[str]], dict[str, int]]:
-    """Map each pipeline package to the job types it has saved pipelines for.
+) -> dict[str, list[str]]:
+    """Map each pipeline package to the pipeline types it has saved pipelines of.
 
-    The Submit page lists a package under a job type only when a saved
-    pipeline of that type references it, so switching ETL -> Analysis
-    hides ETL-only packages instead of leaving them selectable.
+    Run a pipeline offers a package for a type only when a saved pipeline
+    of that type references it, so switching ETL -> Analysis takes ETL-only
+    packages away instead of leaving them selectable.
 
     Args:
         preselect_pipeline: Package pre-selected via ``?pipeline=``; it is
-            always listed under ``preselect_kind`` so a "run now" hand-off
+            always offered for ``preselect_kind`` so a "run now" hand-off
             keeps working.
-        preselect_kind: Job type pre-selected via ``?kind=`` (``etl`` when
+        preselect_kind: Type pre-selected via ``?kind=`` (``etl`` when
             empty).
 
     Returns:
-        ``(package_kinds, kind_counts)`` — package name -> sorted kind
-        names, and kind name -> number of saved pipelines of that kind.
+        Package name -> sorted type names.
     """
-    from ovid2.run_kinds import normalize_kind
-
     by_package: dict[str, set[str]] = {}
-    counts: dict[str, int] = {}
     for cfg in pipelines_svc.list_pipelines():
-        counts[cfg.kind] = counts.get(cfg.kind, 0) + 1
         if cfg.pipeline:
             by_package.setdefault(cfg.pipeline, set()).add(cfg.kind)
     if preselect_pipeline:
         by_package.setdefault(preselect_pipeline, set()).add(normalize_kind(preselect_kind))
-    return {name: sorted(kinds) for name, kinds in by_package.items()}, counts
+    return {name: sorted(kinds) for name, kinds in by_package.items()}
 
 
 @router.get("/submit", response_class=HTMLResponse, include_in_schema=False)
@@ -2197,74 +2173,63 @@ def submit_form(
     engine: str | None = None,
     input_address: str | None = None,
     output_address: str | None = None,
+    tables: str | None = None,
+    transformations: str | None = None,
+    packages: str | None = None,
+    workers: int | None = None,
 ) -> HTMLResponse:
-    """Render the "submit run" form.
+    """Render Run a pipeline: the form for one run, now.
 
     The query params pre-select / pre-fill the form — used when an *open*
     pipeline is sent here from its "run now" action so the operator only
     has to choose the open storage side(s). ``pipeline`` is the installed
-    package / generic label (as listed in the dropdown), ``input_address``
+    package / generic label (as listed in the select), ``input_address``
     / ``output_address`` pre-fill any side that was bound at create time
-    (the open side is left blank for the operator to choose).
+    (the open side is left blank for the operator to choose), and
+    ``tables`` / ``transformations`` / ``packages`` (space-separated) and
+    ``workers`` are the saved ones.
     """
     from ovid2.cdm.registry import GENERIC_CDM_LABELS
     from ovid2.web.kinds import kind_choices
-    from ovid2.web.models import (
-        PIPELINE_KINDS,
-    )
+    from ovid2.web.services.pipeline_plan_svc import TRANSFORMATION_STAGES
 
-    pipelines = pipelines_meta_svc.list_pipelines()
-    address_names = _addresses.list_available_addresses()
-    storage_accounts = connections_svc.list_connections()
-    # Saved addresses with a resolved storage *type* so the job-builder
-    # navigator can show the right logo next to each one. W7 addresses
-    # inherit their backing connection's type; legacy ones use src_name.
-    conn_types = {c.name: c.type for c in storage_accounts}
-    from ovid2.web.services import output_probe_svc
-
-    saved_addresses = [
-        {
-            "name": a.name,
-            "connection": a.connection or "",
-            "type": conn_types.get(a.connection or "", a.src_name),
-            # The address is the exact location; its complete Data Space
-            # path (connection + location) is the batch id of a run that
-            # reads from it. Empty for legacy (connectionless) addresses.
-            "batch": output_probe_svc.batch_id_for_address(a.name) or "",
-        }
-        for a in addresses_svc.list_addresses()
-        if a.name in set(address_names)
-    ]
-    package_kinds, kind_counts = _submit_package_kinds(
-        (pipeline or "").strip(), (kind or "").strip() or None
-    )
+    kinds = kind_choices()
+    chosen_kind = normalize_kind(kind) if (kind or "").strip() else None
+    if chosen_kind not in {k["name"] for k in kinds}:
+        chosen_kind = None
+    defaults = settings_svc.get_settings().defaults
     return templates.TemplateResponse(
         request,
         "submit.html",
         {
-            "pipelines": pipelines,
-            "package_kinds": package_kinds,
-            "kind_counts": kind_counts,
-            "addresses": address_names,
-            "saved_addresses": saved_addresses,
-            "storage_accounts": storage_accounts,
+            "pipelines": pipelines_meta_svc.list_pipelines(),
+            "package_kinds": _submit_package_kinds((pipeline or "").strip(), chosen_kind),
             "engines": engines_svc.list_engines(),
             "engine_types": [t.type for t in engines_svc.list_engine_types()],
             # Engine type → family so field_visibility.js can hide fields
             # that do not apply to the chosen engine (UI rule U1).
             "engine_families": _engine_families(),
-            "pipeline_kinds": PIPELINE_KINDS,
-            "kind_choices": kind_choices(),
-            "generic_labels": sorted(GENERIC_CDM_LABELS.keys()),
+            "kind_choices": kinds,
+            # A health check may run on any database of a data model: the
+            # model's label stands for a package there.
+            "generic_labels": dict(sorted(GENERIC_CDM_LABELS.items())),
+            "health_kinds": [k["name"] for k in kinds if k["health_selection"]],
             "health_packages": health_report_svc.list_packages(),
+            "transformation_stages": list(TRANSFORMATION_STAGES),
+            "default_engine": defaults.engine,
+            "default_workers": defaults.workers,
             "error": error,
             "flash": flash,
             "preselect_pipeline": (pipeline or "").strip(),
             "preselect_batch_id": (batch_id or "").strip(),
-            "preselect_kind": (kind or "").strip() or None,
+            "preselect_kind": chosen_kind,
             "preselect_engine": (engine or "").strip() or None,
             "preselect_input_address": (input_address or "").strip() or None,
             "preselect_output_address": (output_address or "").strip() or None,
+            "preselect_tables": (tables or "").split(),
+            "preselect_stages": (transformations or "all").split(),
+            "preselect_cycles": (packages or "").split(),
+            "preselect_workers": workers,
         },
     )
 
@@ -2305,6 +2270,11 @@ async def submit_form_post(
     input_location: str = Form(""),
     output_connection: str = Form(""),
     output_location: str = Form(""),
+    prev_input_mode: str = Form("address"),
+    prev_input_address: str = Form(""),
+    prev_input_connection: str = Form(""),
+    prev_input_location: str = Form(""),
+    as_of: str = Form(""),
     confirm_overwrite: bool = Form(False),
 ) -> HTMLResponse | RedirectResponse:
     """Handle the submit form; redirect to the run detail page on success.
@@ -2314,15 +2284,13 @@ async def submit_form_post(
     for legacy inputs. An occupied output renders the overwrite
     confirmation (409) instead of submitting.
     """
-    from urllib.parse import quote as _urlquote
 
     raw_fields = await _form_fields(request)
+    # The stages are tick boxes: every ticked one is posted.
+    stages = " ".join(v for k, v in raw_fields if k == "transformations").split()
 
     def _error(message: str) -> RedirectResponse:
-        return RedirectResponse(
-            url=_keep_draft(f"/submit?error={_urlquote(str(message))}", dict(raw_fields)),
-            status_code=303,
-        )
+        return go_to(_keep_draft("/submit", dict(raw_fields)), error=message)
 
     try:
         kind_clean = normalize_kind(kind)
@@ -2339,9 +2307,9 @@ async def submit_form_post(
             output_mode, output_address, output_connection, output_location
         )
         if not resolved_input:
-            return _error("An input storage account / address is required.")
+            return _error("Choose the input.")
         if not resolved_output:
-            return _error("An output storage account / address is required.")
+            return _error("Choose the output.")
 
         # The submit payload shape is registry-driven: ``explicit``-tables
         # kinds (copy / move) accept extra_mounts / strict_types;
@@ -2378,8 +2346,9 @@ async def submit_form_post(
                     table_list = seeded if seeded else ["all"]
                 else:
                     return _error(
-                        f"{kind_clean} jobs require an explicit tables list "
-                        f"('all' is not supported for this source)."
+                        "Ovid2 cannot list the tables of this input. Pick the tables by name."
+                        if wants_all
+                        else "Pick at least one table."
                     )
             # The textarea is one mount per line; strip blanks and
             # comments so operators can annotate.
@@ -2433,6 +2402,11 @@ async def submit_form_post(
                 transformations=[],
                 packages=package_list,
                 checks=check_list,
+                prev_input_address=_resolve_submit_endpoint(
+                    prev_input_mode, prev_input_address, prev_input_connection, prev_input_location
+                )
+                or None,
+                as_of=date.fromisoformat(as_of) if as_of.strip() else None,
                 engine=engine.strip() or "pyspark",
                 workers=int(workers),
                 sf_account=sf_account.strip() or None,
@@ -2440,19 +2414,19 @@ async def submit_form_post(
                 confirm_overwrite=bool(confirm_overwrite),
             )
         else:
-            table_list = [t for t in tables.split() if t]
-            transformation_list = [t for t in transformations.split() if t]
-            # Guard against an empty selection. The submit page's
-            # checkbox pickers serialise to a space-separated list, or
-            # ``all`` when every box is ticked, or the sentinel
-            # ``__none__`` when the operator unchecked everything.
-            # (FastAPI coerces a bare empty form value back to the
-            # ``Form("all")`` default, so JS must send the explicit
-            # sentinel rather than "".)
-            if tables.strip() == "__none__" or not table_list:
-                return _error("Select at least one table to run.")
-            if transformations.strip() == "__none__" or not transformation_list:
-                return _error("Select at least one transformation stage to run.")
+            from ovid2.web.services.pipeline_plan_svc import TRANSFORMATION_STAGES
+
+            table_list = tables.split()
+            transformation_list = stages or transformations.split()
+            if set(transformation_list) >= set(TRANSFORMATION_STAGES):
+                transformation_list = ["all"]
+            # Guard against an empty selection. FastAPI turns an empty form
+            # value back into the ``Form("all")`` default; ``__none__`` is
+            # how a client says that nothing is picked.
+            if table_list in ([], ["__none__"]):
+                return _error("Pick at least one table.")
+            if transformation_list in ([], ["__none__"]):
+                return _error("Keep at least one stage.")
             payload = JobSubmitRequest(
                 kind=kind_clean,
                 pipeline=pipeline.strip(),
@@ -2472,11 +2446,7 @@ async def submit_form_post(
                 # jobs_svc._validate_submit. Same for strict_types.
             )
         if (sf_database or "").strip() or (sf_schema or "").strip():
-            return _error(
-                "Snowflake DATABASE / SCHEMA overrides are gone: every address is "
-                "the exact location of its data. Pick the schema in the Source / "
-                "Target tree instead."
-            )
+            return _error("Choose DATABASE/SCHEMA as the input or the output, not as a setting.")
         response = jobs_svc.submit(payload, actor="web")
         assistant_drafts_svc.complete_from_form(
             request, dict(raw_fields), {"job_id": response.job_id}
@@ -2567,7 +2537,7 @@ def job_discard_html(request: Request, job_id: str) -> RedirectResponse:
         jobs_svc.discard_draft(job_id, actor="web")
     except jobs_svc.SubmitError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RedirectResponse(url="/runs", status_code=303)
+    return go_to("/runs", flash="The draft is discarded.")
 
 
 @router.post(
@@ -2646,16 +2616,17 @@ def install_page(
     builds = install_svc.list_image_builds(limit=5, offset=0)
     service_command = install_svc.get_service_command()
     pipelines = pipelines_meta_svc.list_pipelines()
-    snowflake_step = next((s for s in status.steps if s.key == "snowflake"), None)
     return templates.TemplateResponse(
         request,
         "install.html",
         {
             "status": status,
+            "names": install_svc.STEP_NAMES,
+            "required_keys": install_svc.SNOWFLAKE_REQUIRED_KEYS,
+            "image": DOCKER_IMAGE,
             "builds": builds,
             "service_command": service_command,
             "pipelines": pipelines,
-            "snowflake_step": snowflake_step,
             "flash": flash,
             "error": error,
         },
@@ -2673,8 +2644,8 @@ def install_bootstrap_html(request: Request) -> RedirectResponse:
     try:
         install_svc.run_bootstrap(actor="web")
     except install_svc.InstallError as exc:
-        return RedirectResponse(url=f"/install?error={exc}", status_code=303)
-    return RedirectResponse(url="/install?flash=XDG+tree+ready", status_code=303)
+        return go_to("/install", error=exc)
+    return go_to("/install", flash="The folders are ready.")
 
 
 @router.post(
@@ -2700,8 +2671,8 @@ async def install_snowflake_html(request: Request) -> RedirectResponse:
         payload = SecretWrite(values=values)
         install_svc.save_snowflake_secret(payload, actor="web")
     except (install_svc.InstallError, ValueError) as exc:
-        return RedirectResponse(url=f"/install?error={exc}", status_code=303)
-    return RedirectResponse(url="/install?flash=Snowflake+credentials+saved", status_code=303)
+        return go_to("/install", error=exc)
+    return go_to("/install", flash="The Snowflake sign-in is saved.")
 
 
 @router.post(
@@ -2719,8 +2690,8 @@ async def install_image_build_html(request: Request) -> RedirectResponse:
     try:
         install_svc.start_image_build(tag=tag, context=context, dockerfile=dockerfile, actor="web")
     except install_svc.InstallError as exc:
-        return RedirectResponse(url=f"/install?error={exc}", status_code=303)
-    return RedirectResponse(url="/install?flash=Docker+build+started", status_code=303)
+        return go_to("/install", error=exc)
+    return go_to("/install", flash="The image is being built.")
 
 
 @router.get(
@@ -2732,7 +2703,7 @@ def install_image_build_page(request: Request, build_id: str) -> HTMLResponse:
     """Detail page for one image build (tail of the log)."""
     detail = install_svc.get_image_build(build_id)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Image build '{build_id}' not found.")
+        raise not_here("image build", build_id)
     log_path = install_svc.image_build_log_path(build_id)
     log_text = ""
     if log_path.is_file():
@@ -2757,8 +2728,8 @@ async def install_pipeline_verify_html(request: Request) -> RedirectResponse:
     try:
         install_svc.verify_pipeline(name)
     except install_svc.InstallError as exc:
-        return RedirectResponse(url=f"/install?error={exc}", status_code=303)
-    return RedirectResponse(url=f"/install?flash=Pipeline+{name}+verified", status_code=303)
+        return go_to("/install", error=exc)
+    return go_to("/install", flash=f"{name} is complete.")
 
 
 # ---------------------------------------------------------------------------
@@ -2848,12 +2819,9 @@ async def connection_create_post(request: Request) -> RedirectResponse:
         payload = ConnectionWrite(type=type_name, args=args, secrets=secrets)
         connections_svc.write_connection(name, payload, actor="web", create_only=True)
     except (connections_svc.ConnectionError, ValueError) as exc:
-        return RedirectResponse(
-            url=_keep_draft(f"/connections/new?type={type_name}&error={exc}", form),
-            status_code=303,
-        )
+        return go_to(_keep_draft(f"/connections/new?type={type_name}", form), error=exc)
     assistant_drafts_svc.complete_from_form(request, form, {"name": name})
-    return RedirectResponse(url=f"/connections/{name}", status_code=303)
+    return go_to(f"/connections/{name}", flash="Saved.")
 
 
 @router.get(
@@ -2869,7 +2837,7 @@ def connection_edit_page(
     """Render the edit form for an existing connection."""
     detail = connections_svc.get_connection(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Connection '{name}' not found.")
+        raise not_here("storage account", name)
     from ovid2.config import connections as _connections
 
     spec = _connections.connection_field_spec(detail.type)
@@ -2901,7 +2869,7 @@ def connection_delete_post(request: Request, name: str) -> RedirectResponse:
         connections_svc.delete_connection(name, actor="web")
     except connections_svc.ConnectionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RedirectResponse(url="/connections", status_code=303)
+    return go_to("/storage", flash=f"Deleted {name}.")
 
 
 @router.post(
@@ -2914,16 +2882,12 @@ def connection_test_post(request: Request, name: str) -> HTMLResponse:
     """Probe a connection and re-render the detail page with the report."""
     detail = connections_svc.get_connection(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Connection '{name}' not found.")
+        raise not_here("storage account", name)
     try:
         report = connections_svc.test_connection(name)
     except connections_svc.ConnectionError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return templates.TemplateResponse(
-        request,
-        "connection_detail.html",
-        {"connection": detail, "test_result": report},
-    )
+    return _connection_page(request, detail, report)
 
 
 @router.get(
@@ -2935,12 +2899,41 @@ def connection_detail_page(request: Request, name: str) -> HTMLResponse:
     """Render one connection detail page (masked secrets)."""
     detail = connections_svc.get_connection(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Connection '{name}' not found.")
+        raise not_here("storage account", name)
+    return _connection_page(request, detail)
+
+
+def _connection_page(
+    request: Request, detail: ConnectionDetail, report: ConnectionTestReport | None = None
+) -> HTMLResponse:
+    """Render one storage account with its locations, and what a test said."""
+    from ovid2.connections import registry
+
+    try:
+        fields = registry.connection_field_spec(detail.type)["args"]
+    except KeyError:  # a type this version does not know
+        fields = []
     return templates.TemplateResponse(
         request,
         "connection_detail.html",
-        {"connection": detail, "test_result": None},
+        {
+            "connection": detail,
+            "fields": fields,
+            "locations": [a for a in addresses_svc.list_addresses() if a.connection == detail.name],
+            "test_result": report,
+        },
     )
+
+
+def _pipelines_where(
+    wanted: Callable[[PipelineConfigSummary], bool],
+) -> list[PipelineConfigSummary]:
+    """Return the saved pipelines that fit, for the "used by" part of an item page."""
+    try:
+        return [p for p in pipelines_svc.list_pipelines() if wanted(p)]
+    except (OSError, ValueError) as exc:  # a broken config must not hide the item
+        logger.warning("used by: could not list pipeline configs: %s", exc)
+        return []
 
 
 @router.post(
@@ -2955,18 +2948,16 @@ async def connection_update_post(request: Request, name: str) -> RedirectRespons
     try:
         name = _rename_from_form("connection", name, form)
     except rename_svc.RenameError as exc:
-        return RedirectResponse(
-            url=f"/connections/{name}/edit?error={quote(str(exc))}", status_code=303
-        )
+        return go_to(f"/connections/{name}/edit", error=exc)
     type_name = str(form.get("type", "disc")).strip()
     args, secrets = _parse_connection_form({k: str(v) for k, v in form.items()})
     try:
         payload = ConnectionWrite(type=type_name, args=args, secrets=secrets)
         connections_svc.write_connection(name, payload, actor="web")
     except (connections_svc.ConnectionError, ValueError) as exc:
-        return RedirectResponse(url=f"/connections/{name}/edit?error={exc}", status_code=303)
+        return go_to(f"/connections/{name}/edit", error=exc)
     assistant_drafts_svc.complete_from_form(request, form, {"name": name})
-    return RedirectResponse(url=f"/connections/{name}", status_code=303)
+    return go_to(f"/connections/{name}", flash="Saved.")
 
 
 # ---------------------------------------------------------------------------
@@ -3059,11 +3050,9 @@ async def engine_create_post(request: Request) -> RedirectResponse:
         payload = EngineWrite(type=type_name, args=args, secrets=secrets)
         engines_svc.write_engine(name, payload, actor="web", create_only=True)
     except (engines_svc.EngineError, ValueError) as exc:
-        return RedirectResponse(
-            url=_keep_draft(f"/engines/new?type={type_name}&error={exc}", form), status_code=303
-        )
+        return go_to(_keep_draft(f"/engines/new?type={type_name}", form), error=exc)
     assistant_drafts_svc.complete_from_form(request, form, {"name": name})
-    return RedirectResponse(url=f"/engines/{name}", status_code=303)
+    return go_to(f"/engines/{name}", flash="Saved.")
 
 
 @router.get(
@@ -3079,7 +3068,7 @@ def engine_edit_page(
     """Render the edit form for an existing engine."""
     detail = engines_svc.get_engine(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Engine '{name}' not found.")
+        raise not_here("engine", name)
     from ovid2.config import engines as _engines_config
 
     spec = _resolve_field_choices(_engines_config.engine_field_spec(detail.type))
@@ -3110,8 +3099,8 @@ def engine_delete_post(request: Request, name: str) -> RedirectResponse:
     try:
         engines_svc.delete_engine(name, actor="web")
     except engines_svc.EngineError as exc:
-        return RedirectResponse(url=f"/engines/{name}?error={exc}", status_code=303)
-    return RedirectResponse(url="/engines", status_code=303)
+        return go_to(f"/engines/{name}", error=exc)
+    return go_to("/engines", flash=f"Deleted {name}.")
 
 
 @router.post(
@@ -3124,16 +3113,12 @@ def engine_test_post(request: Request, name: str) -> HTMLResponse:
     """Probe an engine and re-render the detail page with the report."""
     detail = engines_svc.get_engine(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Engine '{name}' not found.")
+        raise not_here("engine", name)
     try:
         report = engines_svc.test_engine(name)
     except engines_svc.EngineError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return templates.TemplateResponse(
-        request,
-        "engine_detail.html",
-        {"engine": detail, "test_result": report},
-    )
+    return _engine_page(request, detail, report=report)
 
 
 @router.get(
@@ -3145,11 +3130,34 @@ def engine_detail_page(request: Request, name: str, error: str | None = None) ->
     """Render one engine detail page (masked secrets)."""
     detail = engines_svc.get_engine(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Engine '{name}' not found.")
+        raise not_here("engine", name)
+    return _engine_page(request, detail, error=error)
+
+
+def _engine_page(
+    request: Request,
+    detail: EngineDetail,
+    *,
+    report: EngineTestReport | None = None,
+    error: str | None = None,
+) -> HTMLResponse:
+    """Render one engine with the pipelines that run on it, and what a test said."""
+    from ovid2.config import engines as _engines_config
+
+    try:
+        fields = _engines_config.engine_field_spec(detail.type)["args"]
+    except KeyError:  # a type this version does not know
+        fields = []
     return templates.TemplateResponse(
         request,
         "engine_detail.html",
-        {"engine": detail, "test_result": None, "error": error},
+        {
+            "engine": detail,
+            "fields": fields,
+            "pipelines": _pipelines_where(lambda p: p.engine == detail.name),
+            "test_result": report,
+            "error": error,
+        },
     )
 
 
@@ -3165,18 +3173,16 @@ async def engine_update_post(request: Request, name: str) -> RedirectResponse:
     try:
         name = _rename_from_form("engine", name, form)
     except rename_svc.RenameError as exc:
-        return RedirectResponse(
-            url=f"/engines/{name}/edit?error={quote(str(exc))}", status_code=303
-        )
+        return go_to(f"/engines/{name}/edit", error=exc)
     type_name = str(form.get("type", "pyspark")).strip()
     args, secrets = _parse_connection_form({k: str(v) for k, v in form.items()})
     try:
         payload = EngineWrite(type=type_name, args=args, secrets=secrets)
         engines_svc.write_engine(name, payload, actor="web")
     except (engines_svc.EngineError, ValueError) as exc:
-        return RedirectResponse(url=f"/engines/{name}/edit?error={exc}", status_code=303)
+        return go_to(f"/engines/{name}/edit", error=exc)
     assistant_drafts_svc.complete_from_form(request, form, {"name": name})
-    return RedirectResponse(url=f"/engines/{name}", status_code=303)
+    return go_to(f"/engines/{name}", flash="Saved.")
 
 
 # ---------------------------------------------------------------------------
@@ -3199,7 +3205,7 @@ def cdm_detail_page(request: Request, name: str) -> HTMLResponse:
     """Render the detail page for one CDM handle."""
     detail = cdms_svc.get_cdm_detail(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"CDM '{name}' not found.")
+        raise not_here("data model", name)
     return templates.TemplateResponse(request, "cdm_detail.html", {"cdm": detail})
 
 
@@ -3233,7 +3239,7 @@ def pack_detail_page(request: Request, pack_id: str) -> HTMLResponse:
 
     detail = packs_svc.get_pack_detail(pack_id)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Domain pack '{pack_id}' not found.")
+        raise not_here("domain pack", pack_id)
     checks = [c for c in health_report_svc.list_checks() if c.get("pack") == pack_id]
     return templates.TemplateResponse(
         request, "pack_detail.html", {"pack": detail, "checks": checks}
@@ -3249,15 +3255,19 @@ def _flatten_pipeline_edit_form(raw_form: Any) -> dict[str, str]:
     """Collapse the pipeline editor's multi-value fields into the flat shape.
 
     UI rule U2: the editor renders stages as ``transformations`` checkboxes
-    and (for ``tables_mode=all`` kinds) tables as a mode ``<select>`` +
+    and (for ``tables_mode=all`` kinds) tables as a ``tables_mode`` choice +
     ``tables_pick`` checkboxes. :func:`_build_pipeline_write` reads
     space-separated strings, so join the lists here:
 
     - ``transformations`` — every ticked stage, or ``all`` when all five
       are ticked;
+    - ``packages`` — every ticked report cycle (absent when the form does
+      not show them, which keeps the saved ones);
     - ``tables`` — ``all`` for ``tables_mode=all``, the ticked tables for
       ``tables_mode=pick``; copy / move post a plain ``tables`` text field
-      (no ``tables_mode``) which passes through unchanged.
+      (no ``tables_mode``) which passes through unchanged;
+    - what is chosen at run time (``input_open`` / ``output_open`` /
+      ``tables_open``) is saved as empty.
 
     Args:
         raw_form: The Starlette ``FormData``.
@@ -3273,6 +3283,8 @@ def _flatten_pipeline_edit_form(raw_form: Any) -> dict[str, str]:
         form["transformations"] = (
             "all" if set(stages) >= set(TRANSFORMATION_STAGES) else " ".join(stages)
         )
+    if "packages" in form:
+        form["packages"] = " ".join(str(v) for v in raw_form.getlist("packages") if str(v).strip())
     mode = form.pop("tables_mode", "")
     picked = [str(v) for v in raw_form.getlist("tables_pick") if str(v).strip()]
     form.pop("tables_pick", None)
@@ -3280,8 +3292,13 @@ def _flatten_pipeline_edit_form(raw_form: Any) -> dict[str, str]:
         form["tables"] = "all"
     elif mode == "pick":
         if not picked:
-            form["__error__"] = "Pick at least one table, or choose 'all configured tables'."
+            form["__error__"] = "Pick at least one table, or run all of them."
         form["tables"] = " ".join(picked)
+    for side in ("input", "output"):
+        if form.pop(f"{side}_open", "") == "1":
+            form[f"{side}_address"] = ""
+    if form.pop("tables_open", "") == "1":
+        form["tables"] = ""
     return form
 
 
@@ -3335,6 +3352,7 @@ def _build_pipeline_write(form: dict[str, str]) -> PipelineWrite:
         input_address=str(form.get("input_address", "")).strip(),
         output_address=str(form.get("output_address", "")).strip(),
         tables=tables,
+        packages=str(form.get("packages", "")).split(),
         transformations=[t for t in str(form.get("transformations", "")).split() if t] or ["all"],
         engine=str(form.get("engine", "pyspark")).strip() or "pyspark",
         workers=int(form.get("workers", "25") or 25),
@@ -3367,7 +3385,8 @@ def _build_new_pipeline_write(
     dictionaries.     For ``dq_checks`` the operator picks EDC report-cycle
     packages (the pipeline's 'type') instead — read from the ``packages``
     form field. Tables and transformations default to ``all``; the
-    operator refines them later on the edit form.
+    operator refines them later on the edit form. The form does not ask for
+    ``workers``, so they are the ones of the settings.
 
     ``copy`` / ``move`` are the exception: ``ovid2 tools copy|move``
     cannot expand ``all``, so we never default their tables to ``all``.
@@ -3405,6 +3424,7 @@ def _build_new_pipeline_write(
     elif form.get("etl_tables", "").strip():
         # Wizard ETL table subset (``all`` when not narrowed).
         extra["tables"] = form["etl_tables"].split()
+    defaults = settings_svc.get_settings().defaults
     return PipelineWrite(
         kind=kind,
         cdm=cdm,
@@ -3412,8 +3432,9 @@ def _build_new_pipeline_write(
         input_address=input_address,
         output_address=output_address,
         packages=packages,
-        engine=form.get("engine", "pyspark").strip() or "pyspark",
-        workers=int(form.get("workers", "25") or 25),
+        engine=form.get("engine", "").strip() or defaults.engine,
+        workers=int(form.get("workers") or defaults.workers),
+        allow_overwrite=bool(form.get("allow_overwrite")),
         enabled=bool(form.get("enabled")),
         trigger=PipelineTrigger(
             type=trigger_type,
@@ -3448,44 +3469,35 @@ def routes_page_redirect() -> RedirectResponse:
     return RedirectResponse(url="/pipelines", status_code=307)
 
 
+def _lists_tables(kind: str, input_address: str | None) -> bool:
+    """Whether a pipeline that names its tables may leave them out.
+
+    That works for a type with an explicit list (copy, move) whose input
+    can list its own tables: the run then takes all of them.
+    """
+    from ovid2.web.kinds import get_kind
+    from ovid2.web.services._table_expand import source_supports_expand_all
+
+    spec = get_kind(kind)
+    return (
+        spec is not None
+        and spec.tables_mode == "explicit"
+        and bool(input_address)
+        and source_supports_expand_all(str(input_address))
+    )
+
+
 @router.get("/pipelines", response_class=HTMLResponse, include_in_schema=False)
 def pipelines_page(request: Request) -> HTMLResponse:
     """List every pipeline (backed by pipeline configs), grouped by type."""
-    from ovid2.web.kinds import all_kinds, get_kind
-
-    # Kinds whose ``tables`` field is an explicit list with no ``all``
-    # sentinel (copy / move). The Run modal shows a tables input only for
-    # these so a pipeline created *open* on tables can supply the list
-    # ``ovid2 tools copy|move`` requires. Registry-driven — no hardcoded
-    # kind names in the template or JS.
-    explicit_tables_kinds = sorted(
-        name for name in all_kinds() if (spec := get_kind(name)) and spec.tables_mode == "explicit"
-    )
-    # Pipeline names whose input source's driver type can expand ``all``
-    # (e.g. Access). The Run modal lets these submit an empty (== ``all``)
-    # tables field. Registry-driven; no hardcoded type names.
-    from ovid2.web.services._table_expand import source_supports_expand_all
-
-    groups = pipelines_svc.list_pipelines_grouped()
-    supports_all_names = sorted(
-        {
-            r.name
-            for group in groups
-            for r in group.pipelines
-            if r.kind in explicit_tables_kinds
-            and r.input_address
-            and source_supports_expand_all(r.input_address)
-        }
-    )
+    rows = pipelines_svc.list_pipelines()
     return templates.TemplateResponse(
         request,
         "pipelines.html",
         {
-            "groups": groups,
-            "pipeline_configs": pipelines_svc.list_pipelines(),
-            "storage_accounts": connections_svc.list_connections(),
-            "explicit_tables_kinds": explicit_tables_kinds,
-            "supports_all_names": supports_all_names,
+            "groups": pipelines_svc.list_pipelines_grouped(),
+            "pipeline_configs": rows,
+            "lists_tables": {r.name for r in rows if _lists_tables(r.kind, r.input_address)},
             # Packages the "Customize" builder can open.
             "package_names": set(pipelines_meta_svc.discover_pipelines()),
             # UI rule U2: the CDM filter is a select over registered CDMs.
@@ -3507,9 +3519,10 @@ def _new_pipeline_context(
     sync between a fresh render and a re-render after a validation error.
 
     ``form`` carries the operator's submitted values back into the
-    template so an error never wipes the form — every field re-populates
-    from it. It is ``None`` on the initial GET (blank form with static
-    defaults) and the raw submitted dict on an error re-render.
+    template (as ``values``) so an error never wipes the form — every
+    field re-populates from it. It is ``None`` on the initial GET (blank
+    form with static defaults) and the raw submitted dict on an error
+    re-render.
 
     Args:
         error: A flash-error message to surface at the top of the form.
@@ -3520,31 +3533,21 @@ def _new_pipeline_context(
         The Jinja2 template context dict.
     """
     from ovid2.web.kinds import kind_choices
-    from ovid2.web.models import PIPELINE_KINDS
 
     return {
         "templates": templates_svc.list_pipeline_templates(),
-        "storage_accounts": connections_svc.list_connections(),
-        "pipeline_kinds": list(PIPELINE_KINDS),
         "kind_choices": kind_choices(),
         "installed_packages": pipelines_meta_svc.discover_pipelines(),
         "cycle_packages": health_report_svc.list_packages(),
         "cdms": _list_registered_cdms(),
-        # Configured engines power the new-pipeline builder's engine
-        # <select> and the canvas "material" (each summary carries its
-        # ``type`` — pyspark / databricks_spark / snowpark — which the
-        # canvas maps to a body texture). Read-only summaries only; no
-        # pipeline/core import (keeps test_web_no_pipeline_imports green).
+        # The engine select offers the engines that are set up, then every
+        # registered engine type, so a fresh install is not limited to the
+        # default engine. Read-only summaries only; no pipeline / core
+        # import (test_web_no_pipeline_imports.py).
         "engines": engines_svc.list_engines(),
-        # Every *registered* engine type (pyspark / databricks_spark /
-        # snowpark), independent of whether a config instance exists yet.
-        # The builder lists these so the operator can always pick any
-        # engine kind — a fresh install with no saved engine configs is
-        # not limited to the built-in pyspark default.
         "engine_types": [t.type for t in engines_svc.list_engine_types()],
-        # Engine type → family (spark / duckdb / snowpark) so the wizard
-        # can disable engines a template's family requirement excludes.
         "engine_families": _engine_families(),
+        "default_engine": settings_svc.get_settings().defaults.engine,
         # Identity overrides submitted on an error re-render
         # (``identity__<KEY>`` fields) — re-applied over template defaults.
         "identity_prefill": {
@@ -3552,7 +3555,7 @@ def _new_pipeline_context(
         },
         "is_preset": False,
         "error": error,
-        "form": form,
+        "values": form,
     }
 
 
@@ -3676,7 +3679,7 @@ async def pipeline_config_create_post(
         ):
             template_id = form.get("template", "").strip()
             if not template_id:
-                return _error("Pick an ETL template.")
+                return _error("Choose a template.")
             identity = {
                 k[len("identity__") :]: v.strip()
                 for k, v in form.items()
@@ -3694,45 +3697,24 @@ async def pipeline_config_create_post(
             # config label so several configs can target one package.
             pipeline_name = form.get("package", "").strip()
             if not pipeline_name:
-                return _error("Pick an existing pipeline package to run analysis against.")
+                return _error("Choose a package.")
         elif _create_flow == "cycle_packages":
             # dq_checks is package-free: it runs EDC report-cycle checks
             # (the pipeline's 'type'), so require at least one cycle
             # package selection. ``pipeline`` stays bound to ``name``.
             picked = [p for p in form.get("packages", "").replace(",", " ").split() if p.strip()]
             if not picked:
-                return _error("Pick at least one EDC report cycle to run.")
+                return _error("Choose at least one report cycle.")
 
-        # 2. Resolve input / output storage accounts into address names.
-        #    A side flagged "open" (input_open / output_open == "1") is
-        #    left unbound (empty address) — the operator supplies it at
-        #    run time on the /submit form, which requires it there.
-        input_open = form.get("input_open", "0").strip() in ("1", "true", "on")
-        output_open = form.get("output_open", "0").strip() in ("1", "true", "on")
-        if not input_open and not form.get("input_connection", "").strip():
-            return _error("Pick an input storage account, or keep input open.")
-        if not output_open and not form.get("output_connection", "").strip():
-            return _error("Pick an output storage account, or keep output open.")
-        resolved_input = (
-            ""
-            if input_open
-            else _resolve_submit_endpoint(
-                "browse",
-                form.get("input_address", ""),
-                form.get("input_connection", ""),
-                form.get("input_location", ""),
-            )
-        )
-        resolved_output = (
-            ""
-            if output_open
-            else _resolve_submit_endpoint(
-                "browse",
-                form.get("output_address", ""),
-                form.get("output_connection", ""),
-                form.get("output_location", ""),
-            )
-        )
+        # 2. The two sides, as address names. A side that is chosen at run
+        #    time (input_open / output_open == "1") stays empty.
+        sides = ("input", "output")
+        at_run_time = {r for r in sides if form.get(f"{r}_open", "").strip() in ("1", "true", "on")}
+        for role in sides:
+            picked_here = form.get(f"{role}_connection") or form.get(f"{role}_address")
+            if role not in at_run_time and not (picked_here or "").strip():
+                return _error(f"Choose the {role}, now or at run time.")
+        resolved = {r: "" if r in at_run_time else _chosen_side(form, r) for r in sides}
 
         # 3. Build the config. ``pipeline`` is the chosen package for
         #    analysis/dq_checks, else it is bound to ``name``.
@@ -3741,8 +3723,8 @@ async def pipeline_config_create_post(
             name=name,
             kind=kind,
             cdm=cdm,
-            input_address=resolved_input,
-            output_address=resolved_output,
+            input_address=resolved["input"],
+            output_address=resolved["output"],
             pipeline=pipeline_name,
         )
         pipelines_svc.write_pipeline(name, payload, actor="web", create_only=True)
@@ -3754,7 +3736,7 @@ async def pipeline_config_create_post(
         ValueError,
     ) as exc:
         return _error(str(exc))
-    return RedirectResponse(url=f"/pipelines/{name}", status_code=303)
+    return go_to(f"/pipelines/{name}", flash="Saved.")
 
 
 @router.get(
@@ -3768,22 +3750,22 @@ def pipeline_config_edit_page(
     """Render the edit form for an existing pipeline."""
     detail = pipelines_svc.get_pipeline(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Pipeline '{name}' not found.")
-    from ovid2.config import addresses as _addresses
+        raise not_here("pipeline", name)
     from ovid2.web.kinds import kind_choices
-    from ovid2.web.models import PIPELINE_KINDS
     from ovid2.web.services.pipeline_plan_svc import TRANSFORMATION_STAGES
 
+    auto = _cdm_for(None, detail.pipeline)
     return templates.TemplateResponse(
         request,
         "pipeline_edit.html",
         {
-            "mode": "edit",
             "name": name,
             "pipeline_config": detail,
+            "has_package": detail.pipeline in set(pipelines_meta_svc.discover_pipelines()),
+            # What "Auto" stands for in the two data model selects.
+            "auto_cdm": auto.name if auto else "",
             "package_input_cdm": pipelines_meta_svc.package_input_cdm(detail.pipeline),
-            "addresses": _addresses.list_available_addresses(),
-            "pipeline_kinds": list(PIPELINE_KINDS),
+            "cycle_packages": health_report_svc.list_packages(),
             "kind_choices": kind_choices(),
             "cdms": _list_registered_cdms(),
             # UI rule U2 — engine / stages / tables are pickers.
@@ -3797,19 +3779,24 @@ def pipeline_config_edit_page(
     )
 
 
-def _cdm_tables_for(cdm: str | None, pipeline: str) -> list[str]:
-    """Return the table roster for ``cdm`` (or the pipeline's resolved CDM).
+def _cdm_for(cdm: str | None, pipeline: str) -> CdmHandle | None:
+    """Return the data model ``cdm`` (or the one the package uses).
 
-    Read-only registry lookup for the editor's table picker; an
-    unresolvable CDM yields ``[]`` so the page still renders.
+    Read-only registry lookup for the table pickers; an unresolvable one is
+    ``None``, so the page still renders.
     """
     from ovid2.cdm.registry import get_cdm, resolve_cdm_for_pipeline
 
     try:
-        handle = get_cdm(cdm) if cdm else resolve_cdm_for_pipeline(pipeline)
+        return get_cdm(cdm) if cdm else resolve_cdm_for_pipeline(pipeline)
     except (ValueError, ImportError):
-        return []
-    return list(handle.tables())
+        return None
+
+
+def _cdm_tables_for(cdm: str | None, pipeline: str) -> list[str]:
+    """Return the tables of :func:`_cdm_for`, ``[]`` when there is none."""
+    handle = _cdm_for(cdm, pipeline)
+    return list(handle.tables()) if handle else []
 
 
 @router.post(
@@ -3824,7 +3811,7 @@ def pipeline_config_delete_post(request: Request, name: str) -> RedirectResponse
         pipelines_svc.delete_pipeline(name, actor="web")
     except pipelines_svc.PipelineError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RedirectResponse(url="/pipelines", status_code=303)
+    return go_to("/pipelines", flash=f"Deleted {name}.")
 
 
 @router.post(
@@ -3838,14 +3825,10 @@ async def pipeline_config_run_post(
     request: Request,
     name: str,
     batch_id: str = Form(""),
-    input_connection: str = Form(""),
-    output_connection: str = Form(""),
-    input_location: str = Form(""),
-    output_location: str = Form(""),
     tables: str = Form(""),
     confirm_overwrite: bool = Form(False),
 ) -> HTMLResponse | RedirectResponse:
-    """Submit the pipeline as a job and redirect to the run detail page.
+    """Start a run of a saved pipeline and go to the run's page.
 
     ``batch_id`` is *derived* by ``jobs_svc`` from the input address: the
     complete Data Space path of the input location (storage account +
@@ -3857,159 +3840,73 @@ async def pipeline_config_run_post(
     An occupied output renders the overwrite confirmation (409) instead
     of submitting.
 
-    A pipeline that keeps its input or output *open* (unbound at create
-    time) has no storage to run against. The operator binds the open
-    side(s) in the run modal by browsing to a storage account
-    (``input_connection`` / ``output_connection``) and folder / schema
-    (``input_location`` / ``output_location``), which is resolved-or-
-    created into an address for this one run. When an open side is left
-    unbound here (e.g. the bare "run now" button, or the pipeline-detail
-    link), the run is redirected to the Submit form (pre-selected on this
-    pipeline) so the operator can choose it there.
+    A pipeline may leave its input or output *open*. The run window
+    (``_run_window.html``) asks for an open side (:func:`_chosen_side`),
+    for this one run. A side that is still open goes to Run a pipeline
+    with everything the pipeline has saved, so it can be chosen there.
 
-    ``tables`` is a one-run override for ``copy`` / ``move``
-    (``explicit``-tables) pipelines created *open* on tables: the run
-    modal shows a whitespace-separated tables field (logical or
-    ``LOGICAL=SOURCE`` entries) whose value is forwarded to ``run_now``.
-    Empty / absent keeps the config's stored tables, so etl-shape kinds
-    are unaffected. A stray ``all`` token is dropped (``ovid2 tools
-    copy|move`` has no ``all`` sentinel).
+    ``tables`` names the tables of this one run, for the ``copy`` /
+    ``move`` pipelines that leave them open (logical names or
+    ``LOGICAL=SOURCE``). Empty keeps the saved tables; ``all`` works when
+    the input can list its tables (``jobs_svc`` says so when it cannot).
     """
-    from urllib.parse import quote as _urlquote
-
     raw_fields = await _form_fields(request)
-
-    def _confirm(exc: pipelines_svc.OverwriteRequired) -> HTMLResponse:
-        return _overwrite_confirm_page(
-            request,
-            action=f"/pipelines/{_urlquote(name)}/run",
-            fields=raw_fields,
-            output_address=exc.output_address,
-            tables=exc.tables,
-            back_url="/pipelines",
-        )
-
     detail = pipelines_svc.get_pipeline(name)
-    if detail is not None:
-        input_open = not (detail.input_address or "").strip()
-        output_open = not (detail.output_address or "").strip()
-        input_conn = (input_connection or "").strip()
-        output_conn = (output_connection or "").strip()
-        input_loc = (input_location or "").strip()
-        output_loc = (output_location or "").strip()
+    if detail is None:
+        raise not_here("pipeline", name)
+    page_url = f"/pipelines/{quote(name)}"
 
-        # ``tables`` is the run modal's one-run override for copy / move
-        # (``explicit``-tables) pipelines created *open* on tables: the
-        # field carries a whitespace-separated list of logical /
-        # ``LOGICAL=SOURCE`` entries. Parse it into a list, dropping any
-        # stray ``all`` token (``ovid2 tools copy|move`` has no ``all``
-        # sentinel). ``None`` (the field absent / empty) keeps the
-        # config's stored tables so etl-shape kinds are unaffected.
-        parsed_tables = [t for t in (tables or "").split() if t and t != "all"]
-        _wants_all = "all" in (tables or "").split()
-        tables_override: list[str] | None = parsed_tables if (tables or "").strip() else None
+    input_address = (detail.input_address or "").strip()
+    output_address = (detail.output_address or "").strip()
+    try:
+        chosen_input = "" if input_address else _chosen_side(dict(raw_fields), "input")
+        chosen_output = "" if output_address else _chosen_side(dict(raw_fields), "output")
+    except addresses_svc.AddressError as exc:
+        return go_to(page_url, error=exc)
 
-        # Inline binding: an open side with a storage account chosen in
-        # the run modal is resolved-or-created into an address (storing
-        # the browsed folder / schema as the address location) and passed
-        # to run_now as a one-run override.
-        override_input: str | None = None
-        override_output: str | None = None
-        try:
-            if input_open and input_conn:
-                override_input = _resolve_submit_endpoint("browse", "", input_conn, input_loc)
-            if output_open and output_conn:
-                override_output = _resolve_submit_endpoint("browse", "", output_conn, output_loc)
-        except addresses_svc.AddressError as exc:
-            return RedirectResponse(url=f"/pipelines?error={_urlquote(str(exc))}", status_code=303)
-
-        # A side that is still open (no inline pick) falls back to the
-        # Submit form, where the operator can browse to a sub-folder.
-        still_open_input = input_open and override_input is None
-        still_open_output = output_open and override_output is None
-        if still_open_input or still_open_output:
-            # The Submit form's pipeline dropdown lists installed
-            # packages / generic labels — i.e. ``detail.pipeline`` — not
-            # config names, so preselect the underlying package/label.
-            # Carry kind + engine + any bound (or inline-picked) side +
-            # the derived batch id along.
-            params = [f"pipeline={_urlquote(detail.pipeline)}"]
-            if detail.kind:
-                params.append(f"kind={_urlquote(detail.kind)}")
-            if detail.engine:
-                params.append(f"engine={_urlquote(detail.engine)}")
-            bound_input = override_input or (detail.input_address or "").strip()
-            bound_output = override_output or (detail.output_address or "").strip()
-            if bound_input:
-                params.append(f"input_address={_urlquote(bound_input)}")
-            if bound_output:
-                params.append(f"output_address={_urlquote(bound_output)}")
-            if (batch_id or "").strip():
-                params.append(f"batch_id={_urlquote(batch_id.strip())}")
-            if parsed_tables:
-                params.append(f"tables={_urlquote(' '.join(parsed_tables))}")
-            return RedirectResponse(url="/submit?" + "&".join(params), status_code=303)
-
-        # The batch id is derived from the input address by jobs_svc (its
-        # complete Data Space path); the posted value is only a fallback
-        # label for legacy inputs.
-        chosen_batch = (batch_id or "").strip() or None
-        # Preserve an ``all`` sentinel for this run when the (overridden
-        # or config) source can expand it (e.g. Access). Otherwise the
-        # stray ``all`` was already dropped from ``tables_override``.
-        if _wants_all and not tables_override:
-            from ovid2.web.services._table_expand import (
-                source_supports_expand_all,
-            )
-
-            _run_source = override_input or (detail.input_address or "").strip()
-            if source_supports_expand_all(_run_source):
-                tables_override = ["all"]
-        try:
-            response = pipelines_svc.run_now(
-                name,
-                actor="web",
-                batch_id=chosen_batch,
-                input_address=override_input,
-                output_address=override_output,
-                tables=tables_override,
-                confirm_overwrite=bool(confirm_overwrite),
-            )
-        except pipelines_svc.OverwriteRequired as exc:
-            return _confirm(exc)
-        except pipelines_svc.PipelineError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    named = [t for t in tables.split() if t != "all"]
+    if not (input_address or chosen_input) or not (output_address or chosen_output):
+        saved = [t for t in detail.tables if t != "all"]
+        asked = {
+            # The package (or the label), not the name of the pipeline.
+            "pipeline": detail.pipeline,
+            "kind": detail.kind,
+            "engine": detail.engine,
+            "input_address": chosen_input or input_address,
+            "output_address": chosen_output or output_address,
+            "batch_id": batch_id.strip(),
+            "tables": " ".join(named or saved),
+            "transformations": " ".join(detail.transformations),
+            "packages": " ".join(detail.packages),
+            "workers": detail.workers,
+        }
         return RedirectResponse(
-            url=f"/runs/{response.instance_id}",
+            url="/submit?" + urlencode({k: v for k, v in asked.items() if v}, quote_via=quote),
             status_code=303,
         )
 
-    chosen_batch = (batch_id or "").strip() or None
-    tables_override = [t for t in (tables or "").split() if t and t != "all"] or None
-    if tables_override is None and "all" in (tables or "").split():
-        # A fully-bound copy/move pipeline whose source can expand ``all``
-        # (e.g. Access) keeps the sentinel for this run.
-        from ovid2.web.services._table_expand import source_supports_expand_all
-
-        _bound = pipelines_svc.get_pipeline(name)
-        if _bound and source_supports_expand_all(_bound.input_address or ""):
-            tables_override = ["all"]
     try:
         response = pipelines_svc.run_now(
             name,
             actor="web",
-            batch_id=chosen_batch,
-            tables=tables_override,
-            confirm_overwrite=bool(confirm_overwrite),
+            batch_id=batch_id.strip() or None,
+            input_address=chosen_input or None,
+            output_address=chosen_output or None,
+            tables=named or (["all"] if tables.strip() else None),
+            confirm_overwrite=confirm_overwrite,
         )
     except pipelines_svc.OverwriteRequired as exc:
-        return _confirm(exc)
+        return _overwrite_confirm_page(
+            request,
+            action=f"{page_url}/run",
+            fields=raw_fields,
+            output_address=exc.output_address,
+            tables=exc.tables,
+            back_url=page_url,
+        )
     except pipelines_svc.PipelineError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RedirectResponse(
-        url=f"/runs/{response.instance_id}",
-        status_code=303,
-    )
+        return go_to(page_url, error=exc)
+    return RedirectResponse(url=f"/runs/{response.instance_id}", status_code=303)
 
 
 @router.post(
@@ -4046,10 +3943,12 @@ def pipeline_config_disable_post(request: Request, name: str) -> RedirectRespons
 def pipeline_config_detail_page(
     request: Request, name: str, flash: str | None = None
 ) -> HTMLResponse:
-    """Render one pipeline's detail page."""
+    """Render one pipeline's page: its flow, its facts and its newest runs."""
+    from ovid2.web.services import atlas_svc
+
     detail = pipelines_svc.get_pipeline(name)
     if detail is None:
-        raise HTTPException(status_code=404, detail=f"Pipeline '{name}' not found.")
+        raise not_here("pipeline", name)
     return templates.TemplateResponse(
         request,
         "pipeline_config_detail.html",
@@ -4058,8 +3957,33 @@ def pipeline_config_detail_page(
             "flash": flash,
             "has_package": detail.pipeline in set(pipelines_meta_svc.discover_pipelines()),
             "uses_workers": _engine_uses_workers(detail.engine),
+            "lists_tables": _lists_tables(detail.kind, detail.input_address),
+            "links": _flow_links(detail.input_address, detail.engine, detail.output_address),
+            "recent_runs": atlas_svc.config_runs(name, limit=5)["runs"],
         },
     )
+
+
+def _flow_links(
+    input_name: str | None, engine: str | None, output_name: str | None
+) -> dict[str, str]:
+    """Return the page behind each box of a flow (``""`` where there is none).
+
+    A run keeps the names it was started with, so a location or an engine
+    may have been deleted since. An engine *type* (``duckdb``) is a valid
+    engine without a page of its own.
+    """
+
+    def _location_url(name: str | None) -> str:
+        known = bool(name) and addresses_svc.get_address(str(name)) is not None
+        return f"/addresses/{quote(str(name))}" if known else ""
+
+    engine_known = bool(engine) and engines_svc.get_engine(str(engine)) is not None
+    return {
+        "input": _location_url(input_name),
+        "engine": f"/engines/{quote(str(engine))}" if engine_known else "",
+        "output": _location_url(output_name),
+    }
 
 
 @router.post(
@@ -4075,16 +3999,17 @@ async def pipeline_config_update_post(request: Request, name: str) -> RedirectRe
     try:
         name = _rename_from_form("pipeline", name, form)
     except rename_svc.RenameError as exc:
-        return RedirectResponse(
-            url=f"/pipelines/{name}/edit?error={quote(str(exc))}", status_code=303
-        )
+        return go_to(f"/pipelines/{name}/edit", error=exc)
     try:
         payload = _build_pipeline_write(form)
+        saved = pipelines_svc.get_pipeline(name)
+        if saved is not None and "packages" not in form:
+            payload.packages = list(saved.packages)
         pipelines_svc.write_pipeline(name, payload, actor="web")
     except (pipelines_svc.PipelineError, ValueError) as exc:
-        return RedirectResponse(url=f"/pipelines/{name}/edit?error={exc}", status_code=303)
+        return go_to(f"/pipelines/{name}/edit", error=exc)
     assistant_drafts_svc.complete_from_form(request, form, {"name": name})
-    return RedirectResponse(url=f"/pipelines/{name}", status_code=303)
+    return go_to(f"/pipelines/{name}", flash="Saved.")
 
 
 # ---------------------------------------------------------------------------
@@ -4099,6 +4024,9 @@ def settings_page(
     error: str | None = None,
 ) -> HTMLResponse:
     """Render the global settings form."""
+    from ovid2.web import words
+    from ovid2.web.services import profiles_svc
+
     return templates.TemplateResponse(
         request,
         "settings.html",
@@ -4108,6 +4036,9 @@ def settings_page(
             # UI rule U2 — engine / secret ref / timezone are selects.
             "engines": engines_svc.list_engines(),
             "engine_types": [t.type for t in engines_svc.list_engine_types()],
+            "engine_families": _engine_families(),
+            # The names a settings profile gives the same settings.
+            "labels": words.profile_labels(profiles_svc.schema()),
             # Secret *file names* only (the /secrets page lists them too);
             # never keys or values.
             "secret_refs": [s.name for s in secrets_svc.list_secrets()],
@@ -4124,27 +4055,48 @@ def settings_page(
     include_in_schema=False,
     dependencies=[Depends(require_capability(Capability.ADMIN_ALL))],
 )
-def settings_profiles_page(request: Request) -> HTMLResponse:
-    """Render the settings-profiles page (form and YAML editors, preview, apply).
+def settings_profiles_page(request: Request, name: str | None = None) -> HTMLResponse:
+    """Render the settings profiles: the list, or the form of profile ``?name=``.
 
-    The page works through ``/api/v1/settings/profiles``; this route only
-    supplies the closed value lists its selects need (UI rule U2). Secrets
-    appear as file *names* only.
+    Both pages write through ``/api/v1/settings/profiles``. The form's fields
+    are drawn from the profile schema; this route supplies the closed value
+    lists its selects need (UI rule U2) and the names of its settings.
+    Secrets appear as file *names* only.
     """
     from ovid2.packs import discovery as packs_discovery
-    from ovid2.web.services import llms_svc
+    from ovid2.web import words
+    from ovid2.web.services import llms_svc, profiles_svc
 
-    engine_types = [t.type for t in engines_svc.list_engine_types()]
+    listing = profiles_svc.list_profiles()
+    if not name:
+        return templates.TemplateResponse(request, "settings_profiles.html", {"listing": listing})
+    if name not in {p["name"] for p in listing["profiles"]}:
+        raise not_here("profile", name)
+
+    def named(kinds: list[str]) -> list[tuple[str, str]]:
+        return [(kind, words.type_name(kind)) for kind in kinds]
+
+    engine_types = named([t.type for t in engines_svc.list_engine_types()])
+    engines = sorted(e.name for e in engines_svc.list_engines())
     choices = {
-        "connection_types": [t.type for t in connections_svc.list_connection_types()],
+        "connection_types": named([t.type for t in connections_svc.list_connection_types()]),
         "engine_types": engine_types,
-        "engines": sorted({e.name for e in engines_svc.list_engines()} | set(engine_types)),
-        "llm_providers": [p.provider for p in llms_svc.list_providers()],
+        "engines": [*engines, *(t for t in engine_types if t[0] not in engines)],
+        "llm_providers": named([p.provider for p in llms_svc.list_providers()]),
         "secrets": [s.name for s in secrets_svc.list_secrets()],
         "packs": sorted(p.id for p in packs_discovery.all_packs()),
         "timezones": _timezones(),
     }
-    return templates.TemplateResponse(request, "settings_profiles.html", {"choices": choices})
+    return templates.TemplateResponse(
+        request,
+        "settings_profile.html",
+        {
+            "name": name,
+            "active": listing["active"] == name,
+            "choices": choices,
+            "labels": words.profile_labels(profiles_svc.schema()),
+        },
+    )
 
 
 def _timezones() -> list[str]:
@@ -4209,8 +4161,8 @@ async def settings_post(request: Request, _csrf: None = Depends(require_csrf)) -
         settings_svc.save_settings(payload, actor="web")
         assistant_drafts_svc.complete_from_form(request, form, {})
     except (settings_svc.SettingsError, ValueError) as exc:
-        return RedirectResponse(url=f"/settings?error={exc}", status_code=303)
-    return RedirectResponse(url="/settings?flash=Saved", status_code=303)
+        return go_to("/settings", error=exc)
+    return go_to("/settings", flash="Saved.")
 
 
 # ---------------------------------------------------------------------------

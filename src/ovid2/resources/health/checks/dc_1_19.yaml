@@ -1,0 +1,37 @@
+id: "1.19"
+name: DC 1.19
+part: part1
+edc_table: Table IIE
+description: >-
+  More than 10% of the values in any hash token field are assigned to multiple
+  patients
+operator: edc_ratio
+source_tables:
+  - HASH_TOKEN
+na_when_empty:
+  - HASH_TOKEN
+params:
+  complement: true
+  decimals: 1
+  each:
+    rows: {d: HASH_L3_N, s: VALID_DISTINCT_N}
+    over: {s: VALID_N}
+metrics:
+  - SHARED_TOKEN_PCT
+exception_metrics:
+  - SHARED_TOKEN_PCT
+thresholds:
+  shared_token_pct_gt: 10.0
+enabled: true
+severity: warning
+applies_to_cdms: [pcornet_7_0]
+remediation:
+  hint: >-
+    Many patients share a token. Check for placeholder names, birth dates or
+    addresses that reached the hashing step.
+doc_summary: >-
+  DC 1.19 (Table IIE): at most 10% of the valid values of a hash token repeat.
+  Error tokens (XXX…) are not valid values.
+doc_interpretation: >-
+  SHARED_TOKEN_PCT above 10% (EXCEPTION) means the token does not tell
+  patients apart.

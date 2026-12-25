@@ -1,14 +1,24 @@
 {% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
 {% block title %}Dashboard &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_cards.html" as cards with context %}
-<section class="page pl-page">
-  {% call cards.header("Dashboard", new_url="/submit", new_label="Run a pipeline") %}{% endcall %}
-  <div id="dashboard-body"
-       hx-get="/partials/dashboard"
-       hx-trigger="every {{ poll_ms }}ms"
-       hx-swap="innerHTML">
-    {% include "_dashboard_body.html" %}
+{#
+  Dashboard — a tool page (rule U4): title row, then what is going on.
+
+  Everything below the title is re-read every ``poll_ms`` and swapped in only
+  when it changed, so nothing moves or loses the keyboard while all is quiet.
+#}
+<section class="page">
+  {% call page.header("Dashboard", help_text="What is running now, the newest runs, and what is wrong with the computer Ovid2 runs on. The page keeps itself up to date.",
+                      help_label="What is shown here?") %}
+    {% if has_cap(request, "submit_jobs") %}
+    <a href="/submit" class="button primary">{{ icons.icon("play", size=16) }} Run a pipeline</a>
+    {% endif %}
+  {% endcall %}
+  <div id="dashboard-body" hx-get="/partials/dashboard" hx-trigger="every {{ poll_ms }}ms" hx-swap="innerHTML"
+       hx-on::before-swap="if (event.detail.xhr.status === 200) { event.detail.shouldSwap = event.detail.serverResponse !== this.seen; this.seen = event.detail.serverResponse; }">
+    {% include "_dashboard_body.html" with context %}
   </div>
 </section>
 {% endblock %}

@@ -140,7 +140,7 @@ def _login_redirect(request: Request) -> RedirectResponse:
     return RedirectResponse(url=f"/login?next={next_param}", status_code=302)
 
 
-def _is_pending_or_disabled(ctx: deps.AuthContext) -> bool:
+def is_pending_or_disabled(ctx: deps.AuthContext) -> bool:
     """Return whether the resolved principal is pending or disabled.
 
     A ``pending`` user maps to :data:`~ovid2.web.auth.roles.Role.PENDING`
@@ -244,7 +244,7 @@ class AuthRedirectMiddleware(BaseHTTPMiddleware):
         if ctx is None:
             return _login_redirect(request)
 
-        if _is_pending_or_disabled(ctx):
+        if is_pending_or_disabled(ctx):
             return self._render_pending(request, ctx)
 
         return await call_next(request)
@@ -268,7 +268,7 @@ class AuthRedirectMiddleware(BaseHTTPMiddleware):
         return templates.TemplateResponse(
             request,
             "pending.html",
-            {"email": ctx.email},
+            {"email": ctx.email, "disabled": ctx.role != Role.PENDING},
             status_code=200,
         )
 

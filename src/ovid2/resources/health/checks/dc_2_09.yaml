@@ -2,17 +2,22 @@ id: "2.09"
 name: DC 2.09
 part: part2
 edc_table: Table IB
-description: Fewer than 80% of patients with encounters also have DIAGNOSIS and VITAL data
-operator: patient_coverage
+description: >-
+  Less than 80% of patients with a face-to-face encounter during the past 5
+  years have at least 1 face-to-face diagnosis and 1 vital measurement.
+  Face-to-face is an encounter type of ambulatory visit (AV), emergency
+  department (ED), emergency department admit to inpatient hospital stay (EI),
+  inpatient hospital (IP), or observation stay (OS)
+operator: edc_ratio
 source_tables:
   - ENCOUNTER
   - DIAGNOSIS
   - VITAL
 params:
-  denominator_table: ENCOUNTER
-  related:
-    - DIAGNOSIS
-    - VITAL
+  cohorts: true
+  items:
+    - {table: VITAL, field: Diagnosis and vital measurement, of: {d: XTBL_L3_DASH1, c: 5 yrs, s: DISTINCT_PATID_N},
+      over: {d: ENC_L3_DASH2, c: 5 yrs, s: DISTINCT_PATID_N}}
 metrics:
   - PATIENT_COVERAGE_PCT
 exception_metrics:
@@ -27,8 +32,9 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 2.09 (Table IB): at least 80% of patients who have encounters also have
-  DIAGNOSIS and VITAL records (expected co-presence of core clinical data).
+  DC 2.09 (Table IB): the share of patients seen face to face in the past 5
+  years who have both a face-to-face diagnosis and a vital measurement in that
+  time.
 doc_interpretation: >-
-  PATIENT_COVERAGE_PCT below 80% (EXCEPTION) means many patients with
-  encounters are missing diagnosis or vital records.
+  PATIENT_COVERAGE_PCT below 80% (EXCEPTION) means diagnoses or vitals are
+  missing for many of the patients seen.

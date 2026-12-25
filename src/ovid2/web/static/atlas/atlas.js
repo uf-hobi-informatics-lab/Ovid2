@@ -3,10 +3,9 @@
  *
  *   lanes      one line per workflow and per pipeline (layout.js) in groups
  *              (Workflows · Pipelines · Storage accounts · Not used) with a
- *              wide gap between groups, sized to fill the canvas exactly and
- *              re-fitted whenever the canvas changes size (window, dock, side
- *              panel). Lanes shrink to a one-line height before the list
- *              scrolls — inside the canvas only; the page never grows. A run
+ *              wide gap between groups. A row has one fixed height and a line
+ *              keeps its place, running or not; a long board scrolls inside
+ *              the canvas only — the page never grows. A run
  *              config is one pipeline line (trigger → input → body →
  *              output, the body holding name · algorithm · engine and, on
  *              the right, clock · transport over the table count); a
@@ -14,8 +13,8 @@
  *              its steps out as a chain or a DAG. Every group and lane
  *              collapses on its own (remembered per browser). Selecting a
  *              card opens it in the bottom panel.
- *   running    "running on top" (default on) floats every lane with a live
- *              job to the top; lanes move with a short FLIP animation.
+ *   past runs  the Runs button of a line lists its past runs under it
+ *              (history.js); hidden again per line, or for the whole board
  *   live       one poll of /api/v1/atlas/live; a wire flows to the right
  *              only while both of its ends are active; clocks tick for a
  *              live job and show the latest run otherwise (server time);
@@ -26,17 +25,18 @@
  *              run config to re-bind it (checked first), replay a past run,
  *              find, ask the Steward about a selection
  *
- * Keyboard: / find · r running · t toggle running-on-top · c clear ·
+ * Keyboard: / find · r running · c clear ·
  * p pin · 1/2/3 toggle layers · Esc clear.
  */
 
 import { LAYERS } from "/static/atlas/kinds.js";
 import { state, on, emit, persist, persistUi, toggleCollapsed, viewState, applyView, setGraph, configsUsing } from "/static/atlas/state.js";
-import { buildLanes, orderLanes, laneConfigs, fitLanes, groupLanes, workflowSeps, LANE_GAP, LANE_MIN, GROUP_GAP, GROUP_HEAD, DAG_ROW_GAP, WF_PAD } from "/static/atlas/layout.js";
+import { buildLanes, laneConfigs, groupLanes, ROW_H, LANE_GAP, GROUP_GAP, GROUP_HEAD, DAG_ROW_GAP, WF_PAD } from "/static/atlas/layout.js";
 import { cardHtml, pipelineHtml, bodyHtml, pipeStatus, stepRunView, cardStatus, jobFor, jobStatus, beamModel, locButton, locEnd, locTextHtml, statusPill, tbtn, triggerHtml, wireHtml } from "/static/atlas/cards.js";
 import { activeSets, chainSegments, locationModel, beamVisibility, runStatus, stepStatus, workflowSummary, wireFlows } from "/static/atlas/beam.js";
-import { initDock, show, onLive, currentNode, currentTab, openTab } from "/static/atlas/dock.js";
-import { $, $$, api, debounce, enc, esc, fmtClock, itemElapsed, parseTs, serverNow, setServerNow } from "/static/atlas/util.js";
+import { initDock, show, onLive, currentNode, currentTab, openTab, chooseRun } from "/static/atlas/dock.js";
+import { PAST_STEP, pastHtml, pastSignature, loadPast } from "/static/atlas/history.js";
+import { $, $$, api, debounce, enc, esc, fmtClock, itemElapsed, parseTs, serverNow, setServerNow, statusWord } from "/static/atlas/util.js";
 
 const root = document.getElementById("atlas");
 const stage = $("[data-atlas-stage]", root);
@@ -54,7 +54,6 @@ setServerNow(root.dataset.serverNowMs);
 let presenceMode = "view";
 let dragId = null;
 let lanes = [];
-let fitInfo = { laneH: LANE_MIN, scroll: false, density: "normal" };
 
 /* ------------------------------------------------------------- render */
 
@@ -190,8 +189,8 @@ function workflowHead(lane, density) {
   return '<div class="atl-wf-head' + (state.selected === n.id ? " is-selected" : "") + (state.pinned.has(n.id) ? " is-pinned" : "") +
     '" data-id="' + esc(n.id) + '" tabindex="0" role="button" aria-label="' + esc("workflow " + n.name) + '">' +
     '<div class="atl-c-row">' + collapseBtn("lanes", lane.id, "workflow " + n.name) + '<span class="atl-c-name" title="' + esc(n.name) + '">⛓ ' + esc(n.name) + "</span>" + statusPill(st) +
-    '<span class="atl-c-grow"></span>' + btn + "</div>" +
-    (density === "compact" ? "" : '<span class="atl-wf-meta">' + esc(workflowSummary(n.meta)) + "</span>") + "</div>";
+    '<span class="atl-c-grow"></span>' + pastBtn(lane) + btn + "</div>" +
+    (density === "compact" ? "" : '<span class="atl-wf-meta">' + esc(workflowSummary(n.meta, statusWord)) + "</span>") + "</div>";
 }
 
 /* A workflow lane body: its steps as pipeline components on the DAG grid. */
@@ -223,18 +222,82 @@ function collapseBtn(kind, key, label) {
     '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
 }
 
+/* What the board knows about the past runs of the open lines: lane id → {runs, more, limit, sig, busy, error}. */
+const past = new Map();
+const hasPast = (lane) => state.past.show && (lane.kind === "workflow" || lane.kind === "pipeline") && !state.collapsed.lanes.has(lane.id);
+const pastOpen = (lane) => hasPast(lane) && state.past.open.has(lane.id);
+
+/* The Runs button of a line: lists its past runs under it, or hides them. */
+function pastBtn(lane) {
+  if (!hasPast(lane)) return "";
+  const on = pastOpen(lane);
+  const what = (on ? "Hide" : "Show") + " the past runs of " + lane.label;
+  return '<button type="button" class="atl-past-btn" data-assistant-control="line-runs" data-assistant-label="Show or hide the past runs of a line" data-assistant-item="' + esc(lane.label) + '" data-past="' + esc(lane.id) + '" aria-expanded="' + String(on) + '" title="' + esc(what) + '" aria-label="' + esc(what) + '">Runs</button>';
+}
+
+function pastBlock(lane) {
+  if (!pastOpen(lane)) return "";
+  const n = state.byId.get(lane.head);
+  const live = lane.kind === "pipeline" && !state.replay ? state.liveByConfig.get(lane.head) : null;
+  return n ? '<div class="atl-past is-' + lane.kind + '" data-past-of="' + esc(lane.id) + '" role="region" aria-label="' + esc("Past runs of " + lane.label) + '">' + pastHtml(lane.kind, n.name, past.get(lane.id), live) + "</div>" : "";
+}
+
+/* Read the runs of every open line that is new or whose runs changed. */
+async function syncPast() {
+  await Promise.all(lanes.filter(pastOpen).map(async (lane) => {
+    const n = state.byId.get(lane.head);
+    if (!n) return;
+    const sig = pastSignature(lane.kind, n, laneConfigs(lane).map((c) => c.slice("config:".length)), state.live);
+    const had = past.get(lane.id);
+    const limit = had ? had.limit : PAST_STEP;
+    if (had && (had.busy === sig + limit || (had.sig === sig && had.read === limit))) return;
+    const entry = Object.assign({ runs: null, more: false, limit }, had, { busy: sig + limit });
+    past.set(lane.id, entry);
+    let got;
+    try { got = Object.assign(await loadPast(lane.kind, n.name, limit), { error: "" }); } catch (err) { got = { error: err.message }; }
+    if (past.get(lane.id) !== entry) return; // a newer read took over
+    past.set(lane.id, Object.assign({}, entry, got, { sig: got.error ? "" : sig, read: limit, busy: "" }));
+    if (!dragId) render();
+  }));
+}
+
+function togglePast(laneId) {
+  if (state.past.open.has(laneId)) state.past.open.delete(laneId); else state.past.open.add(laneId);
+  persistUi();
+  render();
+  const b = lanesEl.querySelector('[data-past="' + CSS.escape(laneId) + '"]');
+  if (b) b.focus({ preventScroll: true });
+  syncPast();
+}
+
+function olderPast(laneId) {
+  const p = past.get(laneId);
+  if (!p) return;
+  past.set(laneId, Object.assign({}, p, { limit: p.limit + PAST_STEP, busy: "" }));
+  syncPast();
+}
+
+/* A step of a past run: that very run in the bottom panel, or its own page. */
+async function openPastStep(el) {
+  const { pastStep: config, run: key, instance } = el.dataset;
+  const n = state.byId.get("config:" + config);
+  if (n && await chooseRun(n, key)) select(n.id, { tab: "run" });
+  else if (instance) location.assign("/runs/" + enc(instance));
+  else hud.textContent = "That run is no longer listed.";
+}
+
 function laneHtml(lane, density) {
   const live = laneLive(lane);
   const folded = state.collapsed.lanes.has(lane.id);
   const style = ' style="--w:' + (folded ? 1 : lane.weight || 1) + '"';
   const open = '<section class="atl-lane is-' + lane.kind + (live ? " is-live" : "") + (folded ? " is-folded" : "") + '" data-lane="' + esc(lane.id) + '"' + style + ">";
   if (lane.kind === "pipeline") {
-    return open + collapseBtn("lanes", lane.id, "pipeline " + lane.label) + '<div class="atl-lane-body">' + pipeCard(lane.head, lane.beam, folded ? "compact" : density, { wide: true, collapsed: folded }) + "</div></section>";
+    return open + collapseBtn("lanes", lane.id, "pipeline " + lane.label) + pastBtn(lane) + '<div class="atl-lane-body">' + pipeCard(lane.head, lane.beam, folded ? "compact" : density, { wide: true, collapsed: folded }) + "</div></section>";
   }
   if (lane.kind === "workflow") {
     const n = state.byId.get(lane.head);
     const d = folded ? "compact" : density;
-    const summary = folded && n ? '<span class="atl-wf-folded">' + esc(workflowSummary(n.meta)) + "</span>" : "";
+    const summary = folded && n ? '<span class="atl-wf-folded">' + esc(workflowSummary(n.meta, statusWord)) + "</span>" : "";
     // Each workflow is drawn as a bevelled key (ovid2.css .atl-slab).
     return open.replace('class="atl-lane is-workflow', 'class="atl-lane is-workflow atl-wf atl-slab d-' + d) +
       workflowHead(lane, d) + '<div class="atl-lane-body">' + (folded ? summary : workflowBody(lane, density)) + "</div></section>";
@@ -338,32 +401,26 @@ function alignWorkflowHeads() {
 
 let laneById = new Map();
 
-/* The divider between two consecutive workflows (counted by layout.workflowSeps). */
+/* The divider between two consecutive workflows. */
 const WF_SEP_HTML = '<div class="atl-wf-sep" role="separator"></div>';
 
 function render() {
   const first = captureTops();
-  const built = buildLanes(state.graph, { layers: state.layers });
-  lanes = orderLanes(built, { floatRunning: state.floatRunning, isLive: laneLive });
+  lanes = buildLanes(state.graph, { layers: state.layers });
   laneById = new Map(lanes.map((l) => [l.id, l]));
   const groups = groupLanes(lanes);
-  const shown = groups.filter((g) => !state.collapsed.groups.has(g.key)).flatMap((g) => g.lanes);
-  const H = lanesEl.clientHeight || stage.clientHeight || 600;
-  fitInfo = fitLanes(shown.length ? shown.map((l) => (state.collapsed.lanes.has(l.id) ? 1 : l.weight || 1)) : [1], H, { groups: groups.length, seps: workflowSeps(shown), padded: shown.filter((l) => l.kind === "workflow").length });
-  root.style.setProperty("--lane-min", LANE_MIN + "px");
+  root.style.setProperty("--row-h", ROW_H + "px");
   root.style.setProperty("--lane-gap", LANE_GAP + "px");
   root.style.setProperty("--dag-gap", DAG_ROW_GAP + "px");
   root.style.setProperty("--wf-pad", WF_PAD + "px");
   root.style.setProperty("--group-gap", GROUP_GAP + "px");
   root.style.setProperty("--group-head", GROUP_HEAD + "px");
-  lanesEl.dataset.density = fitInfo.density;
-  lanesEl.classList.toggle("is-scrolling", fitInfo.scroll);
   const scrollTop = lanesEl.scrollTop;
   root.style.removeProperty("--wf-head-w");
   root.style.removeProperty("--wf-board-w");
   lanesEl.innerHTML = lanes.length
-    ? groups.map((g, i) => groupHead(g, i === 0) + (state.collapsed.groups.has(g.key) ? "" : g.lanes.map((l, j) => (j && l.kind === "workflow" && g.lanes[j - 1].kind === "workflow" ? WF_SEP_HTML : "") + laneHtml(l, fitInfo.density)).join(""))).join("")
-    : '<p class="empty">Nothing here yet — save a run config to see it as a lane.</p>';
+    ? groups.map((g, i) => groupHead(g, i === 0) + (state.collapsed.groups.has(g.key) ? "" : g.lanes.map((l, j) => (j && l.kind === "workflow" && g.lanes[j - 1].kind === "workflow" ? WF_SEP_HTML : "") + laneHtml(l, "normal") + pastBlock(l)).join(""))).join("")
+    : '<p class="empty">Nothing here yet. New pipelines and workflows appear here.</p>';
   lanesEl.scrollTop = scrollTop;
   alignWorkflowHeads();
   drawLinks();
@@ -387,7 +444,7 @@ function syncFoldAll() {
   const all = allFolded();
   b.setAttribute("aria-pressed", String(all));
   const label = $("[data-fold-all-label]", b);
-  if (label) label.textContent = all ? "expand all" : "collapse all";
+  if (label) label.textContent = all ? "Expand all" : "Collapse all";
 }
 
 function foldAll() {
@@ -397,6 +454,7 @@ function foldAll() {
   persistUi();
   emit("fold-all", fold);
   render();
+  syncPast();
 }
 
 /* FLIP: lanes that changed position glide to their new slot. */
@@ -494,6 +552,7 @@ async function pollLive() {
       state.liveByConfig.get(id).push(j);
     }
     if (!state.replay && !dragId) { render(); onLive(); }
+    syncPast();
     renderTransport();
   } catch (_e) { /* keep the last state; retry */ }
   const anyLive = state.live.jobs.some((j) => j.status === "running" || j.status === "queued");
@@ -513,8 +572,6 @@ function renderTransport() {
       '<span class="atl-clock mono is-live" data-clock-start="' + esc(j.started_at || "") + '" data-clock-paused="' + (st === "paused" ? "1" : "") + '"></span></button>';
   }).join("");
   $("[data-atlas-focus-running]", root).classList.toggle("is-live", live.length > 0);
-  const mark = $(".atlas-wordmark", root);
-  if (mark) mark.dataset.status = live.some((j) => j.status === "running") ? "running" : live.length ? "queued" : "idle";
 }
 
 /* Clocks tick on requestAnimationFrame from server-synced times. */
@@ -554,18 +611,18 @@ async function act(id, what) {
       } catch (err) {
         if (err.message !== "overwrite_required") throw err;
         const tables = (err.detail && err.detail.existing_tables) || [];
-        if (!window.confirm("The output already holds " + tables.length + " table(s)" + (tables.length ? " (" + tables.slice(0, 6).join(", ") + (tables.length > 6 ? ", …" : "") + ")" : "") + ".\nOverwrite them?")) return;
+        if (!window.confirm("The output already holds " + tables.length + (tables.length === 1 ? " table" : " tables") + (tables.length ? " (" + tables.slice(0, 6).join(", ") + (tables.length > 6 ? ", …" : "") + ")" : "") + ".\nOverwrite them?")) return;
         body = { confirm_overwrite: true };
         await api("POST", "/pipelines/" + enc(n.name) + "/run", body);
       }
-      say("▶ " + n.name + " queued");
+      say(n.name + " is queued.");
       emit("run-started", id);
-    } else if (what === "pause" && job) { await api("POST", "/jobs/" + enc(job.job_id) + "/pause"); say("‖ " + n.name + " pauses after the current table"); }
-    else if (what === "resume" && job) { await api("POST", "/jobs/" + enc(job.job_id) + "/resume"); say("▶ " + n.name + " resumed"); }
+    } else if (what === "pause" && job) { await api("POST", "/jobs/" + enc(job.job_id) + "/pause"); say(n.name + " pauses after the current table."); }
+    else if (what === "resume" && job) { await api("POST", "/jobs/" + enc(job.job_id) + "/resume"); say(n.name + " goes on."); }
     else if (what === "cancel" && job) {
-      if (!window.confirm("Cancel the running job of " + n.name + "?")) return;
-      await api("POST", "/jobs/" + enc(job.job_id) + "/cancel"); say("■ " + n.name + " cancelling");
-    } else if (what === "run-workflow") { await api("POST", "/workflows/" + enc(n.name) + "/run", {}); say("▶ workflow " + n.name + " started"); }
+      if (!window.confirm("Stop the run of " + n.name + "?")) return;
+      await api("POST", "/jobs/" + enc(job.job_id) + "/cancel"); say("Stopping " + n.name + ".");
+    } else if (what === "run-workflow") { await api("POST", "/workflows/" + enc(n.name) + "/run", {}); say("Workflow " + n.name + " started."); }
     else if (what === "impact") { await showImpact(id); return; }
     pollLive();
   } catch (err) { say(err.message, "is-err"); }
@@ -579,7 +636,7 @@ async function showImpact(id) {
     state.impact = { root: id, nodes: new Set(r.nodes), edges: new Set(r.edges) };
   } catch (_e) { state.impact = null; }
   applyImpact();
-  hud.textContent = state.impact ? "blast radius of " + id + ": " + (state.impact.nodes.size - 1) + " downstream node(s) — Esc to clear" : "";
+  hud.textContent = state.impact ? window.Ovid2Words.plural(state.impact.nodes.size - 1, "part") + (state.impact.nodes.size === 2 ? " depends on " : " depend on ") + id.slice(id.indexOf(":") + 1) + ". Esc clears it." : "";
 }
 
 function applyImpact() {
@@ -644,7 +701,7 @@ async function startReplay({ configId, job }) {
   try { r = await api("GET", "/atlas/replay/" + enc(job.instance_id)); } catch (err) { hud.textContent = err.message; return; }
   const t0 = parseTs(r.job.started_at) || Math.min(...r.items.map((i) => parseTs(i.started_at) || Infinity));
   const t1 = parseTs(r.job.ended_at) || Math.max(...r.items.map((i) => parseTs(i.ended_at) || 0));
-  if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) { hud.textContent = "nothing to replay"; return; }
+  if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) { hud.textContent = "This run has no saved times to replay."; return; }
   state.replay = { configId, job: r.job, items: r.items, t0, t1, t: t0, playing: true };
   const sc = $("[data-atlas-scrubber]", root);
   sc.hidden = false;
@@ -738,21 +795,21 @@ function wireDrag() {
       // Dropped on the target's input / output location: that role. Elsewhere: ask.
       const end = t.end;
       role = end ? end.dataset.role
-        : window.confirm("Bind " + src.name + " as the INPUT of " + cfg.name + "?\n(Cancel = bind it as the OUTPUT)") ? "input" : "output";
+        : window.confirm("Use " + src.name + " as the input of " + cfg.name + "?\nCancel uses it as the output.") ? "input" : "output";
     }
     const check = await api("POST", "/atlas/rebind:check", { config: cfg.name, role, target: src.name }).catch((err) => ({ ok: false, reason: err.message }));
     if (!check.ok) {
       card.classList.add("is-refused");
-      hud.textContent = "✗ " + check.reason;
+      hud.textContent = check.reason;
       hud.className = "atlas-hud small mono is-err";
       window.setTimeout(() => card.classList.remove("is-refused", "is-droptarget"), 1600);
       return;
     }
-    if (!window.confirm("Re-bind " + cfg.name + ": " + role + " → " + src.name + "?\n(checked: the engine supports every step and the storage pair is valid)")) return;
+    if (!window.confirm("Change the " + role + " of " + cfg.name + " to " + src.name + "?")) return;
     try {
       // Partial update: only the re-bound field changes (the server re-checks it).
       await api("PATCH", "/pipelines/" + enc(cfg.name), check.patch);
-      hud.textContent = "✓ " + cfg.name + " " + role + " → " + src.name;
+      hud.textContent = "The " + role + " of " + cfg.name + " is now " + src.name + ".";
       await refreshGraph();
     } catch (err) { hud.textContent = err.message; }
   });
@@ -798,7 +855,7 @@ async function loadViews() {
   const sel = $("[data-atlas-view]", root);
   let views = [];
   try { views = await api("GET", "/atlas/layouts"); } catch (_e) { views = []; }
-  sel.innerHTML = '<option value="">—</option>' + views.map((v) => '<option value="' + esc(v.name) + '"' + (v.name === state.view ? " selected" : "") + ">" + esc(v.name) + " · " + esc(v.updated_by) + "</option>").join("");
+  sel.innerHTML = '<option value="">None</option>' + views.map((v) => '<option value="' + esc(v.name) + '"' + (v.name === state.view ? " selected" : "") + ">" + esc(v.name) + " · " + esc(v.updated_by) + "</option>").join("");
   sel._views = views;
   const del = $("[data-atlas-delete-view]", root);
   if (del) del.hidden = !state.view;
@@ -815,14 +872,14 @@ function wireViews() {
   });
   const save = $("[data-atlas-save-view]", root);
   if (save) save.addEventListener("click", async () => {
-    const name = window.prompt("Save this view for everyone in the workspace as:", state.view || "");
+    const name = window.prompt("Name of this view (everyone in the workspace sees it):", state.view || "");
     if (!name) return;
-    try { await api("PUT", "/atlas/layouts/" + enc(name), { layout: viewState() }); state.view = name; await loadViews(); hud.textContent = "view '" + name + "' saved for the workspace"; }
+    try { await api("PUT", "/atlas/layouts/" + enc(name), { layout: viewState() }); state.view = name; await loadViews(); hud.textContent = "View " + name + " saved for the workspace."; }
     catch (err) { hud.textContent = err.message; }
   });
   const del = $("[data-atlas-delete-view]", root);
   if (del) del.addEventListener("click", async () => {
-    if (!state.view || !window.confirm("Delete the saved view '" + state.view + "'?")) return;
+    if (!state.view || !window.confirm("Delete the view " + state.view + "? It goes away for everyone in the workspace.")) return;
     try { await api("DELETE", "/atlas/layouts/" + enc(state.view)); state.view = ""; await loadViews(); } catch (err) { hud.textContent = err.message; }
   });
 }
@@ -832,11 +889,10 @@ function wireViews() {
 function syncBar() {
   for (const b of $$("[data-layer-toggle]", root)) {
     const on = state.layers.has(b.dataset.layerToggle);
-    b.classList.toggle("is-on", on);
-    b.setAttribute("aria-pressed", String(on));
+    b.checked = on;
   }
-  const fr = $("[data-atlas-float-running]", root);
-  if (fr) fr.checked = !!state.floatRunning;
+  const pr = $("[data-atlas-past-runs]", root);
+  if (pr) pr.checked = state.past.show;
   for (const cb of $$("[data-overlay]", root)) cb.checked = state.overlays.has(cb.dataset.overlay);
 }
 
@@ -845,12 +901,6 @@ function toggleLayer(layer, isolate) {
   else if (state.layers.has(layer) && state.layers.size > 1) state.layers.delete(layer);
   else state.layers.add(layer);
   persist(); syncBar(); render();
-}
-
-function setFloat(on) {
-  state.floatRunning = !!on;
-  persist(); syncBar(); render();
-  if (on) lanesEl.scrollTo({ top: 0, behavior: REDUCED.matches ? "auto" : "smooth" });
 }
 
 /* ------------------------------------------------------------- events */
@@ -862,6 +912,16 @@ function wireCanvas() {
       e.stopPropagation();
       toggleCollapsed(fold.dataset.fold, fold.dataset.foldKey);
       render();
+      syncPast();
+      return;
+    }
+    const runsBtn = e.target.closest("[data-past]");
+    if (runsBtn) { e.stopPropagation(); togglePast(runsBtn.dataset.past); return; }
+    const pastEl = e.target.closest(".atl-past");
+    if (pastEl) {
+      const step = e.target.closest("[data-past-step]");
+      if (step) openPastStep(step);
+      else if (e.target.closest("[data-past-more]")) olderPast(pastEl.dataset.pastOf);
       return;
     }
     const trig = e.target.closest("[data-trigger-of]");
@@ -934,8 +994,8 @@ function wireCanvas() {
     b.addEventListener("click", (e) => toggleLayer(b.dataset.layerToggle, e.altKey));
     b.addEventListener("dblclick", () => toggleLayer(b.dataset.layerToggle, true));
   }
-  const fr = $("[data-atlas-float-running]", root);
-  if (fr) fr.addEventListener("change", () => setFloat(fr.checked));
+  const pr = $("[data-atlas-past-runs]", root);
+  if (pr) pr.addEventListener("change", () => { state.past.show = pr.checked; persistUi(); render(); syncPast(); });
   $("[data-atlas-collapse]", root).addEventListener("click", clearAll);
   const fa = $("[data-atlas-fold-all]", root);
   if (fa) fa.addEventListener("click", foldAll);
@@ -962,7 +1022,6 @@ function wireCanvas() {
     if (k === "/") { e.preventDefault(); search.focus(); }
     else if (k === "c") clearAll();
     else if (k === "r") focusRunning();
-    else if (k === "t") setFloat(!state.floatRunning);
     else if (k === "p" && state.selected) { if (state.pinned.has(state.selected)) state.pinned.delete(state.selected); else state.pinned.add(state.selected); persist(); render(); }
     else if (k === "1" || k === "2" || k === "3") toggleLayer(LAYERS[Number(k) - 1], e.altKey);
     else if (k === "Escape") { state.impact = null; applyImpact(); hud.textContent = ""; if (state.replay) stopReplay(); }
@@ -971,12 +1030,12 @@ function wireCanvas() {
     const qs = new URLSearchParams(location.search);
     select(qs.get("node") || null, { tab: qs.get("tab") || undefined, push: false, fly: true });
   });
-  // Re-fit whenever the canvas changes size: window, dock, assistant panel.
-  let lastH = 0, lastW = 0;
+  // The links are drawn to measured positions: draw again when the width changes.
+  let lastW = 0;
   const refit = debounce(() => {
-    const H = lanesEl.clientHeight, W = lanesEl.clientWidth;
-    if (H === lastH && W === lastW) return;
-    lastH = H; lastW = W;
+    const W = lanesEl.clientWidth;
+    if (W === lastW) return;
+    lastW = W;
     render();
   }, 60);
   if (window.ResizeObserver) new ResizeObserver(refit).observe(lanesEl);
@@ -989,7 +1048,7 @@ function wireCanvas() {
 
 function focusRunning() {
   const live = lanes.filter(laneLive);
-  if (!live.length) { hud.textContent = "nothing is running"; return; }
+  if (!live.length) { hud.textContent = "Nothing is running."; return; }
   const lane = live[0];
   const step = lane.kind === "workflow" ? lane.steps.find((s) => LIVE.has(cardStatus(state.byId.get(s.config) || {}))) : null;
   const id = step ? step.config : lane.head;

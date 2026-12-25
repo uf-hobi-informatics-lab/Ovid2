@@ -10,6 +10,8 @@ Covers:
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 # ---------------------------------------------------------------------------
@@ -144,28 +146,78 @@ def test_nav_active_marker_matches_route(web_client: object, url: str, expected_
 
 
 # ---------------------------------------------------------------------------
-# Dashboard cards
+# Dashboard numbers
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit
-def test_dashboard_uses_stats_strip(web_client: object) -> None:
-    """The dashboard partial uses the shared stats strip and cards (rule U4)."""
+def test_dashboard_numbers_lead_to_what_they_count(web_client: object) -> None:
+    """Every number box is a link to the runs, or the checks, it counts (rule U4)."""
     response = web_client.get("/partials/dashboard")  # type: ignore[attr-defined]
     assert response.status_code == 200
-    body = response.text
-    assert 'class="pl-stats"' in body
-    assert 'class="pl-stat-value"' in body
+    boxes = re.findall(
+        r'<a class="kpi pg-number[^"]*" href="([^"]+)">\s*<span class="kpi-value">[^<]+</span>'
+        r'\s*<span class="kpi-label">([^<]+)</span>',
+        response.text,
+    )
+    assert [url for url, _ in boxes] == [
+        "/runs?status=PROCESSING",
+        "/runs?status=NEW",
+        "/runs?status=ERROR",
+        "/runs",
+        "/health",
+    ]
+    assert [label for _, label in boxes[:4]] == [
+        "Running",
+        "Queued",
+        "Failed, last 7 days",
+        "All runs",
+    ]
 
 
 @pytest.mark.unit
-def test_dashboard_kpis_include_health(web_client: object) -> None:
-    """The environment KPI card labels its status."""
-    response = web_client.get("/partials/dashboard")  # type: ignore[attr-defined]
-    body = response.text
-    assert "environment" in body
-    assert "queued" in body
-    assert "batches tracked" in body
+@pytest.mark.parametrize(
+    ("severities", "value", "label"),
+    [
+        (("ok", "ok"), "OK", "Health"),
+        (("ok", "warning"), "1", "Health warning"),
+        (("warning", "warning"), "2", "Health warnings"),
+        (("error", "critical", "warning"), "2", "Health problems"),
+    ],
+)
+def test_dashboard_says_how_healthy_the_computer_is(
+    web_client: object,
+    monkeypatch: pytest.MonkeyPatch,
+    severities: tuple[str, ...],
+    value: str,
+    label: str,
+) -> None:
+    """The last box counts the worst findings; only findings that are not OK get a row."""
+    from ovid2.web.models import CheckReport, HealthResponse
+    from ovid2.web.services import health_svc
+
+    checks = [
+        CheckReport(name=f"check-{i}", severity=s, message=f"message {i}", hint=None)
+        for i, s in enumerate(severities)
+    ]
+    monkeypatch.setattr(
+        health_svc, "collect_health", lambda: HealthResponse(worst="ok", checks=checks)
+    )
+    body = web_client.get("/partials/dashboard").text  # type: ignore[attr-defined]
+    assert re.search(
+        rf'<span class="kpi-value">{value}</span>\s*<span class="kpi-label">{label}</span>', body
+    )
+    shown = re.findall(r'data-check="check-(\d+)"', body)
+    assert sorted(shown) == [str(i) for i, s in enumerate(severities) if s != "ok"]
+    assert ('id="health-problems"' in body) is bool(shown)
+
+
+@pytest.mark.unit
+def test_dashboard_answers_the_same_while_nothing_changes(web_client: object) -> None:
+    """The page swaps a re-read in only when it differs, so it may hold nothing random."""
+    first = web_client.get("/partials/dashboard").text  # type: ignore[attr-defined]
+    assert first == web_client.get("/partials/dashboard").text  # type: ignore[attr-defined]
+    assert "help-tip" not in first
 
 
 # ---------------------------------------------------------------------------

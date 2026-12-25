@@ -7,6 +7,12 @@
     "files": {},
     "total": 0
   },
+  "fixed_text_sizes": {
+    "files": {
+      "src/ovid2/web/static/ovid2.css": 75
+    },
+    "total": 75
+  },
   "ovid2001_suppressions": {
     "files": {
       "pipelines/ovid2_pipelines/example_pcornet/formatters_custom/harvest_formatter.py": 1,
@@ -21,10 +27,14 @@
       "src/ovid2/transformations/analysis/monthly_counts.py": 1,
       "src/ovid2/transformations/fixers/common/patterns_remover.py": 1,
       "src/ovid2/transformations/quality/mapping_gap.py": 2,
-      "src/ovid2/transformations/quality/ops/__init__.py": 3,
+      "src/ovid2/transformations/quality/ops/__init__.py": 1,
       "src/ovid2/transformations/quality/runner.py": 1
     },
-    "total": 26
+    "total": 24
+  },
+  "pages_off_the_page_kit": {
+    "files": {},
+    "total": 0
   },
   "pcornet_literals": {
     "files": {
@@ -38,10 +48,9 @@
       "src/ovid2/transformations/fixers/common/norm_range_normalization.py": 34,
       "src/ovid2/transformations/fixers/common/patid_orphans.py": 2,
       "src/ovid2/transformations/fixers/common/providerid_orphans.py": 1,
-      "src/ovid2/transformations/fixers/common/replication.py": 6,
-      "src/ovid2/transformations/quality/ops/__init__.py": 35
+      "src/ovid2/transformations/fixers/common/replication.py": 6
     },
-    "total": 101
+    "total": 66
   },
   "pyspark_tree_runtime_importers": {
     "files": {

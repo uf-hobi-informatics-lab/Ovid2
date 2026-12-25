@@ -1,69 +1,26 @@
-{# Rendered on initial run-detail load and by HTMX polling. Emits
-   the job-status badge, job-id/parent/submitted-by chrome, the
-   Cancel or Rerun form, the worker-log link, and the failure-reason
-   banner when the job has ended in failure. The wrapping <div>
-   carries an ``hx-swap-oob="true"``-friendly ``id`` and, when the
-   job status is terminal, ``hx-swap`` sets ``settle: none`` so the
-   ``hx-trigger="every …ms"`` loop halts naturally. #}
+{#
+  What to know about a run right now, in the head of its console: a draft
+  is waiting for Run, a queued run is waiting its turn, a failed run says why.
+
+  Rendered with the page and by /partials/runs/{id}/status, which the wrapping
+  #run-job-status polls while the run is not over. The marker is for the
+  scripts: live.js puts its state on the "ovid2" label, and once the run is over
+  ``data-ended-at-ms`` stops every clock at the real end (and the route's
+  status 286 stops the poll).
+
+  Context: job, queue (dict | None), started_at_ms, ended_at_ms, report_available.
+#}
 {% if job %}
-{% set _terminal = job.status in ["done", "failed", "cancelled"] %}
-{# Machine-readable status marker: live.js reads it after every poll
-   swap and syncs the *visible* console label + queue note, so the
-   operator sees draft -> queued -> running without a reload. Once the
-   job is terminal ``data-ended-at-ms`` freezes every console clock at
-   the job's real end. #}
 <span class="job-status-marker" hidden
       data-job-status="{{ job.status }}"
+      {% if started_at_ms %}data-started-at-ms="{{ started_at_ms }}"{% endif %}
       {% if ended_at_ms %}data-ended-at-ms="{{ ended_at_ms }}"{% endif %}
-      {% if queue %}data-queue-running="{{ queue.running }}" data-queue-ahead="{{ queue.ahead }}"{% endif %}></span>
-<div class="job-actions">
-  <span class="badge status-{{ job.status }}">job: {{ job.status }}</span>
-  <span class="mono small">job_id={{ job.job_id }}</span>
-  {% if job.parent_job_id %}
-    <span class="mono small">parent={{ job.parent_job_id[:8] }}</span>
-  {% endif %}
-  <span class="mono small">submitted by {{ job.submitted_by }} at {{ job.submitted_at | localtime }}</span>
-  {% if job.status == "draft" %}
-    <form method="post" action="/jobs/{{ job.job_id }}/launch" style="display:inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="primary small" type="submit">Run</button>
-    </form>
-    <form method="post" action="/jobs/{{ job.job_id }}/discard" style="display:inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="secondary small" type="submit">Discard</button>
-    </form>
-  {% elif job.status in ["queued", "running"] %}
-    <form method="post" action="/jobs/{{ job.job_id }}/cancel" style="display:inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="secondary small" type="submit">Cancel</button>
-    </form>
-  {% elif job.extra_args.get("kind") != "export" %}
-    <form method="post" action="/jobs/{{ job.job_id }}/rerun" style="display:inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="secondary small" type="submit">Rerun</button>
-    </form>
-  {% endif %}
-  <a class="small mono" href="/api/v1/jobs/{{ job.job_id }}/log">worker log &rarr;</a>
-  {% if job.extra_args.get("kind") == "export" and job.status == "done" %}
-    <a class="button primary small" href="/api/v1/jobs/{{ job.job_id }}/artifact" download>Download export</a>
-  {% endif %}
-</div>
-{% if job.status == "failed" and job.error %}
-  <div class="flash error" role="alert">
-    <strong>Failure reason:</strong>
-    <span class="mono small">{{ job.error }}</span>
-  </div>
-{% endif %}
-{# When the job has reached a terminal state, tell HTMX to stop
-   polling by re-emitting the container div with ``hx-disable``
-   set. The outer div id (``run-job-status``) is stable so the
-   swap replaces itself. #}
-{% if _terminal %}
-  <script>
-    (function () {
-      var el = document.getElementById("run-job-status");
-      if (el) { el.removeAttribute("hx-get"); el.removeAttribute("hx-trigger"); }
-    })();
-  </script>
+      {% if report_available %}data-report-ready="1"{% endif %}></span>
+{% if job.status == "draft" %}
+<p class="flash run-detail-note">This run is a draft: nothing has started yet. Check it, then press Run.</p>
+{% elif job.status == "queued" %}
+<p class="flash run-detail-note">{% include "_run_queue_note.html" %}</p>
+{% elif job.status == "failed" and job.error %}
+<div class="flash error" role="alert"><strong>Failure reason:</strong> <span class="pg-wrap">{{ job.error }}</span></div>
 {% endif %}
 {% endif %}

@@ -239,6 +239,10 @@ def test_jobs_are_shared_with_members_and_hidden_from_outsiders(
     carol = _as(client, team["carol"][1])
     assert carol.get("/api/v1/jobs").json()["jobs"] == []
     assert carol.get("/api/v1/jobs/jlab").status_code == 404
+    # The list beside an open run is the workspace's own, too.
+    side = "/partials/runs/list?view=side"
+    assert "20260101-000000-aaaaaa" not in carol.get(side).text
+    assert "20260101-000000-aaaaaa" in _as(client, team["bob"][1]).get(side).text
     # Worker internals still see every workspace.
     assert jobs_svc.get_job_any_workspace("jlab") is not None
 
@@ -368,6 +372,26 @@ def test_html_switcher_and_pages(client: TestClient, team: dict[str, tuple[str, 
     assert _as(client, team["alice"][1]).get("/workspaces/lab").status_code == 200
     assert _as(client, team["bob"][1]).get("/workspaces/lab").status_code == 404
     assert _as(client, team["bob"][1]).get("/workspaces").status_code == 403
+
+
+def test_new_workspace_has_its_own_page(
+    client: TestClient, team: dict[str, tuple[str, str]]
+) -> None:
+    """A mistake comes back to the form, not to the list it came from."""
+    admin = _as(client, team["admin"][1])
+    page = admin.get("/workspaces/new")
+    assert page.status_code == 200
+    assert 'action="/workspaces"' in page.text and 'name="workspace_id"' in page.text
+    assert 'href="/workspaces/new"' in admin.get("/workspaces").text
+    r = admin.post(
+        "/workspaces",
+        data={"workspace_id": "lab", "display_name": "Twice", "csrf_token": _csrf(admin)},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert r.headers["location"].startswith("/workspaces/new?error=")
+    # Only who may add a workspace sees the form.
+    assert _as(client, team["bob"][1]).get("/workspaces/new").status_code == 403
 
 
 def test_actor_is_the_real_user(client: TestClient, team: dict[str, tuple[str, str]]) -> None:

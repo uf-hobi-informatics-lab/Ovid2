@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from ovid2.config import addresses as _addresses
-from ovid2.run_kinds import get_kind
+from ovid2.run_kinds import HEALTH_OUTPUT_TABLES, get_kind
 from ovid2.scheduler.batch_tracker import (
     SqliteBatchTracker,
     _default_sqlite_path,
@@ -53,6 +53,7 @@ from ovid2.web.models import (
 from ovid2.web.request_context import resolve_actor
 from ovid2.web.services import pipelines_meta_svc
 from ovid2.web.settings import web_log_dir
+from ovid2.web.words import run_status
 from ovid2.workspaces import DEFAULT_WORKSPACE, active_workspace
 
 logger = logging.getLogger(__name__)
@@ -91,9 +92,8 @@ class OverwriteRequired(SubmitError):
         self.tables = list(tables)
         preview = ", ".join(self.tables[:10]) + (" …" if len(self.tables) > 10 else "")
         super().__init__(
-            f"Output '{output_address}' already contains {len(self.tables)} table(s) "
-            f"({preview}). This run would overwrite them — confirm the overwrite "
-            "to proceed."
+            f"The output '{output_address}' already holds {len(self.tables)} table(s): "
+            f"{preview}. This run would replace them. Confirm that to go on."
         )
 
 
@@ -246,6 +246,12 @@ def _row_overwrite_gate(row: dict[str, object], *, confirm_overwrite: bool) -> s
     return json.dumps(extra)
 
 
+def _no_draft(status: object, action: str) -> str:
+    """Return why a run that is no draft cannot be ``started`` / ``discarded``."""
+    state = run_status(status).label.lower()
+    return f"Only a draft can be {action}, and this run is not a draft: it is {state}."
+
+
 def launch_draft(job_id: str, *, actor: str = "web", confirm_overwrite: bool = False) -> JobDetail:
     """Promote a ``draft`` job to ``queued`` so the worker picks it up.
 
@@ -262,9 +268,9 @@ def launch_draft(job_id: str, *, actor: str = "web", confirm_overwrite: bool = F
     with web_db.connect() as conn:
         row = _fetchrow(conn, job_id)
     if row is None:
-        raise SubmitError(f"Job '{job_id}' not found.")
+        raise SubmitError(f"There is no job called '{job_id}'.")
     if row["status"] != STATUS_DRAFT:
-        raise SubmitError(f"Job '{job_id}' is {row['status']!s}, not a draft; nothing to launch.")
+        raise SubmitError(_no_draft(row["status"], "started"))
     extra_json = _row_overwrite_gate(row, confirm_overwrite=confirm_overwrite)
     with web_db.connect() as conn:
         cur = conn.execute(
@@ -273,9 +279,7 @@ def launch_draft(job_id: str, *, actor: str = "web", confirm_overwrite: bool = F
             (STATUS_QUEUED, _now_iso(), extra_json, job_id, STATUS_DRAFT),
         )
         if cur.rowcount != 1:
-            raise SubmitError(
-                f"Job '{job_id}' is {row['status']!s}, not a draft; nothing to launch."
-            )
+            raise SubmitError("This run was started a moment ago, so it is not a draft any more.")
         row = _fetchrow(conn, job_id)
     assert row is not None
     web_db.audit(
@@ -300,15 +304,13 @@ def discard_draft(job_id: str, *, actor: str = "web") -> None:
     with web_db.connect() as conn:
         row = _fetchrow(conn, job_id)
         if row is None:
-            raise SubmitError(f"Job '{job_id}' not found.")
+            raise SubmitError(f"There is no job called '{job_id}'.")
         cur = conn.execute(
             "DELETE FROM web_jobs WHERE job_id = ? AND status = ?",
             (job_id, STATUS_DRAFT),
         )
         if cur.rowcount != 1:
-            raise SubmitError(
-                f"Job '{job_id}' is {row['status']!s}, not a draft; it cannot be discarded."
-            )
+            raise SubmitError(_no_draft(row["status"], "discarded"))
     web_db.audit(
         actor=actor,
         action="run.discard_draft",
@@ -392,7 +394,7 @@ def _insert_job(request: JobSubmitRequest, *, actor: str, status: str) -> JobSub
     if spec and spec.allows_strict_types and request.strict_types:
         extra_args["strict_types"] = True
 
-    # ``parts`` / ``packages`` / ``checks`` / ``prev_input_address`` are
+    # ``parts`` / ``packages`` / ``checks`` / ``prev_input_address`` / ``as_of`` are
     # health-shaped selection fields (``spec.health_selection``). Both
     # ``health`` and ``dq_checks`` run the check engine, so persist them
     # verbatim so the worker's ``_build_argv_health`` can forward them.
@@ -406,6 +408,8 @@ def _insert_job(request: JobSubmitRequest, *, actor: str, status: str) -> JobSub
             extra_args["checks"] = list(request.checks)
         if request.prev_input_address:
             extra_args["prev_input_address"] = request.prev_input_address
+        if request.as_of:
+            extra_args["as_of"] = request.as_of.isoformat()
 
     with web_db.connect() as conn:
         conn.execute(
@@ -759,7 +763,7 @@ def check_overwrite(
 
     ``copy`` / ``move`` only count tables they would write; every other
     kind counts any table at the output (an ETL run replaces the whole
-    CDM table set). ``health`` / ``dq_checks`` only write ``dcq_results``.
+    CDM table set). ``health`` / ``dq_checks`` only write their results tables.
     Occupancy that cannot be determined never blocks — the executor's own
     ``--overwrite`` gate is the backstop.
 
@@ -775,7 +779,7 @@ def check_overwrite(
     kind = normalize_kind(request.kind) if request is not None else "etl"
     spec = get_kind(kind)
     if request is not None and spec is not None and spec.health_selection:
-        tables = [t for t in tables if t.lower() == "dcq_results"]
+        tables = [t for t in tables if t.lower() in HEALTH_OUTPUT_TABLES]
     elif (
         request is not None
         and spec is not None
@@ -884,11 +888,9 @@ def _expand_all_tables(request: JobSubmitRequest) -> None:
         return
     if outcome.code == "error":
         raise SubmitError(
-            f"{kind} jobs require an explicit `tables` list; could not expand "
-            f"`['all']` for source '{request.input_address}' "
-            f"(pipeline={request.pipeline!r}, batch_id={request.batch_id!r}): "
-            f"{outcome.message or 'listing failed'}. Check the address / batch, "
-            f"or pass the table names explicitly."
+            f"The tables of the input '{request.input_address}' cannot be listed "
+            f"({outcome.message or 'no reason given'}). Check the input, or name the "
+            f"tables instead of `all`."
         )
     # ``unavailable`` keeps ``['all']`` for run-time expansion;
     # ``unsupported`` keeps it so ``_validate_submit`` rejects it.
@@ -917,17 +919,17 @@ def _validate_output_location(output_address: str) -> None:
         addresses_svc.connection_type(detail.connection), detail.location or {}
     )
     if error:
-        raise SubmitError(f"output_address '{output_address}': {error}")
+        raise SubmitError(f"The output '{output_address}' cannot be written: {error}")
 
 
 def _validate_submit(request: JobSubmitRequest) -> None:
     """Best-effort pre-flight checks. Raises :class:`SubmitError` on failure."""
     if not request.pipeline.strip():
-        raise SubmitError("pipeline is required.")
+        raise SubmitError("Name the pipeline to run.")
     if not request.batch_id.strip():
         raise SubmitError(
-            "batch_id could not be derived: choose an input folder / schema "
-            "(the batch id is its complete Data Space path)."
+            "Ovid2 does not know the path of this input, so the run would have no batch id. "
+            "Choose the folder or DATABASE/SCHEMA itself as the input."
         )
     kind = normalize_kind(request.kind)
     # Package-free kinds (health / dq_checks / copy / move) run without an
@@ -938,19 +940,19 @@ def _validate_submit(request: JobSubmitRequest) -> None:
     if kind not in PACKAGE_FREE_KINDS and request.pipeline not in set(
         pipelines_meta_svc.discover_pipelines()
     ):
-        raise SubmitError(f"Pipeline '{request.pipeline}' is not installed under ovid2_pipelines.")
+        raise SubmitError(f"There is no pipeline package called '{request.pipeline}'.")
     known = set(_addresses.list_available_addresses())
     if known:
         # Only enforce when *some* configs exist — a fresh install has
         # none, and the doctor page already surfaces that.
-        for label, value in (
-            ("input_address", request.input_address),
-            ("output_address", request.output_address),
+        for side, value in (
+            ("input", request.input_address),
+            ("output", request.output_address),
         ):
             if value not in known:
-                raise SubmitError(f"{label} '{value}' is not on the config search path.")
+                raise SubmitError(f"There is no location called '{value}' for the {side}.")
     if request.workers < 1 or request.workers > 200:
-        raise SubmitError("workers must be between 1 and 200.")
+        raise SubmitError("Workers has to be a number from 1 to 200.")
     _validate_output_location(request.output_address)
 
     # Kind-specific checks, driven by the run-kind registry.
@@ -970,10 +972,8 @@ def _validate_submit(request: JobSubmitRequest) -> None:
 
         if not (request.tables == ["all"] and source_supports_expand_all(request.input_address)):
             raise SubmitError(
-                f"{kind} jobs require an explicit `tables` list; "
-                f"`['all']` is not supported by `ovid2 {spec.cli_subcommand}` "
-                f"for this source (its storage type cannot list its own "
-                f"tables). Pass the source table names explicitly."
+                "Ovid2 cannot list the tables of this input, so `all` does not work here. "
+                "Name the tables to transfer."
             )
     if (
         spec
@@ -999,7 +999,7 @@ def _validate_submit(request: JobSubmitRequest) -> None:
         try:
             parse_extra_mounts(request.extra_mounts)
         except ExtraMountError as exc:
-            raise SubmitError(f"extra_mounts: {exc}") from None
+            raise SubmitError(f"More folders for the run (extra_mounts): {exc}") from None
     else:
         if request.extra_mounts:
             raise SubmitError(
@@ -1088,13 +1088,13 @@ def rerun(job_id: str, *, actor: str = "web", confirm_overwrite: bool = False) -
     with web_db.connect() as conn:
         row = _fetchrow(conn, job_id)
     if row is None:
-        raise SubmitError(f"Job '{job_id}' not found.")
+        raise SubmitError(f"There is no job called '{job_id}'.")
     if row["status"] in {STATUS_QUEUED, STATUS_RUNNING, STATUS_DRAFT}:
         raise SubmitError(
-            f"Job '{job_id}' is {row['status']!s}; wait for it to finish or cancel it first."
+            f"This run is {row['status']!s}. Wait until it is finished, or cancel it first."
         )
     if '"kind": "export"' in str(row.get("extra_args_json") or ""):
-        raise SubmitError("Export jobs are not rerun; start a new export from the Data Space page.")
+        raise SubmitError("An export cannot run again. Start a new one in the Data Space.")
 
     extra_json = _row_overwrite_gate(row, confirm_overwrite=confirm_overwrite)
     new_job_id = _new_job_id()
@@ -1184,12 +1184,12 @@ def cancel(job_id: str, *, actor: str = "web") -> JobDetail:
     with web_db.connect() as conn:
         row = _fetchrow(conn, job_id)
         if row is None:
-            raise SubmitError(f"Job '{job_id}' not found.")
+            raise SubmitError(f"There is no job called '{job_id}'.")
         status = str(row["status"])
         if status in {STATUS_DONE, STATUS_FAILED, STATUS_CANCELLED}:
-            raise SubmitError(f"Job '{job_id}' is already {status}.")
+            raise SubmitError(f"This run is already {status}.")
         if status == STATUS_DRAFT:
-            raise SubmitError(f"Job '{job_id}' is a draft; discard it instead of cancelling.")
+            raise SubmitError("This run is a draft. Discard it instead.")
         if status == STATUS_QUEUED:
             conn.execute(
                 "UPDATE web_jobs SET status = ?, cancel_requested = 1, ended_at = ? "
@@ -1232,7 +1232,7 @@ def _set_pause(job_id: str, *, paused: bool, actor: str) -> JobDetail:
     with web_db.connect() as conn:
         row = _fetchrow(conn, job_id)
         if row is None:
-            raise SubmitError(f"Job '{job_id}' not found.")
+            raise SubmitError(f"There is no job called '{job_id}'.")
         status = str(row["status"])
         if status not in {STATUS_QUEUED, STATUS_RUNNING}:
             raise SubmitError(f"Job '{job_id}' is {status}; only a queued or running job pauses.")

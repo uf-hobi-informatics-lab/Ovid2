@@ -63,6 +63,7 @@ class Case:
     expected_conflicts: dict[str, Any] | None = None
     variants: list[dict[str, Any]] = field(default_factory=list)
     label: str = "main"
+    dataset: str = ""
 
 
 def variant_cases(case: Case) -> list[Case]:
@@ -117,6 +118,7 @@ def load_case(kind: str, name: str) -> Case | None:
         pipeline=str(raw.get("pipeline") or "conformance"),
         expected_conflicts=raw.get("expected_conflicts"),
         variants=list(raw.get("variants") or []),
+        dataset=str(raw.get("dataset") or ""),
     )
 
 
@@ -359,12 +361,50 @@ def _run_formatter(engine: Any, case: Case, tmp_path: Path) -> Any:
     return execute_spec(spec, ctx)
 
 
+#: ``(engine, dataset)`` -> characterizer. The EDC checks read the same numbers,
+#: so the cases of one dataset compute them once per engine, as a real run does.
+_CHARACTERIZERS: dict[tuple[int, str, str], Any] = {}
+
+
+def _shared_characterizer(engine: Any, case: Case, tables: dict[str, Any]) -> Any:
+    """Return the characterizer of the case's dataset (``None`` without one)."""
+    from datetime import date
+
+    from ovid2.transformations.quality.characterization import DEFAULT_SPEC
+    from ovid2.transformations.quality.characterize import Characterizer
+    from ovid2.transformations.quality.ops import fetch_rows
+
+    if not case.dataset:
+        return None
+    key = (id(engine), case.dataset, case.run_date)
+    if key not in _CHARACTERIZERS:
+        _CHARACTERIZERS[key] = Characterizer(
+            DEFAULT_SPEC,
+            fetch=fetch_rows,
+            frames=tables,
+            functions=engine.get_functions(),
+            cdm=_cdm(),
+            as_of=date.fromisoformat(case.run_date),
+        )
+        codes = yaml.safe_load(
+            (FIXTURE_ROOT / "_datasets" / f"{case.dataset}.yaml").read_text(encoding="utf-8")
+        ).get("loinc")
+        if codes:
+            made = _CHARACTERIZERS[key]
+            made._references = {
+                "rxnorm": made._reference("rxnorm"),
+                "loinc": {code: tuple(values) for code, values in codes.items()},
+            }
+    return _CHARACTERIZERS[key]
+
+
 def _run_health_check(
     engine: Any, case: Case, frames: dict[str, Any]
 ) -> tuple[list[str], list[Any]]:
     from ovid2.algorithms.registry import registry
     from ovid2.core.sources import local_file_reader
     from ovid2.transformations.quality.ops import OpContext
+    from ovid2.transformations.quality.results import CheckNotApplicable
 
     algorithm = registry.get("health_check", case.name)
     tables = {
@@ -388,8 +428,12 @@ def _run_health_check(
         reference_reader=local_file_reader(engine),
         vocabulary_frames=vocabularies,
     )
-    metric_rows = algorithm.apply(None, ctx)
+    ctx.characterizer = _shared_characterizer(engine, case, tables)
     columns = ["source_table", "metric", "value_num", "value_str", "exception_flag"]
+    try:
+        metric_rows = algorithm.apply(None, ctx)
+    except CheckNotApplicable as exc:
+        return columns, [(None, "NOT_APPLICABLE", None, str(exc), False)]
     out = [
         (
             m.source_table,

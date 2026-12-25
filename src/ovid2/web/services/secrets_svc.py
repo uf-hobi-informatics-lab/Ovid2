@@ -39,6 +39,7 @@ from typing import Any
 
 from ovid2 import workspaces as ws_paths
 from ovid2.web import db as web_db
+from ovid2.web import words
 from ovid2.web.models import SecretDetail, SecretSummary, SecretWrite, WriteResult
 
 logger = logging.getLogger(__name__)
@@ -132,12 +133,8 @@ def _existing_path(name: str) -> Path | None:
 
 def _validate_name(name: str) -> None:
     """Reject filename stems that could escape ``secrets.d/``."""
-    if not name:
-        raise SecretError("Secret name is required.")
-    if not all(c.isalnum() or c in "-_." for c in name):
-        raise SecretError(f"Invalid secret name '{name}'. Use letters, digits, '-', '_', '.' only.")
-    if name.startswith("."):
-        raise SecretError(f"Secret name '{name}' is reserved.")
+    if problem := words.name_problem(name, "secret"):
+        raise SecretError(problem)
 
 
 def _mode_octal(path: Path) -> str:
@@ -165,8 +162,8 @@ def _ensure_safe_to_write(path: Path) -> None:
     mode = stat.S_IMODE(path.stat().st_mode)
     if mode != SECRET_FILE_MODE:
         raise SecretError(
-            f"Refusing to overwrite {path} with mode {mode:04o}. "
-            f"Run `chmod 600 {path}` (or delete it) and retry."
+            f"Nothing was saved: other accounts on this server can read {path} "
+            f"(mode {mode:04o}). Run chmod 600 {path} or delete the file, then try again."
         )
 
 
@@ -221,18 +218,35 @@ def list_secrets() -> list[SecretSummary]:
     return summaries
 
 
+#: Secrets the sign-in of the panel reads by a fixed name (``web/auth``).
+_PANEL_SECRETS: tuple[str, ...] = (
+    "auth_session",
+    "auth_breakglass",
+    "auth_service_tokens",
+    "auth_ephemeral_tokens",
+)
+
+
 def used_by() -> dict[str, list[dict[str, str]]]:
     """Map each secret name to the resources that reference it by name.
 
-    Reads only the ``secret_ref`` *names* already exposed by the storage
-    account, engine and LLM listings (and the notification SMTP setting) —
-    never a secret file's contents. A listing that fails to load is
-    skipped so one broken config cannot hide the secrets page.
+    Reads only names, never a secret file's contents: the ``secret_ref`` of
+    storage accounts, engines, LLMs and the e-mail settings, the packages
+    (a package's salts are in the secret of the same name) and the fixed
+    names sign-in uses. A listing that fails to load is skipped so one
+    broken config cannot hide the secrets page.
 
     Returns:
         ``{secret_name: [{"kind": ..., "name": ..., "href": ...}, ...]}``.
     """
-    from ovid2.web.services import connections_svc, engines_svc, llms_svc
+    from ovid2.web.auth.oidc import secret_name_for
+    from ovid2.web.services import (
+        connections_svc,
+        engines_svc,
+        llms_svc,
+        pipelines_meta_svc,
+        settings_svc,
+    )
 
     refs: dict[str, list[dict[str, str]]] = {}
 
@@ -244,6 +258,7 @@ def used_by() -> dict[str, list[dict[str, str]]]:
         ("storage", "/connections/", connections_svc.list_connections),
         ("engine", "/engines/", engines_svc.list_engines),
         ("llm", "/llms/", llms_svc.list_llms),
+        ("package", "/pipeline-packages/", pipelines_meta_svc.list_pipelines),
     ]
     for kind, prefix, lister in sources:
         try:
@@ -252,7 +267,12 @@ def used_by() -> dict[str, list[dict[str, str]]]:
             logger.warning("secrets used_by: %s listing failed: %s", kind, exc)
             continue
         for item in items:
-            _add(getattr(item, "secret_ref", None), kind, item.name, prefix + item.name)
+            ref = item.name if kind == "package" else getattr(item, "secret_ref", None)
+            _add(ref, kind, item.name, prefix + item.name)
+    settings = settings_svc.get_settings()
+    for name in (*_PANEL_SECRETS, *map(secret_name_for, settings.auth.providers)):
+        _add(name, "panel", "sign-in", "/settings")
+    _add(settings.notifications.smtp_secret_ref or "smtp", "panel", "e-mail", "/settings")
     return refs
 
 
@@ -288,10 +308,7 @@ def _merge_masked_updates(
         if value == SENTINEL_MASK:
             existing_value = (existing or {}).get(key)
             if existing_value in (None, ""):
-                raise SecretError(
-                    f"Field '{key}' is masked but has no value on disk. "
-                    "Enter the real value before saving."
-                )
+                raise SecretError(f"Enter the real value of '{key}': nothing is stored for it yet.")
             merged[key] = existing_value
         else:
             merged[key] = value
@@ -326,17 +343,17 @@ def write_secret(
     """
     _validate_name(name)
     if not isinstance(payload.values, dict) or not payload.values:
-        raise SecretError("Secret payload must contain at least one key.")
+        raise SecretError("Enter at least one name and its value.")
 
     for key, value in payload.values.items():
         if not isinstance(value, (str, int, float, bool)) and value is not None:
             raise SecretError(
-                f"Value for key '{key}' must be a JSON scalar (str/number/bool/null)."
+                f"The value of '{key}' must be a text, a number, true, false or null."
             )
 
     target = _target_path(name)
     if target.exists() and create_only:
-        raise SecretError(f"Secret '{name}' already exists.")
+        raise SecretError(f"A secret called '{name}' already exists.")
     _ensure_safe_to_write(target)
 
     existing_raw: dict[str, Any] | None = None
@@ -344,7 +361,7 @@ def write_secret(
         try:
             existing_raw = _read_raw(target)
         except (OSError, json.JSONDecodeError, SecretError) as exc:
-            raise SecretError(f"Existing secret is not readable: {exc}") from exc
+            raise SecretError(f"The saved secret cannot be read: {exc}") from exc
 
     merged = _merge_masked_updates(existing_raw, dict(payload.values))
     serialised = json.dumps(merged, indent=2, sort_keys=True) + "\n"
@@ -395,7 +412,7 @@ def delete_secret(name: str, *, actor: str = "web") -> WriteResult:
     _validate_name(name)
     target = _target_path(name)
     if not target.is_file():
-        raise SecretError(f"Secret '{name}' not found under {target.parent}.")
+        raise SecretError(f"There is no secret called '{name}' in {target.parent}.")
     before_hash: str | None = None
     try:
         before_hash = _hash(_read_raw(target))

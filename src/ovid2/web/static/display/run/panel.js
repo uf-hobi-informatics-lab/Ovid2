@@ -618,10 +618,20 @@ export function mountRunPanel(config) {
   // The server says the job is over (status poll) — freeze every clock
   // at the job's end even when no ``instance.finished`` event was ever
   // written (SIGKILLed worker, crashed container, cancelled run).
-  function setRunEnded(endTsMs) {
-    if (runEndedTsMs != null) return;
-    const end = Number(endTsMs);
-    runEndedTsMs = Number.isFinite(end) && end > 0 ? end : serverNow();
+  // Whatever a cancelled run left open was cut short, as the server saves
+  // it (run_items_svc.close_open_items).
+  function setRunEnded(endTsMs, jobStatus) {
+    const given = Number(endTsMs);
+    const end = Number.isFinite(given) && given > 0 ? given : serverNow();
+    if (jobStatus === "cancelled") {
+      for (const rec of items.values()) {
+        if (rec.status !== "running" && rec.status !== "waiting") continue;
+        finishItem(rec, { ts: new Date(end).toISOString() }, "cancelled");
+      }
+    } else if (runEndedTsMs != null) {
+      return;
+    }
+    if (runEndedTsMs == null) runEndedTsMs = end;
     if (rafId != null && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(rafId);
     }
@@ -771,6 +781,7 @@ const TERMINAL_ITEM = new Set([
   "passed",
   "exception",
   "error",
+  "not_applicable",
   "cancelled",
 ]);
 
@@ -925,6 +936,14 @@ function defaultDetailBody(item, tz) {
   return '<div class="run-detail-log">' + lines.join("") + "</div>";
 }
 
+// "3.9 s" — a stage often takes less than a second, so short times keep a
+// tenth; longer ones read as on every page ("3 min 12 s").
+function tookText(ms) {
+  const n = ms === null || ms === "" ? NaN : Number(ms);
+  if (!Number.isFinite(n) || n < 0) return "";
+  return n < 10000 ? (n / 1000).toFixed(1) + " s" : window.Ovid2Words.duration(n / 1000);
+}
+
 function eventDetailLine(ev) {
   const kind = ev.kind || "event";
   const bits = [];
@@ -933,9 +952,9 @@ function eventDetailLine(ev) {
   if (fix) bits.push(fix);
   const err = extra(ev, "error", "");
   const msg = extra(ev, "message", "");
-  const ms = extra(ev, "elapsed_ms", "");
+  const took = tookText(extra(ev, "elapsed_ms", null));
   let suffix = bits.length ? " " + bits.join(" · ") : "";
-  if (ms !== "" && ms != null) suffix += " (" + ms + "ms)";
+  if (took) suffix += " (" + took + ")";
   if (err) suffix += " — " + err;
   else if (msg) suffix += " — " + msg;
   const isError = !!err || kind === "error" || kind === "fix.failed";

@@ -1,0 +1,17 @@
+{#
+  One row per health check, problems first (health.html, the Dashboard).
+
+  Context:
+    checks  the CheckReports to show
+#}
+{% import "_page.html" as page %}
+{% import "_cards.html" as cards with context %}
+{% set order = ["critical", "error", "warning", "ok"] %}
+{% set words = {"critical": "Problem", "error": "Problem", "warning": "Warning", "ok": "Passed"} %}
+{% for severity in order + (checks | map(attribute="severity") | reject("in", order) | unique | list) %}
+  {% for check in checks if check.severity == severity %}
+    {{ cards.row(check.name | check_name, sub=check.message,
+                 badge=page.badge(words.get(severity, severity | label), "severity-" ~ severity),
+                 note=check.hint or "", attrs={"data-check": check.name}) }}
+  {% endfor %}
+{% endfor %}

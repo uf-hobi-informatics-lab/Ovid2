@@ -58,6 +58,18 @@
                 }
             }
         },
+        "characterization": {
+            "type": "object",
+            "description": "The numbers behind the EDC checks (the dcq_characterization table), saved when a run covers a whole EDC package. Aggregates only. Report Studio builds the EDC report from it.",
+            "required": ["spec", "complete", "columns", "rows"],
+            "properties": {
+                "spec": {"type": "string"},
+                "as_of": {"type": ["string", "null"], "description": "Query date (ISO)."},
+                "complete": {"type": "boolean"},
+                "columns": {"type": "array", "items": {"type": "string"}},
+                "rows": {"type": "array", "items": {"type": "array"}}
+            }
+        },
         "checks": {
             "type": "array",
             "items": {

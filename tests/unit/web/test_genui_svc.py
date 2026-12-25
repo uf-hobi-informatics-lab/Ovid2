@@ -271,7 +271,7 @@ def test_every_component_renders_existing_markup(component: str) -> None:
     assert comp is not None
     html = genui_svc.render(comp, _FACTS[component])
     assert f'data-genui="{component}"' in html
-    assert "pl-card" in html
+    assert 'class="card card--lite pg-card"' in html
     assert "<script" not in html.lower()
 
 

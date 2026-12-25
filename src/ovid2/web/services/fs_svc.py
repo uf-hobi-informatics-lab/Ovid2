@@ -119,7 +119,9 @@ def _check_allowlist(path: str, allowlist: list[str]) -> None:
     for root in allowlist:
         if _path_within(canonical, root):
             return
-    raise FsAccessError(f"Path {path!r} is outside the fs_picker allowlist (roots={allowlist}).")
+    raise FsAccessError(
+        f"{path} is outside the folders this server lets people browse ({', '.join(allowlist)})."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -177,21 +179,23 @@ def list_dir(
     settings = settings_svc.get_settings()
     picker = settings.fs_picker
     if not picker.enabled:
-        raise FsPickerDisabledError("Filesystem picker is disabled.")
+        raise FsPickerDisabledError(
+            "Browsing folders is switched off on this server. Type the path."
+        )
     allowlist = normalise_allowlist(list(picker.roots))
     hidden = picker.show_hidden if show_hidden is None else bool(show_hidden)
 
     target = (path or "").strip() or allowlist[0]
     if not os.path.isabs(target):
-        raise FsAccessError(f"Path must be absolute, got {target!r}.")
+        raise FsAccessError(f"{target} is not a full path. Start it with /.")
     _check_allowlist(target, allowlist)
 
     if not os.path.exists(target):
-        raise FsNotFoundError(f"Path {target!r} does not exist.")
+        raise FsNotFoundError(f"There is no folder {target} on this server.")
     if not os.path.isdir(target):
-        raise FsAccessError(f"Path {target!r} is not a directory.")
+        raise FsAccessError(f"{target} is a file, not a folder.")
     if not os.access(target, os.R_OK | os.X_OK):
-        raise FsAccessError(f"No read permission on {target!r}.")
+        raise FsAccessError(f"Ovid2 may not read {target}.")
 
     entries: list[FsEntry] = []
     try:
@@ -207,9 +211,9 @@ def list_dir(
                     )
                 )
     except PermissionError as exc:
-        raise FsAccessError(str(exc)) from exc
+        raise FsAccessError(f"Ovid2 may not read {target}.") from exc
     except OSError as exc:
-        raise FsAccessError(f"Cannot list {target!r}: {exc}") from exc
+        raise FsAccessError(f"{target} cannot be read: {exc.strerror or exc}.") from exc
 
     # Directories first, then case-insensitive alphabetical within
     # each kind. Keeps the picker stable regardless of the on-disk
@@ -263,7 +267,7 @@ def _connection_roots() -> list[FsRoot]:
         args = normalise_disc_args(dict(cfg.get("args") or {}))
         host = args["host_path"]
         if host and os.path.isabs(host):
-            roots.append(FsRoot(label=f"disc: {name}", path=host, source="connection"))
+            roots.append(FsRoot(label=name, path=host, source="connection"))
     return roots
 
 

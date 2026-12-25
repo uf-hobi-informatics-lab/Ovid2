@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "_page.html" as page with context %}
+{% block title %}{{ title }} — Ovid2{% endblock %}
+{% block content %}
+{# What a browser gets for an address with nothing behind it, or for something
+   the person may not do (web/routes/_errors.py). #}
+<section class="page">
+  {% call page.header(title) %}
+    <a class="button primary" href="/">Go to the Dashboard</a>
+  {% endcall %}
+  <p class="pg-lead">{{ text }}</p>
+</section>
+{% endblock %}

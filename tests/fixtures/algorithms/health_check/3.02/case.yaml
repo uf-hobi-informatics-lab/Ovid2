@@ -1,27 +1,10 @@
 # Conformance fixture — data only (tests/integration/_conformance.py).
-dataset: pcornet_small
+dataset: edc_small
+note: Metric rows on the shared edc_small dataset; checked by hand against its rows, identical on PySpark and DuckDB.
 expected:
-  columns:
-  - source_table
-  - metric
-  - value_num
-  - value_str
-  - exception_flag
+  columns: [source_table, metric, value_num, value_str, exception_flag]
   rows:
-  - - PROCEDURES
-    - RECORDS_PER_ENCOUNTER
-    - 0.0
-    - null
-    - true
-  - - PROCEDURES
-    - RECORDS_PER_ENCOUNTER
-    - 0.5
-    - null
-    - true
-  - - PROCEDURES
-    - RECORDS_PER_ENCOUNTER
-    - 0.5
-    - null
-    - true
-note: "metric rows on the shared pcornet_small dataset \u2014 expected = PySpark reference, identical\
-  \ on DuckDB when recorded"
+  - [PROCEDURES, RECORDS_PER_ENCOUNTER, 0.0, null, true]
+  - [PROCEDURES, RECORDS_PER_ENCOUNTER, 0.0, null, true]
+  - [PROCEDURES, RECORDS_PER_ENCOUNTER, 0.25, null, true]
+  - [PROCEDURES, RECORDS_PER_ENCOUNTER, 0.71, null, true]

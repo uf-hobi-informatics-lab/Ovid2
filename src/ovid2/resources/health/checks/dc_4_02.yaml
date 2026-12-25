@@ -2,22 +2,168 @@ id: "4.02"
 name: DC 4.02
 part: part4
 edc_table: Table VB
-description: Encounter-type domain counts dropped to zero or decreased >5% vs the prior refresh
-operator: refresh_trend
+description: >-
+  More than a 5% decrease in the number of patients or records for diagnosis,
+  procedures, labs or prescriptions during an ambulatory (AV), telehealth
+  (TH), other ambulatory (OA), emergency department (ED), or inpatient (IP)
+  encounter between the previous and current DataMart refresh
+operator: edc_change
 source_tables:
+  - ENCOUNTER
   - DIAGNOSIS
   - PROCEDURES
   - LAB_RESULT_CM
   - PRESCRIBING
-params: {}
+params:
+  items:
+    - table: DIAGNOSIS
+      category: AV
+      part: Diagnoses
+      source: DIA_L3_ENCTYPE
+      measures:
+        RECORDS: {d: DIA_L3_ENCTYPE, v: ENC_TYPE, c: AV}
+        PATIENTS: {d: DIA_L3_ENCTYPE, v: ENC_TYPE, c: AV, s: DISTINCT_PATID_N}
+    - table: PROCEDURES
+      category: AV
+      part: Procedures
+      source: PRO_L3_ENCTYPE
+      measures:
+        RECORDS: {d: PRO_L3_ENCTYPE, v: ENC_TYPE, c: AV}
+        PATIENTS: {d: PRO_L3_ENCTYPE, v: ENC_TYPE, c: AV, s: DISTINCT_PATID_N}
+    - table: LAB_RESULT_CM
+      category: AV
+      part: Labs
+      source: XTBL_L3_LAB_ENCTYPE
+      measures:
+        RECORDS: {d: XTBL_L3_LAB_ENCTYPE, v: ENC_TYPE, c: AV}
+        PATIENTS: {d: XTBL_L3_LAB_ENCTYPE, v: ENC_TYPE, c: AV, s: DISTINCT_PATID_N}
+    - table: PRESCRIBING
+      category: AV
+      part: Prescriptions
+      source: XTBL_L3_PRES_ENCTYPE
+      measures:
+        RECORDS: {d: XTBL_L3_PRES_ENCTYPE, v: ENC_TYPE, c: AV}
+        PATIENTS: {d: XTBL_L3_PRES_ENCTYPE, v: ENC_TYPE, c: AV, s: DISTINCT_PATID_N}
+    - table: DIAGNOSIS
+      category: ED
+      part: Diagnoses
+      source: DIA_L3_ENCTYPE
+      measures:
+        RECORDS: {d: DIA_L3_ENCTYPE, v: ENC_TYPE, c: ED}
+        PATIENTS: {d: DIA_L3_ENCTYPE, v: ENC_TYPE, c: ED, s: DISTINCT_PATID_N}
+    - table: PROCEDURES
+      category: ED
+      part: Procedures
+      source: PRO_L3_ENCTYPE
+      measures:
+        RECORDS: {d: PRO_L3_ENCTYPE, v: ENC_TYPE, c: ED}
+        PATIENTS: {d: PRO_L3_ENCTYPE, v: ENC_TYPE, c: ED, s: DISTINCT_PATID_N}
+    - table: LAB_RESULT_CM
+      category: ED
+      part: Labs
+      source: XTBL_L3_LAB_ENCTYPE
+      measures:
+        RECORDS: {d: XTBL_L3_LAB_ENCTYPE, v: ENC_TYPE, c: ED}
+        PATIENTS: {d: XTBL_L3_LAB_ENCTYPE, v: ENC_TYPE, c: ED, s: DISTINCT_PATID_N}
+    - table: PRESCRIBING
+      category: ED
+      part: Prescriptions
+      source: XTBL_L3_PRES_ENCTYPE
+      measures:
+        RECORDS: {d: XTBL_L3_PRES_ENCTYPE, v: ENC_TYPE, c: ED}
+        PATIENTS: {d: XTBL_L3_PRES_ENCTYPE, v: ENC_TYPE, c: ED, s: DISTINCT_PATID_N}
+    - table: DIAGNOSIS
+      category: IP
+      part: Diagnoses
+      source: DIA_L3_ENCTYPE
+      measures:
+        RECORDS: {d: DIA_L3_ENCTYPE, v: ENC_TYPE, c: IP}
+        PATIENTS: {d: DIA_L3_ENCTYPE, v: ENC_TYPE, c: IP, s: DISTINCT_PATID_N}
+    - table: PROCEDURES
+      category: IP
+      part: Procedures
+      source: PRO_L3_ENCTYPE
+      measures:
+        RECORDS: {d: PRO_L3_ENCTYPE, v: ENC_TYPE, c: IP}
+        PATIENTS: {d: PRO_L3_ENCTYPE, v: ENC_TYPE, c: IP, s: DISTINCT_PATID_N}
+    - table: LAB_RESULT_CM
+      category: IP
+      part: Labs
+      source: XTBL_L3_LAB_ENCTYPE
+      measures:
+        RECORDS: {d: XTBL_L3_LAB_ENCTYPE, v: ENC_TYPE, c: IP}
+        PATIENTS: {d: XTBL_L3_LAB_ENCTYPE, v: ENC_TYPE, c: IP, s: DISTINCT_PATID_N}
+    - table: PRESCRIBING
+      category: IP
+      part: Prescriptions
+      source: XTBL_L3_PRES_ENCTYPE
+      measures:
+        RECORDS: {d: XTBL_L3_PRES_ENCTYPE, v: ENC_TYPE, c: IP}
+        PATIENTS: {d: XTBL_L3_PRES_ENCTYPE, v: ENC_TYPE, c: IP, s: DISTINCT_PATID_N}
+    - table: DIAGNOSIS
+      category: OA
+      part: Diagnoses
+      source: DIA_L3_ENCTYPE
+      measures:
+        RECORDS: {d: DIA_L3_ENCTYPE, v: ENC_TYPE, c: OA}
+        PATIENTS: {d: DIA_L3_ENCTYPE, v: ENC_TYPE, c: OA, s: DISTINCT_PATID_N}
+    - table: PROCEDURES
+      category: OA
+      part: Procedures
+      source: PRO_L3_ENCTYPE
+      measures:
+        RECORDS: {d: PRO_L3_ENCTYPE, v: ENC_TYPE, c: OA}
+        PATIENTS: {d: PRO_L3_ENCTYPE, v: ENC_TYPE, c: OA, s: DISTINCT_PATID_N}
+    - table: LAB_RESULT_CM
+      category: OA
+      part: Labs
+      source: XTBL_L3_LAB_ENCTYPE
+      measures:
+        RECORDS: {d: XTBL_L3_LAB_ENCTYPE, v: ENC_TYPE, c: OA}
+        PATIENTS: {d: XTBL_L3_LAB_ENCTYPE, v: ENC_TYPE, c: OA, s: DISTINCT_PATID_N}
+    - table: PRESCRIBING
+      category: OA
+      part: Prescriptions
+      source: XTBL_L3_PRES_ENCTYPE
+      measures:
+        RECORDS: {d: XTBL_L3_PRES_ENCTYPE, v: ENC_TYPE, c: OA}
+        PATIENTS: {d: XTBL_L3_PRES_ENCTYPE, v: ENC_TYPE, c: OA, s: DISTINCT_PATID_N}
+    - table: DIAGNOSIS
+      category: TH
+      part: Diagnoses
+      source: DIA_L3_ENCTYPE
+      measures:
+        RECORDS: {d: DIA_L3_ENCTYPE, v: ENC_TYPE, c: TH}
+        PATIENTS: {d: DIA_L3_ENCTYPE, v: ENC_TYPE, c: TH, s: DISTINCT_PATID_N}
+    - table: PROCEDURES
+      category: TH
+      part: Procedures
+      source: PRO_L3_ENCTYPE
+      measures:
+        RECORDS: {d: PRO_L3_ENCTYPE, v: ENC_TYPE, c: TH}
+        PATIENTS: {d: PRO_L3_ENCTYPE, v: ENC_TYPE, c: TH, s: DISTINCT_PATID_N}
+    - table: LAB_RESULT_CM
+      category: TH
+      part: Labs
+      source: XTBL_L3_LAB_ENCTYPE
+      measures:
+        RECORDS: {d: XTBL_L3_LAB_ENCTYPE, v: ENC_TYPE, c: TH}
+        PATIENTS: {d: XTBL_L3_LAB_ENCTYPE, v: ENC_TYPE, c: TH, s: DISTINCT_PATID_N}
+    - table: PRESCRIBING
+      category: TH
+      part: Prescriptions
+      source: XTBL_L3_PRES_ENCTYPE
+      measures:
+        RECORDS: {d: XTBL_L3_PRES_ENCTYPE, v: ENC_TYPE, c: TH}
+        PATIENTS: {d: XTBL_L3_PRES_ENCTYPE, v: ENC_TYPE, c: TH, s: DISTINCT_PATID_N}
 metrics:
-  - CURRENT_ROWS
-  - PRIOR_ROWS
-  - RECORD_DELTA_PCT
+  - RECORDS_CHANGE_PCT
+  - PATIENTS_CHANGE_PCT
 exception_metrics:
-  - RECORD_DELTA_PCT
+  - RECORDS_CHANGE_PCT
+  - PATIENTS_CHANGE_PCT
 thresholds:
-  decrease_pct_lt: -5.0
+  change_pct_lt: -5.0
 enabled: true
 severity: warning
 applies_to_cdms: [pcornet_7_0]
@@ -26,9 +172,8 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 4.02 (Table VB): selected encounter-linked domain record counts
-  (diagnoses, procedures, labs, prescriptions) did not drop to zero or
-  decrease more than 5% versus the previous refresh.
+  DC 4.02 (Table VB): records and patients by encounter type, compared with
+  the previous refresh. Not applicable without one.
 doc_interpretation: >-
-  RECORD_DELTA_PCT below -5% or a drop to zero (EXCEPTION) means an
-  encounter-linked domain lost records between refreshes.
+  A change below -5% (EXCEPTION) means that setting lost records or patients
+  since the previous refresh.

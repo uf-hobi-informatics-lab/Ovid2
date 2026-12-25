@@ -44,7 +44,7 @@ def test_api_create_refuses_legacy_shape(web_client: object, isolated_xdg: Path)
         json={"src_name": "disc", "src_args": {"path": "/tmp/x"}},
     )
     assert response.status_code == 400
-    assert "no longer creatable" in response.text
+    assert "can no longer be created" in response.text
 
 
 @pytest.mark.unit
@@ -103,17 +103,11 @@ def test_api_delete_address(web_client: object, isolated_xdg: Path) -> None:
 
 @pytest.mark.unit
 def test_html_address_new_page(web_client: object) -> None:
-    """The `/addresses/new` page renders the connection picker.
-
-    After the W7 flip this is now step 1 of 2 — no raw type radio,
-    just a list of available connections plus a link to
-    ``/connections/new``.
-    """
+    """A location is a place in a storage account: without one, that comes first."""
     r = web_client.get("/addresses/new")  # type: ignore[attr-defined]
     assert r.status_code == 200
-    assert "step 1 of 2" in r.text
-    # The picker links back to connection creation.
-    assert "/connections/new" in r.text
+    assert "There is no storage account yet." in r.text
+    assert 'href="/connections/new"' in r.text and 'action="/addresses"' not in r.text
 
 
 # ---------------------------------------------------------------------------

@@ -494,10 +494,11 @@ def test_page_embeds_graph_and_old_links_work(web_client, seeded: Path) -> None:
     assert any(n["id"] == "config:demo" for n in boot["graph"]["nodes"])
     assert 'data-nav="navigator"' in body
     assert r.headers["cache-control"] == "no-store"
-    # The lane board: no free-canvas camera, a "running on top" toggle.
+    # The lane board: no free-canvas camera; lines never move, past runs can be hidden.
     assert "data-atlas-lanes" in body and "data-atlas-minimap" not in body
     # Page-control markers (data-assistant-control) may sit between the attributes.
-    assert re.search(r'<input type="checkbox" data-atlas-float-running[^>]*\bchecked>', body)
+    assert re.search(r'<input type="checkbox" data-atlas-past-runs[^>]*\bchecked>', body)
+    assert "float-running" not in body
 
 
 def test_api_routes(web_client, seeded: Path) -> None:  # type: ignore[no-untyped-def]
@@ -565,7 +566,7 @@ def test_viewer_cannot_save_views_or_pause(seeded: Path, monkeypatch: pytest.Mon
 _STATIC = Path(__file__).resolve().parents[3] / "src" / "ovid2" / "web" / "static"
 
 _LAYOUT_PROBE = r"""
-import { buildLanes, orderLanes, laneConfigs, fitLanes, visibleColumns, groupLanes, dagLayout, workflowSeps, WF_SEP, WF_PAD, DAG_ROW_GAP, LANE_MIN, LANE_GAP, GROUP_GAP, GROUP_HEAD } from "__LAYOUT__";
+import { buildLanes, laneConfigs, laneHeight, visibleColumns, groupLanes, dagLayout, ROW_H, WF_PAD, DAG_ROW_GAP, LANE_GAP, GROUP_GAP } from "__LAYOUT__";
 const nodes = [], edges = [];
 const add = (kind, name, layer, meta = {}) => nodes.push({ id: kind + ":" + name, kind, name, layer, meta });
 add("engine", "spark", "compute"); add("engine", "duck", "compute"); add("engine", "idle", "compute");
@@ -588,14 +589,7 @@ for (let i = 0; i < 24; i++) {
 const g = { nodes, edges };
 const all = new Set(["algorithm", "compute", "storage"]);
 const lanes = buildLanes(g, { layers: all });
-const live = new Set(["config:c20", "config:c4"]); // c4 is a step of wf1
-const isLive = (l) => laneConfigs(l).some((c) => live.has(c));
-const floated = orderLanes(lanes, { floatRunning: true, isLive });
-const still = orderLanes(lanes, { floatRunning: false, isLive });
-const fitBig = fitLanes(lanes.length, 2000);
-const fitSmall = fitLanes(lanes.length, 300);
-const groups = groupLanes(floated);
-const fitGrouped = fitLanes(lanes.map((l) => l.weight), 2000, { groups: groups.length });
+const groups = groupLanes(lanes);
 // A workflow DAG: a → (b, c) → d (join), e after d on failure, f unlinked.
 const dag = dagLayout(["a", "b", "c", "d", "e", "f"], [
   { from: "a", to: "b" }, { from: "a", to: "c" }, { from: "b", to: "d" }, { from: "c", to: "d" }, { from: "d", to: "e" },
@@ -615,28 +609,14 @@ console.log(JSON.stringify({
   wf0Steps: lanes[0].steps.map((s) => s.config),
   wf0Weight: lanes[0].weight,
   groupKeys: groups.map((x) => x.key), groupSizes: groups.map((x) => x.lanes.length),
-  floatedInGroup: floated.slice(0, 4).map((l) => l.id),
-  fitGrouped, gap: LANE_GAP, groupGap: GROUP_GAP, groupHead: GROUP_HEAD, nLanes: lanes.length,
-  totalWeight: lanes.reduce((a, l) => a + l.weight, 0),
+  gap: LANE_GAP, groupGap: GROUP_GAP,
+  rowH: ROW_H, pad: WF_PAD, rowGap: DAG_ROW_GAP,
+  heights: Object.fromEntries(lanes.map((l) => [l.kind, laneHeight(l)])),
+  threeRows: laneHeight({ kind: "workflow", weight: 3 }), folded: laneHeight({ kind: "workflow", weight: 3 }, true),
   dag: dag.pos, dagCols: dag.cols, dagRows: dag.rows, chain: chain.pos, chainRows: chain.rows, cyc: cyc.pos,
   wfx: { steps: wfx.steps.map((s) => [s.id, s.config]), beams: wfx.beams, edges: wfx.edges, rows: wfx.dag.rows, configs: laneConfigs(wfx) },
   c20: lanes.find((l) => l.id === "lane:config:c20").beam,
   unused: lanes.find((l) => l.kind === "unused").nodes,
-  floated: floated.slice(0, 3).map((l) => l.id),
-  floatedRest: floated.slice(2).map((l) => l.id),
-  still: still.map((l) => l.id),
-  fitBig, fitSmall, min: LANE_MIN,
-  seps: workflowSeps(floated), sepH: WF_SEP,
-  nWorkflows: floated.filter((l) => l.kind === "workflow").length,
-  fitSeps: fitLanes(lanes.map((l) => l.weight), 2000, { groups: groups.length, seps: 3 }),
-  fitSeps0: fitLanes(lanes.map((l) => l.weight), 2000, { groups: groups.length, seps: 0 }),
-  fitRows: fitLanes([1, 3], 1000, { gap: 0 }),
-  fitPad: fitLanes([1, 3], 1000, { gap: 0, rowGap: 0, padded: 2 }),
-  wfPad: WF_PAD,
-  fitRows0: fitLanes([1, 3], 1000, { gap: 0, rowGap: 0 }),
-  rowGap: DAG_ROW_GAP,
-  fillsExactly: fitBig.laneH * lanes.length + LANE_GAP * (lanes.length + 1) <= 2000 &&
-    (fitBig.laneH + 1) * lanes.length + LANE_GAP * (lanes.length + 1) > 2000,
   colsNoCompute: visibleColumns(new Set(["algorithm", "storage"])).map((c) => c.key),
   noStorage: buildLanes(g, { layers: new Set(["algorithm", "compute"]) }).map((l) => l.kind).filter((k) => k === "accounts").length,
 }));
@@ -693,18 +673,6 @@ def test_layout_one_lane_per_workflow_and_pipeline(tmp_path: Path) -> None:
     assert r["noStorage"] == 0
 
 
-def test_layout_running_lanes_float_to_the_top(tmp_path: Path) -> None:
-    """'Running on top' lifts live lanes to the top of their own group."""
-    r = _run_probe(tmp_path)
-    assert r["floatedInGroup"] == [
-        "lane:workflow:wf1",
-        "lane:workflow:wf0",
-        "lane:workflow:wf2",
-        "lane:config:c20",
-    ]
-    assert r["still"] == r["ids"]
-
-
 def test_layout_groups_keep_workflows_and_pipelines_apart(tmp_path: Path) -> None:
     """Lanes are grouped (workflows · pipelines · accounts · unused) with a
     wider lane gap and an extra gap + header before every group."""
@@ -712,9 +680,6 @@ def test_layout_groups_keep_workflows_and_pipelines_apart(tmp_path: Path) -> Non
     assert r["groupKeys"] == ["workflows", "pipelines", "accounts", "unused"]
     assert r["groupSizes"] == [3, 6, 1, 1]
     assert r["gap"] >= 10 and r["groupGap"] > r["gap"]
-    # The grouped fit leaves room for the group headers and gaps.
-    fixed = r["gap"] * (r["nLanes"] + 4 + 1) + 4 * r["groupHead"] + 3 * r["groupGap"]
-    assert r["fitGrouped"]["laneH"] == (2000 - fixed) // r["totalWeight"]
 
 
 def test_layout_workflow_is_a_dag_of_pipelines(tmp_path: Path) -> None:
@@ -742,46 +707,6 @@ def test_layout_workflow_is_a_dag_of_pipelines(tmp_path: Path) -> None:
     assert w["beams"]["again"]["input"] == ["address:in18"]
     assert w["edges"][1] == {"from": "two", "to": "again", "type": "after", "on": "failure"}
     assert r["wf0Weight"] == 1
-
-
-def test_layout_reserves_room_for_workflow_dividers(tmp_path: Path) -> None:
-    """One divider sits between every two consecutive workflows and
-    ``fitLanes`` takes its height (rule + one lane gap) off the lanes."""
-    r = _run_probe(tmp_path)
-    assert r["seps"] == r["nWorkflows"] - 1 == 2
-    assert r["fitSeps0"] == r["fitGrouped"]
-    fixed = r["gap"] * (r["nLanes"] + 4 + 1) + 4 * r["groupHead"] + 3 * r["groupGap"]
-    fixed += 3 * (r["sepH"] + r["gap"])
-    assert r["fitSeps"]["laneH"] == (2000 - fixed) // r["totalWeight"]
-    css = (_STATIC / "ovid2.css").read_text(encoding="utf-8")
-    js = (_STATIC / "atlas" / "atlas.js").read_text(encoding="utf-8")
-    assert (
-        ".atl-wf-sep {" in css and 'class="atl-wf-sep"' in js and "seps: workflowSeps(shown)" in js
-    )
-
-
-def test_layout_reserves_room_for_workflow_padding(tmp_path: Path) -> None:
-    """Each workflow slab is padded top and bottom by ``WF_PAD``; ``fitLanes``
-    takes that padding off the rows and the CSS grows the slab to match."""
-    r = _run_probe(tmp_path)
-    assert r["wfPad"] > 0
-    assert r["fitPad"]["laneH"] == (1000 - 2 * 2 * r["wfPad"]) // 4
-    css = (_STATIC / "ovid2.css").read_text(encoding="utf-8")
-    js = (_STATIC / "atlas" / "atlas.js").read_text(encoding="utf-8")
-    assert "padding: var(--wf-pad, 8px)" in css and "2 * var(--wf-pad, 8px)" in css
-    assert '"--wf-pad", WF_PAD' in js and "padded: shown.filter(" in js
-
-
-def test_layout_lanes_fill_the_height_then_scroll(tmp_path: Path) -> None:
-    """Lanes share the canvas height exactly; below two lines they scroll.
-
-    A pipeline never drops to one line: the floor is a two-line card, so a
-    crowded board scrolls at ``normal`` density instead of going compact.
-    """
-    r = _run_probe(tmp_path)
-    assert r["fillsExactly"] is True and r["fitBig"]["scroll"] is False
-    assert r["fitBig"]["density"] == "roomy"
-    assert r["fitSmall"] == {"laneH": r["min"], "scroll": True, "density": "normal"}
 
 
 def test_atlas_palette_is_readable() -> None:
@@ -914,7 +839,7 @@ def test_picked_location_rules(seeded: Path) -> None:
     # The same pick reuses the address; a folder pick on disc works at any depth.
     assert addresses_svc.resolve_picked_location("wh", "/DB/SCHEMA/") == name
     assert addresses_svc.resolve_picked_location("lake", "in") == "lake_in"
-    with pytest.raises(addresses_svc.AddressError, match="not found"):
+    with pytest.raises(addresses_svc.AddressError, match="There is no storage account"):
         addresses_svc.resolve_picked_location("nope", "x")
 
 
@@ -936,9 +861,27 @@ def test_navigator_routes(web_client, seeded: Path) -> None:  # type: ignore[no-
     assert "<title>Navigator" in page and "data-atlas-fold-all" in page
 
 
-def test_layout_reserves_room_between_parallel_rows(tmp_path: Path) -> None:
-    """A workflow of ``w`` rows holds ``w - 1`` gaps between its parallel pipelines."""
+def test_row_height_never_depends_on_the_board(tmp_path: Path) -> None:
+    """A row is 60 px whatever the canvas or the number of lines: a small
+    board leaves its spare room empty instead of stretching the boxes."""
     r = _run_probe(tmp_path)
-    assert r["rowGap"] == 18
-    assert r["fitRows0"]["laneH"] == 1000 // 4
-    assert r["fitRows"]["laneH"] == (1000 - 2 * r["rowGap"]) // 4
+    assert r["rowH"] == 60 and r["rowGap"] == 18
+    assert r["heights"]["pipeline"] == 60
+    assert r["heights"]["workflow"] == 60 + 2 * r["pad"] == r["folded"]
+    assert r["threeRows"] == 3 * 60 + 2 * r["rowGap"] + 2 * r["pad"]
+    css = (_STATIC / "ovid2.css").read_text(encoding="utf-8")
+    lane = css[css.index("\n.atl-lane {") :]
+    lane = lane[: lane.index("}")]
+    assert "flex: none" in lane and "height: calc(var(--row-h, 60px) * var(--w, 1)" in lane
+    js = (_STATIC / "atlas" / "atlas.js").read_text(encoding="utf-8")
+    assert '"--row-h", ROW_H' in js and "lanesEl.clientHeight" not in js
+
+
+def test_lines_keep_their_place(web_client, seeded: Path) -> None:  # type: ignore[no-untyped-def]
+    """Nothing reorders lines, and views saved with the old order option load."""
+    for name in ("atlas.js", "layout.js", "state.js"):
+        code = (_STATIC / "atlas" / name).read_text(encoding="utf-8")
+        assert "floatRunning" not in code and "orderLanes" not in code, name
+    old = {"layout": {"float_running": True, "layers": ["storage"]}}
+    assert web_client.put("/api/v1/atlas/layouts/old", json=old).status_code == 200
+    assert web_client.get("/api/v1/atlas/layouts").json()[0]["name"] == "old"

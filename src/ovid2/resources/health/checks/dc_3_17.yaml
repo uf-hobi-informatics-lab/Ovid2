@@ -2,15 +2,20 @@ id: "3.17"
 name: DC 3.17
 part: part3
 edc_table: Table IVI
-description: Fewer than 80% of quantitative OBS_CLIN results specify a result unit
-operator: known_value_coverage
+description: >-
+  Less than 80% of quantitative results for tests mapped to OBSCLIN_CODE fully
+  specify the RESULT_UNIT (OBSCLIN_RESULT_NUM is not null and
+  OBSCLIN_RESULT_UNIT is not NI, UN, OT, or null)
+operator: edc_ratio
 source_tables:
   - OBS_CLIN
 na_when_empty:
   - OBS_CLIN
 params:
-  coverage:
-    - {table: OBS_CLIN, column: OBSCLIN_RESULT_UNIT}
+  items:
+    - {table: OBS_CLIN, field: OBSCLIN_RESULT_UNIT, source: OBSCLIN_L3_RECORDC, of: {d: OBSCLIN_L3_RECORDC,
+        v: KNOWN_TEST_RESULT_NUM_UNIT, s: ALL_N}, over: {d: OBSCLIN_L3_RECORDC, v: KNOWN_TEST_RESULT_NUM,
+        s: ALL_N}}
 metrics:
   - COVERAGE_PCT
 exception_metrics:
@@ -25,8 +30,8 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 3.17 (Table IVI): at least 80% of OBS_CLIN records carry a populated
-  OBSCLIN_RESULT_UNIT.
+  DC 3.17 (Table IVI): quantitative clinical observations with a known unit,
+  as a share of the quantitative ones.
 doc_interpretation: >-
-  COVERAGE_PCT below 80% (EXCEPTION) means quantitative clinical observations
-  frequently omit units.
+  COVERAGE_PCT below 80%, or no such record at all (EXCEPTION), means results
+  often cannot be used as recorded.

@@ -70,20 +70,14 @@ def connection_fields() -> ConnectionFieldSpec:
                 name="host_path",
                 required=True,
                 widget="path_picker",
-                help=(
-                    "Absolute path on the host to the directory holding "
-                    "the Access database file(s). Use the Browse button "
-                    "to pick it. This directory is bind-mounted (read-only "
-                    "by default) into the ETL container."
-                ),
+                help="The full path of the folder with the Access files on this server.",
             ),
             FieldSpec(
                 name="container_path",
                 required=False,
                 help=(
-                    "Path inside the container. Defaults to host_path — "
-                    "keep them equal unless the container should see a "
-                    "different path."
+                    "Where a run sees the folder. Leave it empty to use the same path "
+                    "as on the server."
                 ),
             ),
             FieldSpec(
@@ -92,20 +86,14 @@ def connection_fields() -> ConnectionFieldSpec:
                 widget="choices",
                 choices=MOUNT_MODES,
                 default="ro",
-                help=(
-                    "Bind-mount mode. Defaults to 'ro' — an Access source "
-                    "is read-only. Set 'rw' only if you have a specific "
-                    "reason to allow writes to the source directory."
-                ),
+                help="Read only is enough, because Ovid2 never writes to Access files.",
             ),
         ),
         secrets=(),
         note=(
-            "Access connections read Microsoft Access (.accdb / .mdb) "
-            "database files via the UCanAccess JDBC driver baked into the "
-            "ETL image. Each user table inside a file is surfaced as a "
-            "separate table; system tables (MSys*, HSQLDB internals) are "
-            "hidden. The connection directory is auto-mounted read-only."
+            "Reads Microsoft Access files (.accdb and .mdb). Each table a person made "
+            "in a file becomes a table; the tables Access keeps for itself are left "
+            "out."
         ),
     )
 
@@ -117,35 +105,25 @@ def location_fields() -> tuple[LocationField, ...]:
             name="path",
             required=True,
             widget="str",
-            help=(
-                "Path to the .accdb / .mdb file, relative to the "
-                "connection's host_path. E.g. 'drug_reference v2026.accdb'."
-            ),
+            help="The Access file (.accdb or .mdb), below the storage account's folder.",
         ),
         LocationField(
             name="tables",
             required=False,
             widget="str",
-            help=(
-                "Optional comma-separated allow-list of table names to "
-                "read. Leave blank to read every user table in the file "
-                "(each becomes a separate output table)."
-            ),
+            help="Only these tables, separated by commas. Leave it empty to read them all.",
         ),
         LocationField(
             name="exclude_tables",
             required=False,
             widget="str",
-            help=(
-                "Optional comma-separated list of table names to skip. "
-                "Applied after 'tables'. System tables are always skipped."
-            ),
+            help="Leave these tables out, separated by commas.",
         ),
         LocationField(
             name="lowercase_columns",
             required=False,
             widget="bool",
-            help="Lowercase every column name on read.",
+            help="Read every column name in lower case.",
         ),
     )
 

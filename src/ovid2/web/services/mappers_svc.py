@@ -23,6 +23,7 @@ from typing import Any, cast
 import yaml
 
 from ovid2.web import db as web_db
+from ovid2.web import words
 from ovid2.web.models import (
     MapperSpecDetail,
     MapperValidationEntry,
@@ -135,7 +136,7 @@ def validate_pipeline(pipeline: str) -> MapperValidationReport:
                         table=table,
                         source_kind="yaml",
                         status="error",
-                        message=f"YAML parse error: {exc}",
+                        message=words.yaml_problem(exc),
                     )
                 )
                 continue
@@ -147,7 +148,7 @@ def validate_pipeline(pipeline: str) -> MapperValidationReport:
                         table=table,
                         source_kind="yaml",
                         status="error",
-                        message=exc.message,
+                        message=words.schema_problem(exc),
                     )
                 )
                 continue
@@ -183,12 +184,13 @@ def _hash_text(text: str) -> str:
 
 def _validate_table_name(table: str) -> None:
     """Reject spec names that could escape the ``mappers/`` directory."""
-    if not table:
-        raise MapperError("Table name is required.")
-    if not all(c.isalnum() or c in "-_." for c in table):
-        raise MapperError(f"Invalid table name '{table}'. Use letters, digits, '-', '_', '.' only.")
-    if table.startswith("."):
-        raise MapperError(f"Table name '{table}' is reserved.")
+    if problem := words.name_problem(table, "table"):
+        raise MapperError(problem)
+
+
+def start_text(table: str) -> str:
+    """Return the text a new mapper starts with; it can be saved as it is."""
+    return f"v: 1\ntable: {table}\nops: []\n"
 
 
 def save_mapper(
@@ -197,11 +199,13 @@ def save_mapper(
     payload: MapperWrite,
     *,
     actor: str = "web",
+    create_only: bool = False,
 ) -> WriteResult:
     """Create or update a mapper YAML spec (schema-validated).
 
     Refuses to write when ``<table>.py`` exists (that is a ``SPEC``-dict
-    module — edit on disk per AGENTS.md).
+    module — edit on disk per AGENTS.md), and with ``create_only`` when the
+    package already has a mapper for the table.
 
     Raises:
         MapperError: On any validation failure.
@@ -215,28 +219,32 @@ def save_mapper(
         # every pipeline package is allowed to grow one.
         pkg_path = pipelines_meta_svc._pipeline_path(pipeline)
         if pkg_path is None:
-            raise MapperError(f"Pipeline '{pipeline}' is not installed.")
+            raise MapperError(f"There is no package called '{pipeline}'.")
         directory = pkg_path / "mappers"
         directory.mkdir(parents=True, exist_ok=True)
 
     py_path = directory / f"{table}.py"
     if py_path.is_file():
         raise MapperError(
-            f"Refusing to overwrite SPEC-dict module {py_path}. Edit on disk per AGENTS.md."
+            f"The mapper of '{table}' is written in Python. Change it in the file: {py_path}"
         )
+    if create_only and get_mapper(pipeline, table) is not None:
+        raise MapperError(f"Package '{pipeline}' already has a mapper for '{table}'.")
 
     try:
         parsed = yaml.safe_load(payload.raw_text)
     except yaml.YAMLError as exc:
-        raise MapperError(f"YAML parse error: {exc}") from exc
+        raise MapperError(words.yaml_problem(exc)) from exc
     if not isinstance(parsed, dict):
-        raise MapperError("Mapper YAML must be a mapping at the top level.")
+        raise MapperError(
+            "The text must be lines with a name, a colon and a value, for example v: 1."
+        )
 
     schema = _load_schema()
     try:
         jsonschema.validate(parsed, schema)
     except jsonschema.ValidationError as exc:
-        raise MapperError(f"Schema validation failed: {exc.message}") from exc
+        raise MapperError(words.schema_problem(exc)) from exc
 
     existing = directory / f"{table}.yaml"
     if not existing.is_file():
@@ -281,11 +289,13 @@ def delete_mapper(
     _validate_table_name(table)
     directory = _mappers_dir(pipeline)
     if directory is None:
-        raise MapperError(f"Pipeline '{pipeline}' has no mappers/ directory.")
+        raise MapperError(f"Package '{pipeline}' has no mappers folder.")
 
     py_path = directory / f"{table}.py"
     if py_path.is_file():
-        raise MapperError(f"Refusing to delete SPEC-dict module {py_path}. Edit on disk.")
+        raise MapperError(
+            f"The mapper of '{table}' is written in Python. Delete the file: {py_path}"
+        )
 
     target: Path | None = None
     for suffix in (".yaml", ".yml"):
@@ -294,7 +304,7 @@ def delete_mapper(
             target = candidate
             break
     if target is None:
-        raise MapperError(f"Mapper '{pipeline}/{table}' not found.")
+        raise MapperError(f"Package '{pipeline}' has no mapper for '{table}'.")
 
     before_hash = _hash_text(target.read_text(encoding="utf-8"))
     target.unlink()

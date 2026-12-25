@@ -1,8 +1,7 @@
-"""Job-builder submit page (/submit) + storage navigator + browse-mode submit.
+"""Run a pipeline (/submit): the page, and what it is opened with.
 
-The page is a navigator (collapsible sections + lazy storage trees) on the
-left and a job graph on the right. Selection is by clicking an item's
-icon — there are no "use" link-buttons anywhere in the web UI.
+A form page with a flow: input, pipeline (type, package and engine) and
+output are the three boxes on top; what the run leaves out is below.
 """
 
 from __future__ import annotations
@@ -34,38 +33,51 @@ def _write_disc_connection(xdg: Path, name: str, host_path: str) -> None:
 
 
 @pytest.mark.unit
-def test_submit_page_is_job_builder(web_client) -> None:  # type: ignore[no-untyped-def]
+def test_the_page_is_a_form_with_the_flow_on_top(web_client) -> None:  # type: ignore[no-untyped-def]
     r = web_client.get("/submit")
     assert r.status_code == 200
     body = r.text
-    assert "Submit a job" in body
-    # Kind chips (radios) with registry labels + description tooltips.
-    assert 'name="kind" value="etl" checked' in body
-    assert ">ETL<" in body
-    assert "title=" in body
-    # Navigator sections, in order.
-    order = [
-        body.index('data-builder-section="pipeline"'),
-        body.index('data-builder-section="input"'),
-        body.index('data-builder-section="output"'),
-        body.index('data-builder-section="options"'),
-    ]
+    assert "<title>Run a pipeline" in body
+    # The three boxes, in order; the middle one holds what runs.
+    order = [body.index(f'data-flow-box="{role}"') for role in ("input", "pipeline", "output")]
     assert order == sorted(order)
-    # Options keep the familiar pickers.
-    assert 'id="tables-card"' in body
-    assert 'id="transformations-card"' in body
-    # Right-hand graph + gated submit.
-    assert 'id="job-graph"' in body
-    assert "job-graph-svg" in body
-    assert 'id="builder-submit" disabled' in body
-    # Hidden pipeline field drives the POST.
-    assert 'name="pipeline" id="pipeline-field"' in body
+    panel = body[body.index('data-flow-panel="pipeline"') : body.index('data-flow-panel="output"')]
+    for field in ('id="kind" name="kind"', 'id="package" name="pipeline"', 'id="engine"'):
+        assert field in panel
+    # Types carry the registry labels and descriptions.
+    assert re.search(r'<option value="etl" title="[^"]+" selected>ETL</option>', panel)
+    # What a run may leave out, each shown only for the types that have it.
+    assert 'id="tables-block" data-show-kind-flag="tables_mode!=none"' in body
+    assert 'id="stages-block" data-show-kind-flag="uses_transformations"' in body
+    assert 'id="checks-block" data-show-kind-flag="health_selection"' in body
+    # The button is never greyed out: the save bar says what is missing.
+    assert re.search(r'<button type="submit" class="button primary" id="builder-submit">Run<', body)
+    assert "data-form-todo" in body
 
 
 @pytest.mark.unit
-def test_submit_page_plan_url_points_at_real_endpoint(web_client) -> None:  # type: ignore[no-untyped-def]
+def test_the_page_starts_with_the_engine_of_the_settings(web_client) -> None:  # type: ignore[no-untyped-def]
+    from ovid2.web.services import settings_svc
+
+    settings = settings_svc.get_settings()
+    defaults = settings.defaults.model_copy(update={"engine": "duckdb", "workers": 9})
+    settings_svc.save_settings(settings.model_copy(update={"defaults": defaults}))
     body = web_client.get("/submit").text
-    assert 'data-plan-url="/api/v1/pipeline-packages/"' in body
+    assert re.search(r'<option value="duckdb"[^>]* selected>', body)
+    assert re.search(r'name="workers"[^>]* value="9"', body)
+
+
+@pytest.mark.unit
+def test_what_a_saved_pipeline_leaves_out_is_filled_in(web_client) -> None:  # type: ignore[no-untyped-def]
+    """The hand-off of an open pipeline keeps its tables, stages and workers."""
+    body = web_client.get(
+        "/submit?kind=etl&pipeline=x&tables=visit+person&transformations=format+map&workers=3"
+    ).text
+    assert re.search(r'name="tables_mode" value="pick" checked', body)
+    assert 'id="tables-field" value="visit person"' in body
+    ticked = re.findall(r'name="transformations" value="(\w+)" checked', body)
+    assert ticked == ["format", "map"]
+    assert re.search(r'name="workers"[^>]* value="3"', body)
 
 
 @pytest.mark.unit
@@ -77,7 +89,6 @@ def test_submit_page_location_pickers(web_client, isolated_xdg: Path, tmp_path: 
     assert r.status_code == 200
     body = r.text
     assert "/static/submit_builder.js" in body
-    assert "/static/submit_plan.js" in body
     assert 'data-location-picker="input"' in body
     assert 'data-location-picker="output"' in body
     # The shared location picker loads accounts from the API (rule U5).
@@ -95,10 +106,12 @@ def test_submit_page_location_pickers(web_client, isolated_xdg: Path, tmp_path: 
 def test_submit_page_preselect_address(web_client) -> None:  # type: ignore[no-untyped-def]
     body = web_client.get("/submit?input_address=in_x&pipeline=foo&kind=copy").text
     assert 'name="input_address" value="in_x"' in body
-    assert 'name="pipeline" id="pipeline-field" value="foo"' in body
-    assert 'name="kind" value="copy" checked' in body
-    # The preselected (unknown) package is listed under the preselected kind.
-    assert re.search(r'data-pipeline="foo" data-group="package"\s+data-kinds="copy"', body)
+    # A copy has a name of its own instead of a package.
+    assert 'id="pipeline-free" name="pipeline" value="foo"' in body
+    assert re.search(r'<option value="copy" title="[^"]+" selected>', body)
+    # A package that is not installed is still offered for the type it came with.
+    body = web_client.get("/submit?pipeline=foo&kind=etl").text
+    assert '<option value="foo" data-kinds="etl" selected>foo</option>' in body
 
 
 @pytest.fixture()
@@ -149,37 +162,42 @@ def kind_packages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolated_xdg:
 
 
 @pytest.mark.unit
-def test_submit_pipeline_cards_carry_saved_pipeline_kinds(web_client, kind_packages) -> None:  # type: ignore[no-untyped-def]
-    """Package cards are tagged with the job types of their saved pipelines.
-
-    Regression: switching ETL -> Analysis left ETL-only packages listed
-    (and selected) because cards had no kind data to filter on.
-    """
+def test_packages_carry_the_types_of_their_saved_pipelines(web_client, kind_packages) -> None:  # type: ignore[no-untyped-def]
+    """Regression: switching ETL -> Analysis left ETL-only packages selectable."""
     body = web_client.get("/submit").text
-    assert re.search(r'data-pipeline="sb_etl" data-group="package"\s+data-kinds="etl"', body)
-    assert re.search(r'data-pipeline="sb_ana" data-group="package"\s+data-kinds="analysis"', body)
-    # Empty-state block the JS reveals when a kind has no pipelines.
-    assert 'data-role="no-pipelines"' in body
+    assert '<option value="sb_etl" data-kinds="etl">sb_etl</option>' in body
+    assert '<option value="sb_ana" data-kinds="analysis">sb_ana</option>' in body
+    # A health check needs only the data model.
+    assert '<option value="pcornet_edc" data-kinds="dq_checks health">' in body
+    # What the script shows when a type has no package.
+    assert "data-no-package hidden" in body
 
 
 @pytest.mark.unit
-def test_submit_builder_filters_and_clears_on_kind_change(web_client) -> None:  # type: ignore[no-untyped-def]
-    """The builder hides cards whose data-kinds lack the kind and clears the pick."""
-    js = web_client.get("/static/submit_builder.js").text
-    assert "card.dataset.kinds" in js
-    assert "!kinds.includes(kind)" in js
-    assert "if (userInitiated && curName)" in js
+def test_every_ticked_stage_counts(web_client, kind_packages) -> None:  # type: ignore[no-untyped-def]
+    """The stages are tick boxes of one name: a run gets all that are ticked."""
+    from ovid2.web.auth import csrf
+    from ovid2.web.services import jobs_svc
 
+    def stages(*ticked: str) -> list[str]:
+        form = {
+            "csrf_token": csrf.issue_token(),
+            "kind": "etl",
+            "pipeline": "sb_etl",
+            "input_address": "in_k",
+            "output_address": "out_k",
+            "batch_id": "B1",
+            "engine": "duckdb",
+            "transformations": list(ticked),
+        }
+        answer = web_client.post("/submit", data=form, follow_redirects=False)
+        assert answer.status_code == 303 and "/runs/" in answer.headers["location"], answer.headers
+        instance = answer.headers["location"].rsplit("/", 1)[1]
+        job = next(j for j in jobs_svc.list_jobs().jobs if j.instance_id == instance)
+        return list(job.transformations)
 
-@pytest.mark.unit
-def test_submit_page_uses_pl_visual_language(web_client) -> None:  # type: ignore[no-untyped-def]
-    body = web_client.get("/submit").text
-    assert 'class="page pl-page submit-page builder-page"' in body
-    assert 'class="page-header pl-header"' in body
-    # UI rule U3: the intro line lives under the header "?" tip.
-    assert 'class="pl-subtitle"' not in body and "help-tip-btn" in body
-    assert 'class="kind-chip pl-kind-tile" data-kind="etl"' in body
-    assert 'id="submit-form"\n        data-visibility-root\n        data-kind="etl"' in body
+    assert stages("format", "map") == ["format", "map"]
+    assert stages("format", "deduplicate", "transform", "map", "fix") == ["all"]
 
 
 @pytest.mark.unit
@@ -187,9 +205,7 @@ def test_submit_page_uses_pl_visual_language(web_client) -> None:  # type: ignor
     "asset, needles",
     [
         ("location_picker.js", ["/addresses:options", "ovid2:slot-change", "connectionField"]),
-        ("submit_plan.js", ["/api/v1/pipeline-packages/", "tables-field", "transformations-field"]),
-        ("submit_builder.js", ["ovid2:kind-change", "builder-submit"]),
-        ("job_graph.js", ["is-done", "ovid2:graph-focus"]),
+        ("submit_builder.js", ["/pipeline-packages/", "/sources/tables", "/health/checks"]),
         ("logos.js", ["snowflake", "databricks", "azure_blob", "s3"]),
     ],
 )

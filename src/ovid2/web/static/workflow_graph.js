@@ -74,20 +74,24 @@ export function textWidth(text, textCls = "", groupCls = "") {
   return w;
 }
 
-/* Run ``cb`` once the page fonts have loaded (widths measured before are stale). */
+/*
+ * Run ``cb`` whenever page fonts have loaded (widths measured before are
+ * stale). A font is only fetched when the first text needs it, which may be
+ * after this call: so listen, and do not trust "loaded" now.
+ */
 export function whenFontsReady(cb) {
-  if (!document.fonts || !document.fonts.ready) return;
-  if (document.fonts.status === "loaded") return;
-  document.fonts.ready.then(() => {
-    widthCache.clear();
-    cb();
-  });
+  if (!document.fonts || !document.fonts.addEventListener) return;
+  const again = () => { widthCache.clear(); cb(); };
+  document.fonts.addEventListener("loadingdone", again);
+  if (document.fonts.status !== "loaded") document.fonts.ready.then(again);
 }
 
 function kindOf(step, ctx) {
   const pipe = (ctx.pipelines || {})[step.pipeline] || null;
   return pipe ? pipe.kind : "missing";
 }
+
+const LATER = "choose at run time"; // an input or output that is still open
 
 /* The texts one step shows: kind badge, title and its input / output lines. */
 function nodeTexts(step, ctx) {
@@ -96,8 +100,8 @@ function nodeTexts(step, ctx) {
     kind: String(kindOf(step, ctx)).replace("_", " "),
     title: step.label || step.pipeline || "",
     io: io ? [
-      ["in", io.inputFrom ? `\u21e2 ${io.inputFrom}` : io.input || "open"],
-      ["out", io.output || "open"],
+      ["in", io.inputFrom ? `\u21e2 ${io.inputFrom}` : io.input || LATER],
+      ["out", io.output || LATER],
     ] : null,
     plain: io ? "" : step.pipeline || "",
   };
@@ -107,12 +111,15 @@ function kindBadgeWidth(kindText) {
   return Math.max(34, textWidth(kindText, "", "wf-node-kind") + 14);
 }
 
-function triggerTexts(trigger) {
+/* "Starts" over what starts it. ``ctx.startsText`` may know better words
+   ("Daily 3:00 AM") than the browser can make of a cron expression. */
+function triggerTexts(trigger, ctx = {}) {
   const t = (trigger && trigger.type) || "manual";
-  const sub = t === "cron" ? trigger.cron || ""
-    : t === "interval" ? `every ${trigger.interval_minutes || "?"} min`
-    : t === "watch" ? "new batch" : "on demand";
-  return { type: t, sub };
+  const sub = (ctx.startsText && trigger && ctx.startsText(trigger)) ||
+    (t === "cron" ? trigger.cron || "On a schedule"
+      : t === "interval" ? (trigger.interval_minutes ? `Every ${trigger.interval_minutes} minutes` : "At a fixed interval")
+      : t === "watch" ? "When new data arrives" : "On demand");
+  return { type: t, label: "Starts", sub };
 }
 
 function chipLabel(edge, ctx) {
@@ -138,9 +145,9 @@ export function measure(model, ctx = {}) {
     }
     nodes[s.id] = Math.max(NODE_W, Math.ceil(w));
   }
-  const tt = triggerTexts(model.trigger);
+  const tt = triggerTexts(model.trigger, ctx);
   const trigger = Math.max(TRIGGER_W, 40 + Math.max(
-    textWidth(tt.type, "wf-trigger-label"), textWidth(tt.sub, "wf-trigger-sub")) + 18);
+    textWidth(tt.label, "wf-trigger-label"), textWidth(tt.sub, "wf-trigger-sub")) + 18);
   const chips = (model.edges || []).map((e) =>
     Math.max(40, textWidth(chipLabel(e, ctx).label, "", "wf-edge-chip is-cond") + 18));
   return { nodes, trigger, chips };
@@ -338,13 +345,13 @@ export function drawGraph(layer, model, pos, ctx = {}) {
   // Trigger pill → roots.
   if (steps.length && model.trigger) {
     const tp = triggerPos(steps, edges, pos, sizes);
-    const tt = triggerTexts(model.trigger);
+    const tt = triggerTexts(model.trigger, ctx);
     const t = tt.type;
     const tg = svgEl("g", { class: `wf-trigger is-${t}`, transform: `translate(${tp.x},${tp.y})`, "data-trigger": "1" }, nodesG);
     svgEl("rect", { width: tp.w, height: TRIGGER_H, rx: TRIGGER_H / 2, class: "wf-trigger-body" }, tg);
     glyph(tg, TRIGGER_GLYPH[t] || TRIGGER_GLYPH.manual, 12, 10, 20, "wf-trigger-icon");
     const label = svgEl("text", { x: 40, y: 18, class: "wf-trigger-label" }, tg);
-    label.textContent = t;
+    label.textContent = tt.label;
     const sub = svgEl("text", { x: 40, y: 31, class: "wf-trigger-sub" }, tg);
     sub.textContent = tt.sub;
     for (const id of rootIds(steps, edges)) {

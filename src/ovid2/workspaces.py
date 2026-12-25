@@ -110,11 +110,11 @@ def validate_slug(slug: str) -> str:
     """
     if not isinstance(slug, str) or not _SLUG_RE.match(slug):
         raise WorkspaceSlugError(
-            "Workspace slug must be 2-40 lowercase letters, digits, '-' or '_' "
-            "and start with a letter or digit."
+            "The short name of a workspace has 2 to 40 lower-case letters, digits, - or _, "
+            "and starts with a letter or a digit."
         )
     if slug in _RESERVED or slug == NO_WORKSPACE:
-        raise WorkspaceSlugError(f"Workspace slug '{slug}' is reserved.")
+        raise WorkspaceSlugError(f"The short name '{slug}' is reserved. Choose another one.")
     return slug
 
 

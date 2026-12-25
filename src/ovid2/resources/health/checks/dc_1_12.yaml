@@ -2,8 +2,10 @@ id: "1.12"
 name: DC 1.12
 part: part1
 edc_table: Table IIE
-description: Orphan PROVIDERID(s) - a PROVIDERID is not present in PROVIDER
-operator: orphan_fk
+description: >-
+  Tables contain orphan PROVIDERIDs (PROVIDERIDs that are not present in the
+  PROVIDER table)
+operator: edc_ratio
 source_tables:
   - PROVIDER
   - ENCOUNTER
@@ -15,23 +17,15 @@ source_tables:
   - OBS_GEN
   - IMMUNIZATION
 params:
-  relationships:
-    - {child: ENCOUNTER, child_key: PROVIDERID, parent: PROVIDER, parent_key: PROVIDERID}
-    - {child: DIAGNOSIS, child_key: PROVIDERID, parent: PROVIDER, parent_key: PROVIDERID}
-    - {child: PROCEDURES, child_key: PROVIDERID, parent: PROVIDER, parent_key: PROVIDERID}
-    - {child: PRESCRIBING, child_key: RX_PROVIDERID, parent: PROVIDER, parent_key: PROVIDERID}
-    - {child: MED_ADMIN, child_key: MEDADMIN_PROVIDERID, parent: PROVIDER, parent_key: PROVIDERID}
-    - {child: OBS_CLIN, child_key: OBSCLIN_PROVIDERID, parent: PROVIDER, parent_key: PROVIDERID}
-    - {child: OBS_GEN, child_key: OBSGEN_PROVIDERID, parent: PROVIDER, parent_key: PROVIDERID}
-    - {child: IMMUNIZATION, child_key: VX_PROVIDERID, parent: PROVIDER, parent_key: PROVIDERID}
+  percent: false
+  each:
+    rows: {d: XTBL_L3_MISMATCH, s: DISTINCT_N, owner: PROVIDER, v: PROVIDERID Orphan}
 metrics:
-  - CHILD_ROWS
-  - ORPHAN_ROWS
-  - ORPHAN_PCT
+  - ORPHAN_IDS
 exception_metrics:
-  - ORPHAN_ROWS
+  - ORPHAN_IDS
 thresholds:
-  orphan_rows_gt: 0
+  orphan_ids_gt: 0
 enabled: true
 severity: warning
 applies_to_cdms: [pcornet_7_0]
@@ -41,8 +35,8 @@ remediation:
     providerid_orphans.
   fixers: [providerid_orphans]
 doc_summary: >-
-  DC 1.12 (Table IIE): every PROVIDERID referenced by a data table exists in
-  PROVIDER.
+  DC 1.12 (Table IIE): every provider id a table refers to exists in PROVIDER.
+  Counts distinct providers.
 doc_interpretation: >-
-  ORPHAN_ROWS > 0 (EXCEPTION) means a table references a provider that has no
-  PROVIDER record.
+  ORPHAN_IDS > 0 (EXCEPTION) means the table refers to that many providers who
+  have no PROVIDER record.

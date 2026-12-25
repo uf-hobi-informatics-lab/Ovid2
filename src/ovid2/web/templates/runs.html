@@ -1,63 +1,75 @@
 {% extends "base.html" %}
-{% block title %}Jobs &mdash; Ovid2{% endblock %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% import "_cards.html" as cards with context %}
+{% block title %}Runs &mdash; Ovid2{% endblock %}
 {% block content %}
 {#
-  Merged runs workspace (formerly the separate /jobs + /runs list pages
-  plus the standalone /runs/{id} detail page).
+  Runs — a list page (rule U4): title row, bar, one row per run, newest
+  first. A row opens the run's own page (run.html).
 
-  Left  — a scrollable vertical list of the run history, newest first,
-          with infinite-scroll paging into older runs.
-  Right — the live run console ("canvas"): _run_console.html, driven by
-          live.js / mount.js. Fills all available space and grows with
-          the viewport.
-
-  Clicking a list row swaps only the right region in place (live.js
-  data-run-nav handler); without JS the link is an ordinary navigation
-  to /runs/{id}.
+  The bar is a plain GET form: HTMX re-reads the results while the operator
+  types or picks a filter, and without scripts Enter / Apply does the same.
+  Older runs load when the end of the list scrolls into view; runs_list.js
+  keeps the rows of unfinished runs up to date.
 #}
-<section class="page runs-workspace">
-  <aside class="run-list" aria-label="Job history">
-    <div class="run-list-head">
-      <h1 class="run-list-heading">Jobs</h1>
-      <a href="/submit" class="button primary small">+ New job</a>
-    </div>
-    <form method="get" action="/runs" class="run-list-filters">
-      <label class="sr-only" for="run-filter-status">Status</label>
-      <select id="run-filter-status" name="status">
-        <option value="">any status</option>
-        {% for opt in ["DRAFT", "NEW", "PROCESSING", "PROCESSED", "ERROR", "CANCELLED"] %}
-          <option value="{{ opt }}" {% if status == opt %}selected{% endif %}>{{ opt }}</option>
-        {% endfor %}
-      </select>
-      <label class="sr-only" for="run-filter-pipeline">Pipeline</label>
-      <select id="run-filter-pipeline" name="pipeline">
-        <option value="">any pipeline</option>
-        {% for n in pipeline_names or [] %}<option value="{{ n }}" {% if pipeline == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
-        {% if pipeline and pipeline not in (pipeline_names or []) %}<option value="{{ pipeline }}" selected>{{ pipeline }}</option>{% endif %}
-      </select>
-      <button type="submit" class="secondary small">Filter</button>
-    </form>
-
-    {% if runs.runs %}
-      <ul class="run-list-items" id="run-list-items">
-        {% include "_runs_list_rows.html" with context %}
-      </ul>
-    {% else %}
-      <p class="empty small">No jobs matching those filters.</p>
+{% set what %}
+  A <strong>run</strong> is one start of a pipeline, a copy, a move or a set of checks.
+  The list holds every run, newest first; open one to see its flow, its live console and its result.
+{% endset %}
+<section class="page">
+  {% call page.header("Runs", help_text=what, help_label="What is a run?") %}
+    {% if has_cap(request, "submit_jobs") %}
+    <a href="/submit" class="button primary">{{ icons.icon("play", size=16) }} Run a pipeline</a>
     {% endif %}
-  </aside>
+  {% endcall %}
 
-  <div class="run-detail-region" id="run-detail-region">
-    {#- ``identifier`` is set whenever a run is selected (deep link or
-        auto-select). It may name an event-log-only instance with no
-        tracker row and no web job, which must still get its console. -#}
-    {% if run or job or identifier %}
-      {% include "_run_console.html" with context %}
+  <form method="get" action="/runs" data-runs-filter
+        hx-get="/runs" hx-trigger="submit, change, input changed delay:250ms from:#runs-q"
+        hx-target="#runs-results" hx-select="#runs-results" hx-select-oob="#runs-count"
+        hx-swap="outerHTML" hx-replace-url="true">
+    {% call cards.bar(runs.total ~ " run" ~ ("s" if runs.total != 1), placeholder="Search runs", label="Search runs",
+                      own=True, count_id="runs-count",
+                      search_attrs={"id": "runs-q", "name": "q", "value": text or ""}) %}
+      {% call cards.filters() %}
+        <div class="pg-field">
+          <label class="pg-field-label" for="run-filter-status">Status</label>
+          <select id="run-filter-status" name="status">
+            <option value="">Any status</option>
+            {% for opt in ["DRAFT", "NEW", "PROCESSING", "PROCESSED", "ERROR", "CANCELLED"] %}
+            <option value="{{ opt }}"{% if status == opt %} selected{% endif %}>{{ (opt | run_status).label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="pg-field">
+          <label class="pg-field-label" for="run-filter-pipeline">Pipeline</label>
+          <select id="run-filter-pipeline" name="pipeline">
+            <option value="">Any pipeline</option>
+            {% for n in pipeline_names %}<option value="{{ n }}"{% if pipeline == n %} selected{% endif %}>{{ n }}</option>{% endfor %}
+            {% if pipeline and pipeline not in pipeline_names %}<option value="{{ pipeline }}" selected>{{ pipeline }}</option>{% endif %}
+          </select>
+        </div>
+        <noscript><button type="submit" class="button">Apply</button></noscript>
+      {% endcall %}
+    {% endcall %}
+  </form>
+
+  <div id="runs-results">
+    {% if runs.runs %}
+      {% call cards.rows("Runs", attrs={"id": "runs-list"}) %}
+        {% include "_runs_list_rows.html" with context %}
+      {% endcall %}
+    {% elif status or pipeline or text %}
+      <p class="empty">No runs match the current filters.</p>
     {% else %}
-      <div class="run-detail-placeholder">
-        <p class="muted">Select a job to view its console.</p>
+      <div class="empty pg-empty">
+        <p>No runs yet</p>
+        {% if has_cap(request, "submit_jobs") %}
+        <a href="/submit" class="button primary">{{ icons.icon("play", size=16) }} Run a pipeline</a>
+        {% endif %}
       </div>
     {% endif %}
   </div>
 </section>
+<script src="/static/runs_list.js" defer></script>
 {% endblock %}

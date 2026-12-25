@@ -3,8 +3,8 @@
 Verifies that the HTML pages introduced or extended by the
 "test-connection" UX round-out surface a working Test control:
 
-* ``/connections`` renders a per-row Test button and a Test all
-  button, and the inline JS wires them to
+* ``/storage`` renders a Test button in every row and a Test all
+  button; ``static/card_tests.js`` wires them to
   ``/api/v1/connections/{name}/test``.
 * ``/connections/{name}/edit`` (edit mode only) surfaces a
   Test connection button that posts to ``/connections/{name}/test``.
@@ -12,8 +12,8 @@ Verifies that the HTML pages introduced or extended by the
   since there is nothing on disk to probe yet.
 * ``/addresses/{name}`` shows a Test underlying connection button
   only when the address is W7-shaped (has a ``connection`` field).
-* ``/addresses`` shows a per-row Test button only for W7-shaped
-  addresses; legacy rows show ``n/a``.
+* ``/addresses`` shows a Test button only in the rows of W7-shaped
+  addresses; a legacy one says that its format is old.
 
 The tests speak to the FastAPI ``TestClient`` fixture, drop the
 minimum config files on the XDG search path, and inspect the raw
@@ -59,7 +59,7 @@ def _write_w7_address(name: str, connection: str, sub: str = "sub") -> None:
 
 @pytest.mark.unit
 def test_connections_list_renders_test_column_and_buttons(web_client, isolated_xdg: Path) -> None:  # type: ignore[no-untyped-def]
-    """`/connections` shows a result cell, per-card Test, and Test all."""
+    """The storage list has a place for the answer, a Test per row, and Test all."""
     _write_connection(isolated_xdg, "c_one", str(isolated_xdg))
     _write_connection(isolated_xdg, "c_two", str(isolated_xdg))
 
@@ -67,9 +67,6 @@ def test_connections_list_renders_test_column_and_buttons(web_client, isolated_x
     assert response.status_code == 200
     html = response.text
 
-    # Card layout (Warehouses / Pipelines look) with a result slot per card.
-    assert 'class="pl-grid"' in html
-    assert 'class="pl-result test-result-cell"' in html
     # Test all button
     assert 'data-test-all="connections"' in html
     # Per-row buttons for both connections
@@ -93,14 +90,13 @@ def test_connections_empty_hides_test_all(web_client, isolated_xdg: Path) -> Non
 
 
 @pytest.mark.unit
-def test_connection_edit_page_shows_test_button(web_client, isolated_xdg: Path) -> None:  # type: ignore[no-untyped-def]
-    """Edit-mode surfaces a Test form pointing at the probe URL."""
+def test_the_test_button_is_on_the_item_page_only(web_client, isolated_xdg: Path) -> None:  # type: ignore[no-untyped-def]
+    """A test uses what is saved, so it is not offered beside unsaved fields."""
     _write_connection(isolated_xdg, "c_edit", str(isolated_xdg))
-    response = web_client.get("/connections/c_edit/edit")
-    assert response.status_code == 200
-    html = response.text
-    assert 'action="/connections/c_edit/test"' in html
-    assert "Test storage account" in html
+    assert 'action="/connections/c_edit/test"' in web_client.get("/connections/c_edit").text
+    assert (
+        'action="/connections/c_edit/test"' not in web_client.get("/connections/c_edit/edit").text
+    )
 
 
 @pytest.mark.unit
@@ -122,7 +118,7 @@ def test_connection_new_page_omits_test_button(web_client, isolated_xdg: Path) -
 
 @pytest.mark.unit
 def test_address_detail_shows_probe_only_when_w7(web_client, isolated_xdg: Path) -> None:  # type: ignore[no-untyped-def]
-    """Address detail exposes a probe form only for connection-shaped addresses."""
+    """A location is tested through its storage account; an old one cannot be."""
     _write_connection(isolated_xdg, "c_shared", str(isolated_xdg))
     _write_w7_address("a_w7", "c_shared")
     _write_legacy_address("a_legacy", str(isolated_xdg))
@@ -131,41 +127,38 @@ def test_address_detail_shows_probe_only_when_w7(web_client, isolated_xdg: Path)
     assert resp_w7.status_code == 200
     html_w7 = resp_w7.text
     assert 'action="/connections/c_shared/test"' in html_w7
-    assert "Test underlying connection" in html_w7
 
     resp_legacy = web_client.get("/addresses/a_legacy")
     assert resp_legacy.status_code == 200
     html_legacy = resp_legacy.text
-    assert "Test underlying connection" not in html_legacy
-    # Also: no probe form of any kind is rendered on a legacy address.
-    # (The base nav link ``/connections`` is fine; a probe would target
-    # ``/connections/<name>/test``.)
-    assert "/connections/c_shared/test" not in html_legacy
+    assert "This location is in the old format" in html_legacy
+    assert '/test"' not in html_legacy
 
 
 @pytest.mark.unit
 def test_addresses_list_test_button_gating(web_client, isolated_xdg: Path) -> None:  # type: ignore[no-untyped-def]
-    """The addresses list view now redirects to the storage-accounts index.
-
-    Addresses were folded into storage accounts; per-run location is
-    chosen on the pipeline at submit time. The standalone address list
-    no longer exists, so ``GET /addresses`` lands on ``/storage``.
-    """
+    """Only a location in a storage account can be tested; an old one says why not."""
     _write_connection(isolated_xdg, "c_shared", str(isolated_xdg))
     _write_w7_address("a_w7", "c_shared")
+    _write_legacy_address("a_legacy", "/tmp")
 
     response = web_client.get("/addresses")
     assert response.status_code == 200
-    assert "Storage accounts" in response.text
+    html = response.text
+    assert 'data-test-address="a_w7"' in html and 'data-test-cell="a_w7"' in html
+    assert 'data-test-all="addresses"' in html
+    assert 'data-test-address="a_legacy"' not in html
+    assert "Old format" in html.split('data-address-row="a_legacy"')[1].split("</li>")[0]
 
 
 @pytest.mark.unit
 def test_addresses_list_hides_test_all_when_no_w7(web_client, isolated_xdg: Path) -> None:  # type: ignore[no-untyped-def]
-    """``GET /addresses`` redirects to the storage-accounts index."""
+    """With only old locations there is nothing to test, so no Test all."""
     _write_legacy_address("a_legacy", "/tmp")
     response = web_client.get("/addresses")
     assert response.status_code == 200
-    assert "Storage accounts" in response.text
+    assert 'data-address-row="a_legacy"' in response.text
+    assert "data-test-all=" not in response.text
 
 
 @pytest.mark.unit

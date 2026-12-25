@@ -142,7 +142,7 @@ def _issues(found: list[Issue]) -> list[dict[str, str]]:
 def _read(name: str) -> store.ProfileFile:
     store.validate_name(name)
     if name not in store.list_profiles():
-        raise ProfileNotFound(f"There is no profile named '{name}'.")
+        raise ProfileNotFound(f"There is no profile called '{name}'.")
     return store.read_profile(name)
 
 

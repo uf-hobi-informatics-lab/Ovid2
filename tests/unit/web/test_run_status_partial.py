@@ -1,12 +1,13 @@
 """Tests for the ``/partials/runs/{instance_id}/status`` HTMX poll target.
 
 Motivated by a live incident where a browser tab kept open through a
-run's ``queued -> failed`` transition still displayed ``job: queued``
-even after the DB had been updated. The job-status badge on
-``/runs/{id}`` is server-rendered on page load; before this poll was
-added, it never refreshed. These tests lock in three things:
+run's ``queued -> failed`` transition still displayed *queued* even
+after the DB had been updated. The state on ``/runs/{id}`` is
+server-rendered on page load; before this poll was added, it never
+refreshed. These tests lock in three things:
 
-* the new endpoint returns the freshest job status;
+* the endpoint returns the freshest job status, as a hidden marker the
+  scripts read (``data-job-status``), plus the notice people read;
 * the run detail page wires it up with ``hx-get`` /
   ``hx-trigger="every …ms"`` for non-terminal jobs and omits those
   attributes for terminal jobs (so the poll doesn't spin
@@ -87,11 +88,10 @@ class TestStatusPartialEndpoint:
             f"/partials/runs/{detail.instance_id}/status"
         )
         assert response.status_code == 200
-        assert "job: queued" in response.text
+        assert 'data-job-status="queued"' in response.text
+        assert "Queued. It starts as soon as a worker picks it up." in response.text
         # No failure banner while queued.
         assert "Failure reason" not in response.text
-        # No terminal-state script while queued.
-        assert "removeAttribute" not in response.text
 
     def test_failed_partial_reflects_failed_status_and_reason(
         self,
@@ -129,21 +129,19 @@ class TestStatusPartialEndpoint:
         response = web_client.get(  # type: ignore[attr-defined]
             f"/partials/runs/{instance_id}/status"
         )
-        assert response.status_code == 200
+        assert response.status_code == 286  # HTMX stops the poll on this status
         text = response.text
-        assert "job: failed" in text
+        assert 'data-job-status="failed"' in text
         assert "Failure reason:" in text
         assert "HASH_TOKEN" in text
-        # The terminal-state guard is present so the poll halts.
-        assert "removeAttribute" in text
-        assert "run-job-status" in text
+        assert "<script" not in text
 
-    def test_done_partial_emits_terminal_guard(
+    def test_done_partial_stops_the_poll(
         self,
         stub_pipeline: str,
         web_client: object,
     ) -> None:
-        """The stop-polling script is emitted for ``done`` too, not just failed."""
+        """A finished run stops the poll too, not just a failed one."""
         from ovid2.web.worker import Worker, _Running
 
         job_id = _submit(stub_pipeline)
@@ -166,9 +164,8 @@ class TestStatusPartialEndpoint:
         response = web_client.get(  # type: ignore[attr-defined]
             f"/partials/runs/{instance_id}/status"
         )
-        assert response.status_code == 200
-        assert "job: done" in response.text
-        assert "removeAttribute" in response.text
+        assert response.status_code == 286
+        assert 'data-job-status="done"' in response.text
         assert "Failure reason" not in response.text
 
     def test_missing_instance_returns_empty_partial(
@@ -181,7 +178,7 @@ class TestStatusPartialEndpoint:
             "/partials/runs/00000000-does-not-exist/status"
         )
         assert response.status_code == 200
-        assert "job:" not in response.text
+        assert response.text.strip() == ""
 
 
 class TestRunDetailWiresPollForQueuedJob:
@@ -207,7 +204,7 @@ class TestRunDetailWiresPollForQueuedJob:
         assert f'hx-get="/partials/runs/{instance_id}/status"' in body
         assert 'hx-trigger="every' in body
         # Freshly-submitted job is queued.
-        assert "job: queued" in body
+        assert 'data-job-status="queued"' in body
 
     def test_failed_run_detail_page_omits_hx_get(
         self,
@@ -253,7 +250,8 @@ class TestRunDetailWiresPollForQueuedJob:
         assert (
             'hx-get="/partials/runs/' not in body.split('id="run-job-status"')[1].split("</div>")[0]
         )
-        assert "job: failed" in body
+        assert 'data-job-status="failed"' in body
+        assert "Failure reason:" in body
 
 
 def _draft(pipeline: str, batch_id: str = "20260102") -> str:
@@ -271,8 +269,8 @@ def _draft(pipeline: str, batch_id: str = "20260102") -> str:
 class TestDraftLaunchStatusIsVisible:
     """A launched draft must not keep looking like a draft.
 
-    Regression: after ▶ the Jobs-list row kept its ``DRAFT`` badge and the
-    console label stayed draft-like for as long as the job sat queued
+    Regression: after Run the row in the list kept its *Draft* badge and
+    the run's page stayed draft-like for as long as the job sat queued
     behind another run (≈10 min on 2026-10-20).
     """
 
@@ -291,7 +289,7 @@ class TestDraftLaunchStatusIsVisible:
         jobs_svc.launch_draft(job_id)
         body = web_client.get(url).text  # type: ignore[attr-defined]
         assert 'data-job-status="queued"' in body
-        assert 'data-queue-running="0"' in body
+        assert "Queued. It starts as soon as a worker picks it up." in body
 
     def test_queue_position_counts_running_and_ahead(
         self,
@@ -319,11 +317,11 @@ class TestDraftLaunchStatusIsVisible:
         detail = jobs_svc.get_job(job_id)
         assert detail is not None
         page = web_client.get(f"/runs/{detail.instance_id}").text  # type: ignore[attr-defined]
-        assert "draft — ready to run" in page
+        assert "This run is a draft: nothing has started yet." in page
         jobs_svc.launch_draft(job_id)
         page = web_client.get(f"/runs/{detail.instance_id}").text  # type: ignore[attr-defined]
-        assert "draft — ready to run" not in page
-        assert "queued — waiting for 1 running job" in page
+        assert "This run is a draft" not in page
+        assert "Waiting for 1 run to finish." in page
 
     def test_list_status_endpoint_tracks_launch(
         self,
@@ -350,4 +348,7 @@ class TestDraftLaunchStatusIsVisible:
         detail = jobs_svc.get_job(job_id)
         assert detail is not None
         page = web_client.get("/runs").text  # type: ignore[attr-defined]
-        assert f'data-instance-id="{detail.instance_id}"' in page
+        assert f'data-run-row="{detail.instance_id}"' in page
+        # The page keeps the rows of unfinished runs fresh on its own.
+        assert 'data-status="draft"' in page
+        assert "/static/runs_list.js" in page

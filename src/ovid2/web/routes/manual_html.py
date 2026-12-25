@@ -82,6 +82,7 @@ async def manual_home(request: Request) -> HTMLResponse:
         "manual.html",
         {
             "title": manual.title,
+            "heading": "",
             "fragment": Markup(render_index_fragment(manual, WEB_SURFACE)),  # noqa: S704
         },
     )
@@ -113,7 +114,7 @@ async def manual_chapter(chapter_slug: str) -> RedirectResponse:
     """Redirect a bare chapter URL to the chapter's landing page."""
     chapter = _manual().chapter(chapter_slug)
     if chapter is None:
-        raise HTTPException(status_code=404, detail="No such manual chapter")
+        raise HTTPException(status_code=404, detail="The manual has no such chapter.")
     return RedirectResponse(WEB_SURFACE.page_url(chapter.landing.key), status_code=307)
 
 
@@ -125,12 +126,13 @@ async def manual_page(request: Request, chapter_slug: str, page_slug: str) -> HT
     manual = _manual()
     page = manual.page(f"{chapter_slug}/{page_slug}")
     if page is None:
-        raise HTTPException(status_code=404, detail="No such manual page")
+        raise HTTPException(status_code=404, detail="The manual has no such page.")
     return templates.TemplateResponse(
         request,
         "manual.html",
         {
             "title": f"{page.title} · {manual.title}",
+            "heading": page.title,
             "fragment": Markup(render_page_fragment(manual, page, WEB_SURFACE)),  # noqa: S704
         },
     )

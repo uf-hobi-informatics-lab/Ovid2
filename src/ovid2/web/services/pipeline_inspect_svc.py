@@ -558,7 +558,8 @@ def check_bindings(
 
     Each :class:`Binding` names the value, what it must match, and a
     status: ``error`` (the run will fail), ``warn`` (the run degrades or
-    a value still looks like a template placeholder) or ``ok``.
+    a value still is the example one) or ``ok``. ``must_match`` and
+    ``detail`` are sentences without their full stop: the pages join them.
     """
     from ovid2.cdm.registry import registered_cdms
     from ovid2.config.fixers_catalogue import CANONICAL_KEYS, FIXER_CATALOGUE
@@ -575,9 +576,9 @@ def check_bindings(
             category="cdm",
             label="Target CDM",
             value=cdm,
-            must_match="ovid2.cdm.registry",
+            must_match="A data model that is installed",
             status="ok" if cdm in registered_cdms() else "error",
-            detail="" if cdm in registered_cdms() else f"CDM '{cdm}' is not registered.",
+            detail="" if cdm in registered_cdms() else f"There is no data model called '{cdm}'",
             where="pipeline_settings.py",
         )
     )
@@ -590,15 +591,15 @@ def check_bindings(
         value = values.get(key, row["current"])
         status, detail = "ok", ""
         if value in (None, ""):
-            status, detail = "warn", "empty"
+            status, detail = "warn", "Nothing is set"
         elif (
             clone_name is None
             and isinstance(value, str)
             and ("EXAMPLE" in value.upper() or value.lower() == "example")
         ):
-            status, detail = "warn", "still a template placeholder"
+            status, detail = "warn", "This is still the example value"
         if row["choices"] and value not in row["choices"]:
-            status, detail = "error", f"must be one of {', '.join(row['choices'])}"
+            status, detail = "error", f"It has to be one of {', '.join(row['choices'])}"
         out.append(
             Binding(
                 id=f"identity.{key}",
@@ -620,9 +621,9 @@ def check_bindings(
                     category="harvest",
                     label="Datamart id prefix",
                     value=dm,
-                    must_match=f"starts with NETWORKID ({net})",
+                    must_match=f"A PCORnet datamart id starts with the network id, {net}",
                     status="warn",
-                    detail="PCORnet datamart ids are prefixed by the network id.",
+                    detail="This one does not",
                     where="pipeline_settings.py",
                 )
             )
@@ -639,7 +640,7 @@ def check_bindings(
                 value=partner,
                 must_match="pipelines/legacy_ovid_vendor/partners/<partner>/fixer_scripts",
                 status="ok" if vendor.is_dir() else "error",
-                detail="" if vendor.is_dir() else "vendored fixer scripts not found",
+                detail="" if vendor.is_dir() else "The scripts are not there",
                 where="LEGACY_VENDOR_PARTNER",
             )
         )
@@ -659,10 +660,10 @@ def check_bindings(
                 category="mapper",
                 label="Mapper dictionaries",
                 value=f"{len(used)} referenced",
-                must_match="names defined in dictionaries.py",
+                must_match="The names in dictionaries.py",
                 status="warn" if missing_dicts else "ok",
                 detail=(
-                    "missing: "
+                    "Missing: "
                     + ", ".join(f"{n} ({', '.join(ts)})" for n, ts in sorted(missing_dicts.items()))
                     if missing_dicts
                     else ""
@@ -680,12 +681,12 @@ def check_bindings(
             Binding(
                 id="secrets.salt",
                 category="secrets",
-                label="hash_id salt keys",
+                label="Salts of hashed ids",
                 value=", ".join(salts),
-                must_match=f"keys in secrets.d/{pipeline}.json",
+                must_match=f"The keys in secrets.d/{pipeline}.json",
                 status="error" if missing else "ok",
                 detail=(
-                    f"missing {', '.join(missing)} — IDs would be hashed without salt"
+                    f"Missing: {', '.join(missing)}. Ids would be hashed without a salt"
                     if missing
                     else ""
                 ),
@@ -708,9 +709,9 @@ def check_bindings(
                     category="fixers",
                     label=f"Fix {name}",
                     value=name,
-                    must_match="registered common fixer",
+                    must_match="A fixer Ovid2 has",
                     status="error",
-                    detail="unknown fixer",
+                    detail="There is no such fixer",
                     where=where,
                 )
             )
@@ -722,9 +723,9 @@ def check_bindings(
                     category="fixers",
                     label=f"Fix {name}",
                     value=meta["scope"],
-                    must_match=f"generic or {cdm}",
+                    must_match=f"A fixer for every data model or for {cdm}",
                     status="error",
-                    detail=f"fixer is scoped to {meta['scope']}",
+                    detail=f"This one is for {meta['scope']}",
                     where=where,
                 )
             )
@@ -737,9 +738,9 @@ def check_bindings(
                         category="fixers",
                         label=f"Fix {name}",
                         value=key,
-                        must_match="canonical key or fixer alias",
+                        must_match="A setting of this fixer",
                         status="error",
-                        detail=f"unrecognised key '{key}'",
+                        detail=f"It has no setting named {key}",
                         where=where,
                     )
                 )
@@ -756,9 +757,9 @@ def check_bindings(
                     ""
                     if status == "ok"
                     else (
-                        "reference table is not produced by this pipeline"
+                        "This package does not make that table"
                         if ok
-                        else f"'{value}' is not a {cdm} table"
+                        else f"{cdm} has no table named {value}"
                     )
                 )
                 if status != "ok":
@@ -768,7 +769,7 @@ def check_bindings(
                             category="fixers",
                             label=f"Fix {name} reference",
                             value=str(value),
-                            must_match="a CDM table formatted earlier in the run",
+                            must_match="A table that is formatted earlier in the run",
                             status=status,
                             detail=detail,
                             where=where,
@@ -782,15 +783,15 @@ def check_bindings(
                         category="fixers",
                         label=f"Fix {name} list",
                         value=str(value),
-                        must_match="$OVID2_MATERIAL_DIR/lists/<name>.csv",
+                        must_match="A file in the lists folder of $OVID2_MATERIAL_DIR",
                         status="ok" if exists else ("info" if lists_dir is None else "warn"),
                         detail=(
                             ""
                             if exists
                             else (
-                                "material dir not visible to the web tier"
+                                "The panel cannot see that folder"
                                 if lists_dir is None
-                                else "list file not found"
+                                else "There is no such file"
                             )
                         ),
                         where=where,
@@ -803,11 +804,11 @@ def check_bindings(
                 Binding(
                     id=f"fix.{table}",
                     category="fixers",
-                    label="Fix chain table",
+                    label="Table with fixes",
                     value=table,
-                    must_match=f"a {cdm} table",
+                    must_match=f"A table of {cdm}",
                     status="error",
-                    detail="chain key is not a CDM table",
+                    detail="There is no such table",
                     where="fixer_configs",
                 )
             )
@@ -833,9 +834,9 @@ def check_bindings(
                         category="formatter",
                         label=f"{t.name} formatter class",
                         value=target,
-                        must_match="an importable module in the package",
+                        must_match="A module in the package",
                         status="error",
-                        detail="module not found",
+                        detail="There is no such module",
                         where=f"formatters/{t.name}.yaml",
                     )
                 )
@@ -852,9 +853,9 @@ def check_bindings(
                                 category="formatter",
                                 label=f"{t.name} join",
                                 value=name,
-                                must_match="registered vocabulary or shared view",
+                                must_match="A vocabulary or a shared view",
                                 status="warn",
-                                detail="not a known vocabulary; must be a view registered at run time",
+                                detail="Ovid2 knows no such vocabulary, so it has to be a view the run makes",
                                 where=f"formatters/{t.name}.yaml",
                             )
                         )
@@ -873,9 +874,9 @@ def check_bindings(
             Binding(
                 id="transforms.assignments",
                 category="transforms",
-                label="Transform assignments",
+                label="Transforms per table",
                 value="transforms/assignments.yaml",
-                must_match="transform_assignments.v1.json",
+                must_match="A document Ovid2 can read",
                 status="error",
                 detail=str(exc),
                 where="transforms/assignments.yaml",
@@ -888,11 +889,11 @@ def check_bindings(
                 Binding(
                     id=f"transforms.{table}",
                     category="transforms",
-                    label="Transform assignment table",
+                    label="Table with transforms",
                     value=table,
-                    must_match=f"a {cdm} table or '*'",
+                    must_match=f"A table of {cdm}, or * for every table",
                     status="error",
-                    detail="not a CDM table",
+                    detail="There is no such table",
                     where="transforms/assignments.yaml",
                 )
             )
@@ -902,11 +903,11 @@ def check_bindings(
                     Binding(
                         id=f"transforms.{table}.{assignment.spec}",
                         category="transforms",
-                        label="Assigned transform chain",
+                        label="Transform",
                         value=assignment.spec,
-                        must_match="package, user or shipped transform library",
+                        must_match="A transform of this package, one of yours or a shipped one",
                         status="error",
-                        detail="chain not found",
+                        detail="There is no such transform",
                         where="transforms/assignments.yaml",
                     )
                 )

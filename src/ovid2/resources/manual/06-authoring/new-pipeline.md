@@ -26,8 +26,8 @@ placeholders. Fill them in yourself.
 
 ## From the web panel
 
-**Pipelines → + New pipeline → kind ETL**. Choose an **ETL template** and
-a name. When you save, a package is scaffolded under that name and a
+**Pipelines → New pipeline**, type **ETL**. Choose a **template** and a
+name. When you press *Create*, a package is scaffolded under that name and a
 pipeline config is created that points to it.
 
 ## What you get
@@ -71,7 +71,7 @@ or `ovid2 tools new-pipeline`) makes the clone self-contained:
 | `DATAVANT_KEY` | the name, lower-case | Datavant site key |
 | `CDM_SOURCE_NAME`, `CDM_SOURCE_ABBREVIATION` | name-derived | OMOP `cdm_source` |
 
-Override any of them on the wizard's **Identity** step, with the
+Change any of them under **Names to match** on that form, with the
 `identity` field of the scaffold request, or later in the pipeline
 builder's **Settings**. A clone of a `legacy_ovid` port records
 `LEGACY_VENDOR_PARTNER` so the fix stage keeps using the template's

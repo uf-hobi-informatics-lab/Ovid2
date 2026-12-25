@@ -66,6 +66,7 @@ from ovid2.config.settings import DOCKER_IMAGE
 from ovid2.installer import doctor as _doctor
 from ovid2.installer import init as _init
 from ovid2.web import db as web_db
+from ovid2.web import words
 from ovid2.web.models import (
     ImageBuildDetail,
     ImageBuildListResponse,
@@ -87,6 +88,7 @@ __all__ = [
     "SNOWFLAKE_REQUIRED_KEYS",
     "SNOWFLAKE_SECRET_NAME",
     "STEP_KEYS",
+    "STEP_NAMES",
     "InstallError",
     "compute_status",
     "get_image_build",
@@ -103,15 +105,18 @@ __all__ = [
 # Step keys — the wizard's linear ordering.
 # ---------------------------------------------------------------------------
 
-STEP_KEYS: tuple[str, ...] = (
-    "bootstrap",
-    "snowflake",
-    "addresses",
-    "image",
-    "service",
-    "pipeline",
-    "done",
-)
+#: Each step as the page calls it.
+STEP_NAMES: dict[str, str] = {
+    "bootstrap": "Folders",
+    "snowflake": "Snowflake sign-in",
+    "addresses": "Storage",
+    "image": "Docker image",
+    "service": "Scheduler service",
+    "pipeline": "Packages",
+    "done": "Ready",
+}
+
+STEP_KEYS: tuple[str, ...] = tuple(STEP_NAMES)
 
 #: The bundled Snowflake template file names.
 SNOWFLAKE_SECRET_NAME: str = "snowflake"  # noqa: S105 — file stem, not a password
@@ -313,10 +318,10 @@ def save_snowflake_secret(payload: SecretWrite, *, actor: str = "web") -> dict[s
         for the audit trail. Values are **never** included.
     """
     if not isinstance(payload.values, dict):
-        raise InstallError("Snowflake secret payload must be a JSON object.")
+        raise InstallError("Send the values as names and values.")
     missing = [k for k in SNOWFLAKE_REQUIRED_KEYS if not payload.values.get(k)]
     if missing:
-        raise InstallError(f"Snowflake secret is missing required keys: {sorted(missing)}.")
+        raise InstallError(f"Fill in {', '.join(words.label(k) for k in missing)}.")
     try:
         result = secrets_svc.write_secret(SNOWFLAKE_SECRET_NAME, payload, actor=actor)
     except secrets_svc.SecretError as exc:
@@ -513,24 +518,22 @@ def start_image_build(
     """
     _ensure_image_builds_schema()
     if _has_running_build():
-        raise InstallError(
-            "An image build is already in progress. Wait for it to finish or cancel it."
-        )
+        raise InstallError("The image is already being built. Wait until that is done.")
     docker_bin = shutil.which("docker")
     if docker_bin is None:
-        raise InstallError("`docker` is not on PATH. Install Docker before building the image.")
+        raise InstallError("Docker is not installed on this server.")
 
     resolved_tag = tag or DOCKER_IMAGE
     ctx = Path(context).resolve() if context else _default_build_context()
     if not ctx.is_dir():
-        raise InstallError(f"Build context '{ctx}' does not exist or is not a directory.")
+        raise InstallError(f"There is no folder {ctx} on this server.")
     if dockerfile:
         df = Path(dockerfile).resolve()
     else:
         detected = _find_repo_dockerfile()
         df = detected if detected is not None else ctx / "docker" / "Dockerfile"
     if not df.is_file():
-        raise InstallError(f"Dockerfile '{df}' not found.")
+        raise InstallError(f"There is no Dockerfile at {df}.")
 
     build_id = _new_build_id()
     _insert_build_row(
@@ -666,10 +669,10 @@ def verify_pipeline(name: str) -> dict[str, Any]:
         InstallError: When the package cannot be resolved.
     """
     if not name:
-        raise InstallError("Pipeline name is required.")
+        raise InstallError("Choose a package.")
     detail = pipelines_meta_svc.get_pipeline(name)
     if detail is None:
-        raise InstallError(f"Pipeline '{name}' not found under ovid2_pipelines.")
+        raise InstallError(f"There is no package called '{name}'.")
     return {
         "name": detail.name,
         "path": detail.path,
@@ -693,13 +696,13 @@ def _step_bootstrap() -> InstallStepStatus:
         return InstallStepStatus(
             key="bootstrap",
             status="pending",
-            summary="XDG directories not yet created.",
+            summary="The folders for settings and secrets do not exist yet.",
             detail={"missing": missing},
         )
     return InstallStepStatus(
         key="bootstrap",
         status="done",
-        summary="XDG tree ready.",
+        summary="The folders for settings and secrets exist.",
         detail={
             "config_dir": str(config),
             "configs_dir": str(configs),
@@ -715,13 +718,13 @@ def _step_snowflake() -> InstallStepStatus:
         return InstallStepStatus(
             key="snowflake",
             status="warning",
-            summary="Could not check the Snowflake secret (executor subprocess failed).",
+            summary="The secret could not be checked.",
         )
     if not status.get("exists"):
         return InstallStepStatus(
             key="snowflake",
             status="pending",
-            summary="secrets.d/snowflake.json missing — run bootstrap first.",
+            summary="There is no secret for Snowflake yet.",
         )
     keys = list(status.get("keys") or [])
     mode_ok = bool(status.get("mode_0600"))
@@ -729,20 +732,20 @@ def _step_snowflake() -> InstallStepStatus:
         return InstallStepStatus(
             key="snowflake",
             status="pending",
-            summary="Snowflake credentials still contain placeholders.",
+            summary="The secret still holds placeholders.",
             detail={"keys": keys, "mode_0600": mode_ok},
         )
     if not mode_ok:
         return InstallStepStatus(
             key="snowflake",
             status="warning",
-            summary="Snowflake secret is filled but file mode is not 0600.",
+            summary="Other accounts on this server can read the secret (its file mode is not 0600).",
             detail={"keys": keys, "path": str(status.get("path") or "")},
         )
     return InstallStepStatus(
         key="snowflake",
         status="done",
-        summary="Snowflake credentials configured (mode 0600).",
+        summary="The sign-in is saved.",
         detail={"keys": keys},
     )
 
@@ -755,13 +758,13 @@ def _step_addresses() -> InstallStepStatus:
         return InstallStepStatus(
             key="addresses",
             status="pending",
-            summary="No address configs found beyond the bundled samples.",
+            summary="There is no location yet, apart from the examples.",
             detail={"samples_present": len(summaries)},
         )
     return InstallStepStatus(
         key="addresses",
         status="done",
-        summary=f"{len(real)} address config(s) configured.",
+        summary=f"{len(real)} location{'' if len(real) == 1 else 's'}.",
         detail={"addresses": [s.name for s in real]},
     )
 
@@ -774,14 +777,14 @@ def _step_image() -> InstallStepStatus:
         return InstallStepStatus(
             key="image",
             status="warning",
-            summary="`docker` not on PATH — image cannot be built locally.",
+            summary="Docker is not installed on this server, so the image cannot be built here.",
             detail={"latest_build": latest.model_dump() if latest else None},
         )
     if latest and latest.status == BUILD_RUNNING:
         return InstallStepStatus(
             key="image",
             status="running",
-            summary=f"docker build in progress ({latest.build_id[:8]}…).",
+            summary="The image is being built.",
             detail={"latest_build": latest.model_dump()},
         )
     # Ask doctor whether the image is present.
@@ -790,7 +793,7 @@ def _step_image() -> InstallStepStatus:
         return InstallStepStatus(
             key="image",
             status="done",
-            summary=result.message,
+            summary=f"The image {DOCKER_IMAGE} is on this server.",
             detail={
                 "image": DOCKER_IMAGE,
                 "latest_build": latest.model_dump() if latest else None,
@@ -799,7 +802,7 @@ def _step_image() -> InstallStepStatus:
     return InstallStepStatus(
         key="image",
         status="pending",
-        summary=result.message,
+        summary=f"The image {DOCKER_IMAGE} is not on this server yet.",
         detail={
             "image": DOCKER_IMAGE,
             "hint": result.hint,
@@ -814,20 +817,20 @@ def _step_service() -> InstallStepStatus:
         return InstallStepStatus(
             key="service",
             status="done",
-            summary="ovid2-scheduler.service is installed.",
+            summary="The scheduler service is installed.",
         )
     command = get_service_command()
     if shutil.which("systemctl") is None:
         return InstallStepStatus(
             key="service",
             status="warning",
-            summary="systemctl not present — no systemd service to install.",
+            summary="This server does not use systemd, so there is no service to install.",
             detail={"command": command.command},
         )
     return InstallStepStatus(
         key="service",
         status="pending",
-        summary="Run the sudo command shown to install the systemd unit.",
+        summary="The scheduler service is not installed yet.",
         detail={"command": command.command, "user": command.user, "bin": command.ovid2_bin},
     )
 
@@ -839,12 +842,12 @@ def _step_pipeline() -> InstallStepStatus:
         return InstallStepStatus(
             key="pipeline",
             status="pending",
-            summary="No ovid2_pipelines.* packages on sys.path yet.",
+            summary="There is no package yet.",
         )
     return InstallStepStatus(
         key="pipeline",
         status="done",
-        summary=f"{len(pipelines)} pipeline package(s) discovered.",
+        summary=f"{len(pipelines)} package{'' if len(pipelines) == 1 else 's'}.",
         detail={"pipelines": pipelines[:20]},
     )
 
@@ -857,18 +860,18 @@ def _step_done(steps: list[InstallStepStatus]) -> InstallStepStatus:
         return InstallStepStatus(
             key="done",
             status="running",
-            summary=f"Waiting on: {', '.join(s.key for s in running)}.",
+            summary=f"Waiting for: {', '.join(STEP_NAMES[s.key] for s in running)}.",
         )
     if blocking:
         return InstallStepStatus(
             key="done",
             status="pending",
-            summary=f"Remaining steps: {', '.join(s.key for s in blocking)}.",
+            summary=f"Still to do: {', '.join(STEP_NAMES[s.key] for s in blocking)}.",
         )
     return InstallStepStatus(
         key="done",
         status="done",
-        summary="Install checklist complete — head to /submit to run your first job.",
+        summary="Everything is ready. You can run a pipeline.",
     )
 
 

@@ -1,8 +1,7 @@
 /*
  * Ovid2 terminal-pane mount module.
  *
- * Renders the right-side "peek at the backend" terminal window on the
- * run-detail page. Combines:
+ * Runs the live console of a run's page (_terminal_pane.html). Combines:
  *
  *  - :func:`createEventReader` — polls the JSON events endpoint using
  *    a byte-offset cursor.
@@ -10,9 +9,10 @@
  *    coded terminal line.
  *  - a lightweight D3 join that appends new lines and evicts the
  *    oldest once the buffer fills.
- *  - a rAF-driven elapsed counter with deci-second resolution so the
- *    header strip feels continuously alive without hammering the
- *    server.
+ *  - a rAF-driven elapsed counter, so the clock runs without hammering
+ *    the server.
+ *  - the console's own head and foot: the "ovid2" label that wears the
+ *    run's state, its play / stop button and the total clock.
  *  - a "peek but stay put" auto-scroll: we stick to the bottom
  *    unless the operator has scrolled up (matches ``tail -f``).
  *  - a tiny status bus (``window.dispatchEvent``) that fires when
@@ -32,10 +32,10 @@ const DEFAULT_BUFFER = 400;
 const AUTOSCROLL_SLOP_PX = 12;
 
 // Lucide "play" / "stop" glyphs, kept byte-for-byte in sync with
-// _icons.html (size=15) so a live prompt-cursor flip is indistinguish-
-// able from a server-rendered one.
+// _icons.html (size=16) so a live flip of the run button looks the same
+// as a server-rendered one.
 const _SVG_ATTRS =
-  'width="15" height="15" viewBox="0 0 24 24" fill="none" ' +
+  'width="16" height="16" viewBox="0 0 24 24" fill="none" ' +
   'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
   'stroke-linejoin="round"';
 const PLAY_SVG =
@@ -50,13 +50,24 @@ const STOP_SVG =
   '<rect x="5" y="5" width="14" height="14"/></svg>';
 
 /**
+ * Put a run's state on its "ovid2" label: the colour by ``data-status``, the
+ * word for a pointer and a screen reader.
+ */
+export function paintLabel(el, status) {
+  const word = window.Ovid2Words.runStatus(status).label;
+  el.dataset.status = status;
+  el.title = word;
+  el.setAttribute("aria-label", "State: " + word);
+}
+
+/**
  * Return the page's CSRF token, or ``""`` when none is available.
  *
- * The HTML routes behind the prompt button (``/jobs/<id>/cancel``,
+ * The HTML routes behind the run button (``/jobs/<id>/cancel``,
  * ``/launch``, ``/rerun``) are double-submit CSRF protected. A background
  * ``fetch`` does not carry the form's hidden ``csrf_token`` field, so it
  * must send the token in the ``X-CSRF-Token`` header instead — otherwise
- * the request is rejected 403 and (for ■ Stop) the run keeps going.
+ * the request is rejected 403 and (for Cancel run) the run keeps going.
  * Reads ``<body hx-headers>`` first (set by ``base.html``) and falls back
  * to the hidden input inside ``form``.
  *
@@ -121,11 +132,10 @@ export function mountTerminal(pane, opts) {
     opts && typeof opts.onEvents === "function" ? opts.onEvents : null;
 
   // The scrolling terminal body (`<pre class="term-body">`) is
-  // optional. The run-detail page removed it (and the live meta
-  // strip) — the reader still runs to drive the status pill, the
-  // total-elapsed footer clock and the per-table summary/detail
-  // panel, it just no longer renders terminal lines. When the body
-  // is absent we skip the D3 line buffer entirely.
+  // optional. The run page has none (nor a live meta strip) — the reader
+  // still runs to drive the state badge, the button, the clock and the
+  // per-table summary/detail panel, it just renders no terminal lines.
+  // When the body is absent we skip the D3 line buffer entirely.
   const body = pane.querySelector(".term-body");
 
   const bufferSize = body
@@ -141,41 +151,32 @@ export function mountTerminal(pane, opts) {
   const pipelineEl = header ? header.querySelector(".term-pipeline") : null;
   const batchEl = header ? header.querySelector(".term-batch") : null;
   const pathEl = header ? header.querySelector(".term-path") : null;
-  const elapsedEl = header ? header.querySelector(".term-elapsed") : null;
   // Live per-table timer field (ovid parity — the "currently
-  // running" job with its own MM:SS.s counter) and the footer
-  // total-elapsed field.
+  // running" job with its own MM:SS.s counter).
   const currentEl = header ? header.querySelector(".term-current") : null;
-  const totalEl = pane.querySelector(".term-total");
-  // Status pill in the job-details header block. Updated on
-  // terminal-state events so the operator sees running -> done /
-  // failed without waiting for the HTMX status poll.
-  //
-  // The top-right status pill was removed; the "ovid2" prompt label is
-  // now the run-status indicator. We drive its ``data-status`` so CSS
-  // recolours it live (dim green queued, green running, dimmed while a
-  // stop is pending, solid green/red/purple when terminal).
-  const promptLabel = pane.querySelector(".term-prompt-label");
-  // Prompt transport control: the leading ▶/■ glyph is a submit button
-  // wrapped in a POST form. While the run is queued/running it is a ■
-  // Stop (posts /cancel); once terminal it becomes a ▶ Play (posts
-  // /rerun). We flip the shape live when the run crosses into a terminal
-  // state so it matches the label without waiting for a page reload.
-  const promptBtn = pane.querySelector("button.term-prompt-btn");
-  const promptForm = promptBtn ? promptBtn.closest(".term-prompt-form") : null;
+  // The console's head and foot (_terminal_pane.html), kept in step with the
+  // events so nothing waits for the HTMX status poll or a reload.
+  const root = pane.closest("#run-console") || pane;
+  const totalEl = root.querySelector("[data-run-elapsed]");
+  // The "ovid2" label: its ``data-status`` is the state this module goes by.
+  const statusEl = root.querySelector("[data-run-status]");
+  // The run button, a submit button in a POST form: Cancel run while the
+  // run is queued / running, Rerun once it is over, Run for a draft.
+  const promptBtn = root.querySelector("button[data-run-button]");
+  const promptForm = promptBtn ? promptBtn.closest("form") : null;
   const jobId = pane.dataset.jobId || null;
-  // Set once the operator clicks ■ Stop. The backend keeps the job
-  // ``running`` until the worker tears it down, so we surface a pending
-  // "stopping" state on the label and, once the run finally terminates,
-  // report it as ``cancelled`` (the user asked for it) rather than
-  // whatever exit status the SIGTERM produced.
+  // Set once the operator presses Cancel run. The backend keeps the job
+  // ``running`` until the worker tears it down, so the badge says
+  // "Stopping" until then and, once the run finally terminates, we report
+  // it as ``cancelled`` (the user asked for it) rather than whatever exit
+  // status the SIGTERM produced.
   let stopRequested = false;
 
   // ---- line buffer + D3 render ------------------------------------
   //
   // Only wired when the terminal body is present. When it's absent
-  // (the run-detail page) ``render()`` becomes a no-op and the reader
-  // still drives the status pill, clock, and table panel below.
+  // (the run page) ``render()`` becomes a no-op and the reader still
+  // drives the badge, the clock and the table panel below.
   const container = body ? d3.select(body) : null;
   let cursor = null;
   const lines = []; // Array<FormattedLine>
@@ -311,91 +312,58 @@ export function mountTerminal(pane, opts) {
   }
 
   // ---- run status -------------------------------------------------
-  // Status is shown on the "ovid2" label (via data-status), not on the
-  // transport glyph. The glyph stays a soft green and only switches
-  // shape (■ Stop while running, ▶ Play once terminal — no animation).
+  // The state is the colour of the "ovid2" label, and its title in the words
+  // every page uses (static/words.js); the button only says what it does.
   function setStatus(status) {
     if (!status) return;
-    if (promptLabel && promptLabel.dataset.status !== status) {
-      promptLabel.dataset.status = status;
+    if (statusEl && statusEl.dataset.status !== status) {
+      paintLabel(statusEl, status);
     }
-    // The "queued — waiting for …" note only makes sense while queued.
-    const queueNote = pane.querySelector(".term-queue-note");
-    if (queueNote && status !== "queued") queueNote.hidden = true;
-    // The "stopping" pseudo-status keeps the ■ Stop glyph (the run is
-    // still in-flight) but leaves it inert — don't run the shape swap.
+    // While "stopping" the run is still in flight: the button stays
+    // Cancel run, locked.
     if (status === "stopping") return;
-    // Keep the transport glyph in sync (Stop while in-flight, Play once
-    // terminal). flipPrompt is a no-op when nothing changed.
     flipPrompt(status);
   }
 
-  // Swap the prompt transport control to match the run status. Terminal
-  // statuses => a steady ▶ Play triangle (/rerun); in-flight statuses =>
-  // a static ■ Stop square (/cancel). The glyph is always a soft green
-  // and shows no status. Only the glyph is clickable; the "ovid2" label
-  // beside it is inert. No-op when there is no interactive prompt button
-  // (no job) or no job id to rebuild the form action from.
+  // Make the button match the run's state: Rerun (/rerun) once the run is
+  // over, Cancel run (/cancel) while it is in flight. No-op without a job.
   function flipPrompt(status) {
     if (!promptBtn || !promptForm || !jobId) return;
-    // A draft keeps its (breathing) ▶ launch control until the operator
-    // presses it; only the launch handler below changes it.
+    // A draft keeps its Run button until the operator presses it; only
+    // the launch handler below changes it.
     if (promptBtn.dataset.action === "launch") return;
     const terminal = TERMINAL_STATUSES[status] === 1;
-    // The glyph is a plain transport control — always green, no status
-    // colour and no failure/warning shape: running => ■ Stop, terminal
-    // => ▶ Play. The run status lives on the "ovid2" label, not here.
-    const runState = terminal ? "done" : "running";
     const wantAction = terminal ? "rerun" : "cancel";
-    // Nothing to do if both the action and the visual state are current.
-    if (
-      promptBtn.dataset.action === wantAction &&
-      promptBtn.dataset.runState === runState
-    ) {
-      return;
-    }
+    if (promptBtn.dataset.action === wantAction) return;
     promptBtn.dataset.action = wantAction;
-    promptBtn.dataset.runState = runState;
-    if (terminal) {
-      promptForm.setAttribute("action", "/jobs/" + jobId + "/rerun");
-      promptForm.onsubmit = null;
-      // The run is over — clear any pending-stop lock so ▶ Play (rerun)
-      // is clickable again.
-      promptBtn.removeAttribute("data-pending");
-      promptBtn.disabled = false;
-      promptBtn.setAttribute("aria-label", "Rerun");
-      promptBtn.setAttribute("title", "Rerun");
-      // Always the upright green Play triangle — no inverted glyph.
-      setPromptGlyph(PLAY_SVG);
-    } else {
-      promptForm.setAttribute("action", "/jobs/" + jobId + "/cancel");
-      promptForm.onsubmit = null;
-      promptBtn.setAttribute("aria-label", "Cancel");
-      promptBtn.setAttribute("title", "Cancel");
-      setPromptGlyph(STOP_SVG);
-    }
+    promptForm.setAttribute("action", "/jobs/" + jobId + "/" + wantAction);
+    // A one-off job (a table export) cannot run again.
+    promptForm.hidden = terminal && promptForm.hasAttribute("data-once");
+    if (terminal) setButton("Rerun", PLAY_SVG);
+    else setButton("Cancel run", STOP_SVG);
   }
 
-  function setPromptGlyph(svg) {
-    const glyph = promptBtn
-      ? promptBtn.querySelector(".term-prompt-glyph")
-      : null;
-    if (glyph) glyph.innerHTML = svg;
+  // Set what the button says (and its glyph). ``pending`` locks it while a
+  // request is under way.
+  function setButton(text, svg, pending) {
+    if (!promptBtn) return;
+    promptBtn.disabled = !!pending;
+    promptBtn.toggleAttribute("data-pending", !!pending);
+    promptBtn.title = text;
+    promptBtn.setAttribute("aria-label", text);
+    if (svg) promptBtn.innerHTML = svg;
+    // Only a draft that waits for Run breathes.
+    promptBtn.classList.toggle("run-ready", !pending && promptBtn.dataset.action === "launch");
   }
 
-  // Cancel the run in the background (no page reload) and surface a
-  // pending "stopping" state: the run stays in-flight until the worker
-  // tears it down, so the label dims and the ■ glyph goes inert.
+  // Cancel the run in the background (no page reload). The run stays in
+  // flight until the worker tears it down, so the badge says "Stopping"
+  // and the button is locked until then.
   function requestStop() {
     if (!jobId || stopRequested) return;
     stopRequested = true;
     setStatus("stopping");
-    if (promptBtn) {
-      promptBtn.setAttribute("data-pending", "1");
-      promptBtn.disabled = true;
-      promptBtn.setAttribute("aria-label", "Stopping…");
-      promptBtn.setAttribute("title", "Stopping…");
-    }
+    setButton("Stopping…", null, true);
     if (typeof window.fetch !== "function") {
       stopFallback();
       return;
@@ -415,16 +383,11 @@ export function mountTerminal(pane, opts) {
       .catch(stopFallback);
   }
 
-  // Undo the pending "stopping" state and submit the ■ form natively
+  // Undo the pending "stopping" state and submit the form natively
   // (``HTMLFormElement.submit`` bypasses our submit listener).
   function stopFallback() {
     stopRequested = false;
-    if (promptBtn) {
-      promptBtn.removeAttribute("data-pending");
-      promptBtn.disabled = false;
-      promptBtn.setAttribute("aria-label", "Cancel");
-      promptBtn.setAttribute("title", "Cancel");
-    }
+    setButton("Cancel run", STOP_SVG);
     setStatus("running");
     if (promptForm) promptForm.submit();
   }
@@ -439,19 +402,17 @@ export function mountTerminal(pane, opts) {
   // new run page into ``#main`` and pushes history. Any failure (no
   // fetch, non-2xx, missing id) rejects so the caller can fall back to
   // a plain navigation.
-  // ---- overwrite-conflict popup ------------------------------------
+  // ---- "Overwrite the output?" -------------------------------------
   //
-  // Every address is the exact write location, so launching / rerunning
-  // into an occupied output answers ``409 overwrite_required`` (JSON for
-  // our ``X-Requested-With: fetch`` POSTs). Instead of treating that as
-  // a failure and falling back to a full-page form POST (which lands on
-  // the standalone confirmation page), we show the in-page popup from
-  // ``_terminal_pane.html``. "Overwrite and run" re-POSTs the action
-  // with ``confirm_overwrite=true``; Cancel / Esc / backdrop click sends
-  // nothing and restores the ▶ control.
+  // An address is the exact place a run writes, so starting one into an
+  // output that already holds tables answers ``409 overwrite_required``
+  // (JSON for our ``X-Requested-With: fetch`` POSTs). The window in
+  // ``_run_console.html`` then names those tables. "Overwrite and run"
+  // sends the action again with ``confirm_overwrite=true``; closing the
+  // window sends nothing and restores the button.
   const OVERWRITE_SHOWN = 50;
-  const overwriteModal = pane.querySelector("[data-overwrite-modal]");
-  let overwriteState = null; // { url, onConfirm, onCancel, returnFocus }
+  const overwriteDialog = root.querySelector("#overwrite-output");
+  let overwriteState = null; // { onConfirm, onCancel } while it is open
 
   /** Error carrying the 409 payload so callers can open the popup. */
   function OverwriteRequired(data) {
@@ -493,145 +454,73 @@ export function mountTerminal(pane, opts) {
     });
   }
 
-  function overwriteKeydown(ev) {
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      closeOverwrite(true);
-    }
-  }
-
-  function overwriteBackdropClick(ev) {
-    if (ev.target === overwriteModal) closeOverwrite(true);
-  }
-
-  function closeOverwrite(cancelled) {
-    if (!overwriteModal || !overwriteState) return;
-    const state = overwriteState;
-    overwriteState = null;
-    overwriteModal.hidden = true;
-    document.body.classList.remove("modal-open");
-    document.removeEventListener("keydown", overwriteKeydown, true);
-    // The popup is re-parented to <body> while open (so no ancestor's
-    // overflow / stacking context can clip it); put it back in the pane
-    // so an in-place page swap drops it with the rest of the run page.
-    if (overwriteModal.parentNode !== pane) pane.appendChild(overwriteModal);
-    if (cancelled && typeof state.onCancel === "function") state.onCancel();
-    if (state.returnFocus && typeof state.returnFocus.focus === "function") {
-      try {
-        state.returnFocus.focus();
-      } catch (_e) {
-        /* element gone */
-      }
-    }
-  }
-
-  // Show the popup for a 409 payload. ``onConfirm`` returns a promise
-  // for the confirmed re-POST; on failure the error is shown inline so
-  // the operator can retry or cancel.
+  // Ask before replacing. ``onConfirm`` returns a promise for the confirmed
+  // POST; when that fails the reason is shown in the window, so the user can
+  // try again or cancel.
   function openOverwrite(data, onConfirm, onCancel) {
-    if (!overwriteModal) return false;
+    if (!overwriteDialog) return false;
     const tables = Array.isArray(data.existing_tables) ? data.existing_tables : [];
-    const addrEl = overwriteModal.querySelector("[data-overwrite-address]");
-    const countEl = overwriteModal.querySelector("[data-overwrite-count]");
-    const listEl = overwriteModal.querySelector("[data-overwrite-tables]");
-    const errEl = overwriteModal.querySelector("[data-overwrite-error]");
-    const confirmBtn = overwriteModal.querySelector("[data-overwrite-confirm]");
-    if (addrEl) addrEl.textContent = data.output_address || "the output";
-    if (countEl) {
-      countEl.textContent =
-        tables.length + " table" + (tables.length === 1 ? "" : "s");
-    }
-    if (listEl) {
-      listEl.replaceChildren();
-      tables.slice(0, OVERWRITE_SHOWN).forEach(function (t) {
+    overwriteDialog.querySelector("[data-overwrite-count]").textContent =
+      tables.length + (tables.length === 1 ? " table" : " tables");
+    const names = tables.slice(0, OVERWRITE_SHOWN).map(String);
+    if (tables.length > names.length) names.push("and " + (tables.length - names.length) + " more");
+    overwriteDialog.querySelector("[data-overwrite-tables]").replaceChildren(
+      ...names.map(function (name) {
         const li = document.createElement("li");
-        li.textContent = String(t);
-        listEl.appendChild(li);
-      });
-      if (tables.length > OVERWRITE_SHOWN) {
-        const li = document.createElement("li");
-        li.textContent = "… and " + (tables.length - OVERWRITE_SHOWN) + " more";
-        listEl.appendChild(li);
-      }
-    }
-    if (errEl) {
-      errEl.hidden = true;
-      errEl.textContent = "";
-    }
-    if (confirmBtn) {
-      confirmBtn.disabled = false;
-      confirmBtn.textContent = "Overwrite and run";
-    }
-    overwriteState = {
-      onConfirm: onConfirm,
-      onCancel: onCancel,
-      returnFocus: promptBtn,
-    };
-    if (overwriteModal.parentNode !== document.body) {
-      document.body.appendChild(overwriteModal);
-    }
-    overwriteModal.hidden = false;
-    document.body.classList.add("modal-open");
-    document.addEventListener("keydown", overwriteKeydown, true);
-    const cancelBtn = overwriteModal.querySelector(".modal-footer [data-overwrite-cancel]");
-    if (cancelBtn) cancelBtn.focus();
+        li.textContent = name;
+        return li;
+      }),
+    );
+    overwriteReady("");
+    overwriteState = { onConfirm: onConfirm, onCancel: onCancel };
+    overwriteDialog.showModal();
+    // The safe answer has the focus.
+    overwriteDialog.querySelector(".pg-dialog-actions [data-dialog-close]").focus();
     return true;
   }
 
-  if (overwriteModal) {
-    overwriteModal.addEventListener("click", overwriteBackdropClick);
-    overwriteModal.querySelectorAll("[data-overwrite-cancel]").forEach(function (b) {
-      b.addEventListener("click", function () {
-        closeOverwrite(true);
-      });
+  function overwriteReady(error) {
+    const button = overwriteDialog.querySelector("[data-overwrite-confirm]");
+    button.disabled = false;
+    button.textContent = "Overwrite and run";
+    const line = overwriteDialog.querySelector("[data-overwrite-error]");
+    line.textContent = error;
+    line.hidden = !error;
+  }
+
+  if (overwriteDialog) {
+    // Closed without a "yes" (Cancel, Esc, a click beside it).
+    overwriteDialog.addEventListener("close", function () {
+      const state = overwriteState;
+      overwriteState = null;
+      if (state && typeof state.onCancel === "function") state.onCancel();
     });
-    const confirmBtn = overwriteModal.querySelector("[data-overwrite-confirm]");
-    if (confirmBtn) {
-      confirmBtn.addEventListener("click", function () {
-        if (!overwriteState || confirmBtn.disabled) return;
-        const state = overwriteState;
-        confirmBtn.disabled = true;
-        confirmBtn.textContent = "Starting…";
-        Promise.resolve()
-          .then(state.onConfirm)
-          .then(function () {
-            state.onCancel = null; // success — nothing to restore
-            closeOverwrite(false);
-          })
-          .catch(function (err) {
-            confirmBtn.disabled = false;
-            confirmBtn.textContent = "Overwrite and run";
-            const errEl = overwriteModal.querySelector("[data-overwrite-error]");
-            if (errEl) {
-              errEl.textContent =
-                "Could not start the run (" +
-                ((err && err.message) || "error") +
-                "). Try again or cancel.";
-              errEl.hidden = false;
-            }
-          });
-      });
-    }
+    overwriteDialog.querySelector("[data-overwrite-confirm]").addEventListener("click", function (ev) {
+      const state = overwriteState;
+      if (!state) return;
+      const button = ev.currentTarget;
+      button.disabled = true;
+      button.textContent = "Starting…";
+      Promise.resolve()
+        .then(state.onConfirm)
+        .then(function () {
+          overwriteState = null; // it started: nothing to restore
+          overwriteDialog.close();
+        })
+        .catch(function () {
+          overwriteReady("The run did not start. Try again or cancel.");
+        });
+    });
   }
 
   let rerunRequested = false;
   function requestRerun(confirm) {
     if (!jobId || rerunRequested) return Promise.reject(new Error("no-job"));
     rerunRequested = true;
-    if (promptBtn) {
-      promptBtn.setAttribute("data-pending", "1");
-      promptBtn.disabled = true;
-      promptBtn.setAttribute("aria-label", "Rerunning…");
-      promptBtn.setAttribute("title", "Rerunning…");
-    }
+    setButton("Starting…", null, true);
     const clearPending = function () {
       rerunRequested = false;
-      if (promptBtn) {
-        promptBtn.removeAttribute("data-pending");
-        promptBtn.disabled = false;
-        promptBtn.setAttribute("aria-label", "Rerun");
-        promptBtn.setAttribute("title", "Rerun");
-      }
+      setButton("Rerun", PLAY_SVG);
     };
     return postRunAction("/jobs/" + jobId + "/rerun", !!confirm)
       .then(function (data) {
@@ -668,19 +557,13 @@ export function mountTerminal(pane, opts) {
 
   // Launch a draft (draft -> queued) in the background, then re-render
   // this same run page in place via live.js so the console arms its
-  // live status poll and the ▶ becomes a ■ Stop. Rejects on failure so
+  // live status poll and Run becomes Cancel run. Rejects on failure so
   // the caller falls back to the native form POST.
   let launchRequested = false;
   function requestLaunch(confirm) {
     if (!jobId || launchRequested) return Promise.reject(new Error("no-job"));
     launchRequested = true;
-    if (promptBtn) {
-      promptBtn.setAttribute("data-pending", "1");
-      promptBtn.disabled = true;
-      promptBtn.classList.remove("run-ready");
-      promptBtn.setAttribute("aria-label", "Starting…");
-      promptBtn.setAttribute("title", "Starting…");
-    }
+    setButton("Starting…", null, true);
     return postRunAction("/jobs/" + jobId + "/launch", !!confirm)
       .then(function (data) {
         const id = (data && data.instance_id) || pane.getAttribute("data-instance-id");
@@ -701,18 +584,12 @@ export function mountTerminal(pane, opts) {
       })
       .catch(function (err) {
         launchRequested = false;
-        if (promptBtn) {
-          promptBtn.removeAttribute("data-pending");
-          promptBtn.disabled = false;
-          promptBtn.classList.add("run-ready");
-          promptBtn.setAttribute("aria-label", "Run this job");
-          promptBtn.setAttribute("title", "Ready — run this job");
-        }
+        setButton("Run", PLAY_SVG);
         throw err;
       });
   }
 
-  // Intercept the ■ Stop / ▶ Rerun submit so we POST in the background
+  // Intercept the Cancel run / Rerun submit so we POST in the background
   // instead of navigating away with a full-document reload. Cancel stays
   // put (same page); Rerun hands off to a smooth in-place swap of the
   // new run page. If the background request cannot start (no fetch, or a
@@ -731,7 +608,7 @@ export function mountTerminal(pane, opts) {
         const run = action === "launch" ? requestLaunch : requestRerun;
         run(false).catch(function (err) {
           // Occupied output (409 overwrite_required): ask in place. The
-          // request's own catch has already restored the ▶ control, so
+          // request's own catch has already restored the button, so
           // Cancel needs no extra work; confirming re-POSTs with
           // ``confirm_overwrite=true`` and navigates on success.
           if (err && err.overwrite && openOverwrite(err.overwrite, function () {
@@ -757,8 +634,8 @@ export function mountTerminal(pane, opts) {
     // A run that was already terminal at page load must never be driven
     // back to a live state by replayed history. The event log of a
     // cancelled run still contains the ``instance.started`` from when it
-    // was launched; replaying it here would flip the ovid2 label to
-    // "running" and the transport glyph back to a ■ Stop square. The
+    // was launched; replaying it here would flip the badge to "Running"
+    // and the button back to Cancel run. The
     // server-provided ``data-status`` (queued/running only when the run
     // is genuinely in-flight) is authoritative, so ignore status
     // transitions from the historical stream for terminal-on-load runs.
@@ -768,22 +645,24 @@ export function mountTerminal(pane, opts) {
     } else if (k === "instance.finished") {
       const ok = getExtra(rec, "success", true);
       // If the operator asked to stop, report the terminal state as a
-      // cancellation (purple) regardless of the SIGTERM exit status.
+      // cancellation regardless of the SIGTERM exit status.
       setStatus(stopRequested ? "cancelled" : ok ? "done" : "failed");
     }
     // ``table.failed`` / ``batch.failed`` are deliberately NOT run-terminal:
     // the pipeline moves on to the next table after a table failure, so
-    // the run is still in flight and ■ Stop must stay. Only
+    // the run is still in flight and Cancel run must stay. Only
     // ``instance.finished``, the end of the event stream (``onFinished``)
     // or the server job status (``syncServerStatus``) end the run.
   }
 
-  // Follow the server-side job status (the hidden ``#run-job-status``
-  // shim, polled by HTMX). The server is authoritative: while it says
-  // queued / running the glyph is ■ Stop, once terminal it is ▶ Play.
-  function syncServerStatus(status, endedAtMs) {
+  // Follow the server-side job status (the marker in ``#run-job-status``,
+  // polled by HTMX). The server is authoritative: while it says queued /
+  // running the button is Cancel run, once terminal it is Rerun.
+  function syncServerStatus(status, endedAtMs, startedAtMs) {
     const s = String(status || "").toLowerCase();
     if (!s || startedTerminal) return;
+    // The worker's start comes before the first line of the event log.
+    if (startedAtMs > 0 && !(startedAtEpochMs > 0)) startedAtEpochMs = startedAtMs;
     if (TERMINAL_STATUSES[s] === 1) {
       setStatus(s);
       flipPrompt(s);
@@ -798,7 +677,7 @@ export function mountTerminal(pane, opts) {
     }
   }
 
-  // ---- elapsed counter (deci-second resolution) -------------------
+  // ---- elapsed counter --------------------------------------------
   //
   // The clock is anchored to the *real job start* (server-provided
   // ``data-started-at-ms`` epoch on the pane) rather than to page-load
@@ -806,14 +685,14 @@ export function mountTerminal(pane, opts) {
   // restarting it from zero. We correct for client/server wall-clock
   // skew using ``data-server-now-ms`` (the server's epoch at render
   // time) so a mis-set client clock doesn't distort the value. When
-  // the job hasn't started yet (queued) we render an em-dash; when it
-  // has already ended we freeze at (ended - started).
+  // the job hasn't started yet (queued) the box keeps the server's text;
+  // when it has already ended we freeze at (ended - started).
   //
   // These anchors are mutable so the reader can back-fill them from the
   // streamed ``instance.started`` / ``instance.finished`` event ``ts``
   // when the page was opened *before* the worker recorded
-  // ``started_at`` / ``ended_at``. Without this the counter shows an
-  // em-dash until the operator refreshes the page.
+  // ``started_at`` / ``ended_at``. Without this the counter stands still
+  // until the operator refreshes the page.
   let startedAtEpochMs = numAttr(pane, "data-started-at-ms", 0);
   let endedAtEpochMs = numAttr(pane, "data-ended-at-ms", 0);
   const serverNowEpochMs = numAttr(pane, "data-server-now-ms", 0);
@@ -830,16 +709,14 @@ export function mountTerminal(pane, opts) {
   const TERMINAL_STATUSES = { done: 1, failed: 1, cancelled: 1 };
   const initialStatus = (pane.getAttribute("data-status") || "").toLowerCase();
   const startedTerminal = TERMINAL_STATUSES[initialStatus] === 1;
-  // Seed the transport glyph from the server-provided status. When the
-  // run is already terminal at load (done / failed / *cancelled*), force
-  // the ▶ Play (rerun) shape up front and keep it there. This is the
-  // authoritative signal: a cancelled worker that was SIGKILLed before
-  // it could emit ``instance.finished`` leaves an event log that ends on
-  // a stale ``instance.started``; without this seed the reader would
-  // replay that ``instance.started`` and flip the glyph back to a ■ Stop
-  // square, and — because ``page.finished`` never turns true — no
-  // ``onFinished`` ever fires to correct it, leaving the button stuck as
-  // Stop on a run the server already knows is cancelled.
+  // Seed the button from the server-provided status. When the run is
+  // already terminal at load (done / failed / *cancelled*), it is Rerun up
+  // front and stays so. This is the authoritative signal: a cancelled
+  // worker that was SIGKILLed before it could emit ``instance.finished``
+  // leaves an event log that ends on a stale ``instance.started``; without
+  // this seed the reader would replay that ``instance.started`` and flip
+  // the button back to Cancel run, and — because ``page.finished`` never
+  // turns true — no ``onFinished`` ever fires to correct it.
   if (startedTerminal) {
     flipPrompt(initialStatus);
   }
@@ -859,7 +736,6 @@ export function mountTerminal(pane, opts) {
     frozenTotalMs = Math.max(0, endAnchor - startedAtEpochMs);
   }
   let elapsedRaf = null;
-  let elapsedLastText = "";
   let totalLastText = "";
   let currentLastText = "";
   // When the run is already terminal at load, stop the rAF loop after a
@@ -875,7 +751,8 @@ export function mountTerminal(pane, opts) {
   function backfillStartFromEvent(rec) {
     if (startedAtEpochMs > 0) return;
     const ms = parseTsMs(rec && rec.ts);
-    if (ms != null && ms > 0) startedAtEpochMs = ms;
+    if (ms == null || ms <= 0) return;
+    startedAtEpochMs = ms;
   }
 
   // Back-fill (and freeze) the end anchor from ``instance.finished``.
@@ -888,26 +765,6 @@ export function mountTerminal(pane, opts) {
         frozenTotalMs = Math.max(0, endedAtEpochMs - startedAtEpochMs);
       }
     }
-  }
-
-  function fmtDeci(ms) {
-    const totalMs = Math.max(0, Math.floor(ms));
-    const secFloor = Math.floor(totalMs / 1000);
-    const hh = Math.floor(secFloor / 3600);
-    const mm = Math.floor((secFloor % 3600) / 60);
-    const ss = secFloor % 60;
-    const tenths = Math.floor((totalMs % 1000) / 100);
-    if (hh > 0) {
-      return (
-        hh + "h" +
-        String(mm).padStart(2, "0") + "m" +
-        String(ss).padStart(2, "0") + "s"
-      );
-    }
-    if (mm > 0) {
-      return mm + "m" + String(ss).padStart(2, "0") + "." + tenths + "s";
-    }
-    return ss + "." + tenths + "s";
   }
 
   function fmtClock(ms) {
@@ -932,44 +789,24 @@ export function mountTerminal(pane, opts) {
     if (frozenTotalMs != null) {
       total = frozenTotalMs;
     } else if (startedAtEpochMs > 0 && !finished) {
-      // Only tick live while the run is genuinely in-flight. A finished
-      // run with no frozen total falls through to the em-dash rather
-      // than counting up forever.
+      // Only tick live while the run is genuinely in-flight: a finished
+      // run with no frozen total must not count up forever.
       total = Date.now() - clientSkewMs - startedAtEpochMs;
     } else {
       total = null; // job not started yet (or finished with no anchors)
     }
-    const totalText = total == null ? "—" : fmtDeci(total);
-    if (elapsedEl) {
-      if (totalText !== elapsedLastText) {
-        elapsedEl.textContent = totalText;
-        elapsedLastText = totalText;
-      }
-    }
-    // Footer total-elapsed (ovid parity — "Total Elapsed Time:").
+    // The footer's "Total Elapsed Time". A clock that has stopped takes the
+    // colour of how the run ended.
+    const totalText = total == null ? "—" : fmtClock(total);
     if (totalEl) {
       if (totalText !== totalLastText) {
         totalEl.textContent = totalText;
         totalLastText = totalText;
       }
-      // Recolour the frozen clock when the run has stopped so the
-      // operator can see at a glance that the timer is no longer
-      // ticking. Live (in-flight) => amber; terminal => outcome colour
-      // (done green / failed red / cancelled muted). Format is
-      // unchanged — colour alone signals the stop.
       const stopped = frozenTotalMs != null || finished;
-      if (stopped) {
-        const finalStatus = promptLabel ? promptLabel.dataset.status || "" : "";
-        if (!totalEl.classList.contains("is-stopped")) {
-          totalEl.classList.add("is-stopped");
-        }
-        if (totalEl.dataset.finalStatus !== finalStatus) {
-          totalEl.dataset.finalStatus = finalStatus;
-        }
-      } else if (totalEl.classList.contains("is-stopped")) {
-        totalEl.classList.remove("is-stopped");
-        delete totalEl.dataset.finalStatus;
-      }
+      const end = stopped && statusEl ? statusEl.dataset.status || "" : "";
+      totalEl.classList.toggle("is-stopped", stopped);
+      if ((totalEl.dataset.finalStatus || "") !== end) totalEl.dataset.finalStatus = end;
     }
     // Live per-table timer: animate while a table is active, freeze
     // to the last completed table's duration otherwise.
@@ -1099,7 +936,7 @@ export function mountTerminal(pane, opts) {
     onFinished() {
       // Freeze the total-elapsed clock. If no end anchor arrived (no
       // ``instance.finished`` event), snapshot the live value now so
-      // the footer shows a stable duration instead of an em-dash.
+      // the page shows a stable duration.
       if (frozenTotalMs == null && startedAtEpochMs > 0) {
         frozenTotalMs = Math.max(0, Date.now() - clientSkewMs - startedAtEpochMs);
       }
@@ -1111,15 +948,15 @@ export function mountTerminal(pane, opts) {
         currentEl.textContent = frozenCurrentText;
       }
       // Paint the frozen value one last time — the rAF loop stops once
-      // ``finished`` is set, so without this the footer keeps its
-      // last live text instead of the final frozen duration.
+      // ``finished`` is set, so without this the page keeps its last live
+      // text instead of the final frozen duration.
       paintElapsed(typeof performance !== "undefined" ? performance.now() : 0);
       nudgeJobStatus("stream.finished");
       // The stream is over, so the run is no longer in-flight: make sure
-      // the prompt cursor shows ▶ Play / rerun even if we never observed
-      // an explicit terminal status event (e.g. a crash-recovered run).
-      const pillStatus = promptLabel ? promptLabel.dataset.status : "";
-      if (TERMINAL_STATUSES[pillStatus] !== 1) {
+      // the button says Rerun even if we never observed an explicit
+      // terminal status event (e.g. a crash-recovered run).
+      const shown = statusEl ? statusEl.dataset.status : "";
+      if (TERMINAL_STATUSES[shown] !== 1) {
         flipPrompt("done");
       }
       // Freeze the cursor into a "done" state.

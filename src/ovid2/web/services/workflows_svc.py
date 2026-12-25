@@ -101,8 +101,8 @@ def _writable_dir() -> Path:
 def _validate_name(name: str) -> None:
     if not name or not _NAME_RE.match(name):
         raise WorkflowError(
-            f"Invalid workflow name '{name}'. Use letters, digits, '-', '_', '.' "
-            "(start with a letter or digit, max 64)."
+            f"Invalid workflow name '{name}'. Use only letters, digits, dots, _ and -, at most 64, "
+            "and start with a letter or a digit."
         )
 
 
@@ -591,6 +591,8 @@ def list_workflows() -> list[WorkflowSummary]:
                 description=detail.description,
                 enabled=detail.enabled,
                 trigger_type=detail.trigger.type,
+                cron=detail.trigger.cron,
+                interval_minutes=detail.trigger.interval_minutes,
                 step_count=len(detail.steps),
                 edge_count=len(detail.edges),
                 steps=detail.steps,
@@ -631,7 +633,7 @@ def write_workflow(
     existing: dict[str, Any] | None = None
     if existing_path is not None:
         if create_only:
-            raise WorkflowError(f"Workflow '{name}' already exists.")
+            raise WorkflowError(f"A workflow called '{name}' already exists.")
         try:
             existing = _read_doc(existing_path)
         except (OSError, json.JSONDecodeError, WorkflowError):
@@ -682,11 +684,11 @@ def delete_workflow(name: str, *, actor: str = "web") -> WriteResult:
     _validate_name(name)
     target = _writable_dir() / f"{name}.json"
     if not target.is_file():
-        raise WorkflowError(f"Workflow '{name}' not found under {_writable_dir()}.")
+        raise WorkflowError(f"There is no workflow called '{name}' in {_writable_dir()}.")
     from ovid2.web.services import workflow_runner_svc
 
     if workflow_runner_svc.active_run(name) is not None:
-        raise WorkflowError(f"Workflow '{name}' has a run in progress; cancel it first.")
+        raise WorkflowError(f"Workflow '{name}' is running. Cancel the run first, then delete it.")
     before = _hash(_read_doc(target))
     target.unlink()
     with web_db.connect() as conn:
@@ -709,7 +711,7 @@ def duplicate_workflow(
     """
     detail = get_workflow(name)
     if detail is None:
-        raise WorkflowError(f"Workflow '{name}' not found.")
+        raise WorkflowError(f"There is no workflow called '{name}'.")
     target = (new_name or "").strip()
     if not target:
         base = f"{name}_copy"
@@ -733,7 +735,7 @@ def set_enabled(name: str, enabled: bool, *, actor: str = "web") -> WorkflowDeta
     """Enable / disable a workflow's trigger."""
     detail = get_workflow(name)
     if detail is None:
-        raise WorkflowError(f"Workflow '{name}' not found.")
+        raise WorkflowError(f"There is no workflow called '{name}'.")
     path = Path(detail.path)
     doc = _read_doc(path)
     doc["enabled"] = bool(enabled)

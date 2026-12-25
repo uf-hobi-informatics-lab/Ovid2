@@ -16,6 +16,7 @@ Covered acceptance criteria:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -122,7 +123,7 @@ def _csrf_headers(client: TestClient) -> dict[str, str]:
 def test_admin_users_page_renders_table_and_pending(
     monkeypatch: pytest.MonkeyPatch, app_client: TestClient
 ) -> None:
-    """Admin GET /users shows the table, the pending row, and CSRF inputs."""
+    """Who waits comes first with a role to give; everyone else is a row."""
     _enable_auth(monkeypatch, enabled=True)
     admin_cookie = _cookie_for_role(Role.SYSTEM_ADMIN, "admin-users")
     _seed_pending("pending-approve")
@@ -132,13 +133,21 @@ def test_admin_users_page_renders_table_and_pending(
     assert response.status_code == 200
     body = response.text
 
-    # The pending user's email appears with an Activate control.
-    assert "pending-approve@example.org" in body
-    assert 'action="/users/' in body
-    assert "/activate" in body
-    assert ">Activate<" in body
-    # The admin's own row appears in the full table.
-    assert "admin-users@example.org" in body
+    # The one who waits has a role to pick: a small one unless changed.
+    waiting, people = body.split('aria-label="People"')
+    assert "pending-approve@example.org" in waiting
+    assert 'action="/users/' in waiting and "/activate" in waiting
+    assert ">Give access<" in waiting
+    choices = waiting.split("/activate")[1].split("</form>")[0]
+    roles = re.findall(r'<option value="(\w+)"( selected)?>', choices)
+    assert roles == [
+        ("guest", ""),
+        ("viewer", " selected"),
+        ("pipeline_operator", ""),
+        ("system_admin", ""),
+    ]
+    # Everybody who has access is a row below, the administrator included.
+    assert "admin-users@example.org" in people and "pending-approve" not in people
     # Every mutation form carries the CSRF hidden input.
     assert 'name="csrf_token"' in body
     # Set-role + disable/enable controls are present.
@@ -230,7 +239,7 @@ def test_admin_activate_redirects_and_activates(
         headers=_csrf_headers(app_client),
     )
     assert response.status_code == 303
-    assert response.headers["location"] == "/users"
+    assert response.headers["location"].startswith("/users?flash=")
     record = users_svc.get_user(pending_id)
     assert record is not None
     assert record["status"] == "active"

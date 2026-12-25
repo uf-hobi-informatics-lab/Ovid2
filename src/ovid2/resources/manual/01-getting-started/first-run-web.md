@@ -24,42 +24,41 @@ On a server, run both as systemd services instead. See
 
 ## 2. Add a storage account
 
-1. Open **Connect → Storage** and click **+ New**.
+1. Open **Connect → Storage** and click **New storage
+   account**.
 2. Pick a type (for example *disc* for a local folder or *snowflake* for a
    warehouse), give it a name, and fill in the endpoint fields.
 3. Enter the credential in the secret fields. It goes into `secrets.d/`
    (mode 0600), and the browser never sees it again.
-4. Click **Test connection**.
+4. Click **Create**, then **Test**.
 
 Connections are reusable: one account can back many addresses.
 
 ## 3. Submit a job
 
-Open **Run → Run a pipeline**. The page has a navigator on the left and a live
-job graph on the right.
+Open **Run → Run a pipeline**.
 
-1. **Job & pipeline:** pick a job type (ETL, Health, Copy …) and a
-   pipeline.
-2. **Source:** expand your storage account and click the **icon** of the
-   folder or schema to read.
-3. **Target:** do the same for the output location.
-4. **Options** (optional): tables, stages, engine, workers.
-5. When every node in the graph is green, click **Submit job**.
+1. **Pipeline:** click the box, choose a type (ETL, Health, Copy …), a
+   package and an engine.
+2. **Input:** click the box, open your storage account and press **Use**
+   next to the folder or schema to read.
+3. **Output:** do the same for the place to write.
+4. Below the flow, change the tables or stages if you need to.
+5. When the bar at the bottom names nothing that is missing, press **Run**.
 
-The read-only **Batch id** under the graph shows the full path of the
-source you chose. More detail: [Submit](../03-web-panel/submit.md).
+More detail: [Run a pipeline](../03-web-panel/submit.md).
 
 ## 4. Follow the run
 
-You land on the run page (`/runs/<instance_id>`). It shows a live canvas of
-tables and stages, a timeline, a console and, when the run finishes, a link
-to its report. The **Jobs** page lists every run, with filters.
+You are now on the run's page (`/runs/<instance_id>`). It shows every table
+with its stages and errors while the run works, and a link to the report of
+a health run. **Run → Runs** lists every run.
 
 ## 5. Save it for next time
 
 To repeat this job, or put it on a schedule, open **Build → Pipelines →
-+ New pipeline**. That saves a *pipeline config*: kind, pipeline, input,
-output, options and trigger. See [Scheduling](../04-running-jobs/scheduling.md).
+New pipeline**. It saves the input, the output, the engine, the tables and
+what starts it. See [Scheduling](../04-running-jobs/scheduling.md).
 
 Next: the [web panel tour](../03-web-panel/index.md) or
 [Core concepts](../02-concepts/index.md).

@@ -1,7 +1,6 @@
 name: Data-quality deep dive
 description: >-
-  Every check and metric — where exceptions concentrate by table and part,
-  the top offenders, and full appendices.
+  Every check and measure, and the tables with the most exceptions.
 layout:
   v: 1
   title: Data-quality deep dive

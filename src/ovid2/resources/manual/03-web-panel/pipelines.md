@@ -1,154 +1,127 @@
 ---
 title: Pipelines
-summary: Saved pipeline configs, schedules and open sides — plus the pipeline packages, formatters and mappers behind them.
+summary: Saved pipelines, their schedules and what they ask for at run time — plus the packages and transforms behind them.
 audience: [user, developer]
 ---
 
-**Build → Pipelines** (`/pipelines`) has two parts: saved **pipeline
-configs** (jobs you can run or schedule) and the installed **pipeline
-packages** (the rules those jobs use).
+**Build → Pipelines** (`/pipelines`) lists the saved **pipelines** (also
+called *pipeline configs*): an input, an engine, an output, what runs in
+between, and what starts it. The code they run is in
+[**packages**](#pipeline-packages).
 
-## Saved pipeline configs
+## Saved pipelines
 
-Configs are grouped by kind (ETL, Analysis, DQ checks, Health, Copy,
-Move). Each row shows:
+Each row shows the pipeline's name over its flow (*input → engine →
+output*), what starts it and when it runs next, and whether it is enabled.
+**▶** runs it; **⋯** holds *Customize the package*, *Open in Navigator* and
+*Delete*. Click the row to open the pipeline's page, which adds its recent
+runs, all its settings, and **Edit** and **Enable** / **Disable**.
 
-- the flow, *input → engine → output*;
-- the trigger, and its last and next fire times;
-- whether it is enabled;
-- its actions: **run**, **edit**, **delete**.
-
-When a config reads one data model and writes another, its card shows
-both, for example `omop_5_3 → pcornet_7_0`.
-
-You can filter by name, CDM, input CDM (*Any input*), type, trigger and
-status.
+Search by name, or open **Filters** to choose a type, what starts it, its
+state, or the data model it reads or writes. A pipeline that reads one data
+model and writes another shows both, for example `omop_5_3 → pcornet_7_0`.
 
 ### Input CDM
 
-Every config has an **input CDM** (`input_cdm`): the data model it *reads*,
+Every pipeline has an **input CDM** (`input_cdm`): the data model it *reads*,
 as opposed to the CDM it writes. If you don't set it, the config uses the
 package's `INPUT_CDM` setting. If the package has none, the input CDM is the
-same as the CDM. To change it, open the config's **edit** page and pick from
-the *Input CDM* select. Choose *(auto)* to go back to the package's value.
+same as the CDM. To change it, open **Edit** and choose from **Reads data
+model**. The first choice goes back to the package's value.
 The assistant uses this field to find a conversion pipeline, for example
 OMOP → PCORnet.
 
-### Create a pipeline config
+### Create a pipeline
 
-Click **+ New pipeline**. The wizard has up to eight steps — the rail at
-the top shows which are done or need attention, and any step can be opened
-at any time. The right-hand flow graph (*Source → Format → Transform →
-Map → Fix → Engine → Output*) redraws as you go.
+Click **New pipeline**. The whole form is on one page:
 
-1. **Type** — name and kind.
-2. **What it runs** — for ETL, pick a template. Its **tables** are listed
-   with, for each, the formatter (YAML adapter / custom class), the source
-   files it expects, the mapper, the fix chain and assigned transforms.
-   Keep *All configured* or *Pick tables* to save a subset.
-3. **Identity** (ETL only) — every name the new package must match
-   elsewhere (HARVEST network / datamart ids, warehouse databases, Datavant
-   key), pre-filled with name-derived defaults, plus the
-   cross-configuration checks (salt keys, dictionaries, fixer references,
-   class paths).
-4. **Input** — where the pipeline reads from, chosen with the location
-   picker. For ETL, each table's file pattern is matched against the
-   chosen folder.
-5. **Engine** — any configured engine; every engine runs every package.
-6. **Output**, 7. **Automation**, 8. **Review**.
+1. **The flow at the top.** Click **Input** and **Output** to pick each
+   place, or take *Choose at run time* to be asked on every run. Choose the
+   **Engine** in the box between them. Every engine runs every package.
+2. **Basics.** The name, the **type**, and what that type runs:
 
-What step 2 asks depends on the kind:
+   | Type | You choose |
+   | --- | --- |
+   | ETL | a **template**. *Create* copies it to a package of the pipeline's own name |
+   | Analysis | an installed **package** |
+   | DQ checks | one or more **report cycles** |
+   | Health, Copy, Move | nothing more; Copy and Move ask for tables |
 
-| Kind | The form shows |
-| --- | --- |
-| ETL | an **ETL template** picker. On save, a pipeline package is scaffolded under the config's name. |
-| Analysis | a **Pipeline package** picker (existing packages only) |
-| DQ checks | an **EDC report cycle** picker |
-| Health / Copy / Move | no package picker; the name is only a label |
+3. **Schedule.** What **starts** it: only a person, a schedule, a fixed
+   interval, or new data in the input. See
+   [Scheduling](../04-running-jobs/scheduling.md).
+4. **Tables.** *All of them*, or pick some. **What runs for each table**
+   opens a list of the template's formatter, files, mapper, fixes and
+   transforms per table. When an input is chosen, it also says which of
+   those files are there.
+5. **Names to match** (ETL). The names the new package must share with other
+   places: network and datamart ids, warehouse databases, the Datavant key.
+   They are filled in for you; check that they are yours. **Other names it
+   uses** checks salts, dictionaries, fixers and class paths.
 
-Then choose:
-
-- the **Input** and **Output**: an exact location picked with the location
-  picker, or *Choose at run time*;
-- the engine, workers, tables and stages;
-- a **trigger**. See [Scheduling](../04-running-jobs/scheduling.md).
+The bar at the bottom names what is still missing. When nothing is, press
+**Create**. Workers, stages and other rare settings are on the pipeline's
+**Edit** page.
 
 > [!TIP]
-> A **watch** or **scheduled** config writes to one fixed output every
-> time. Tick **Runs may overwrite existing output data**
-> (`allow_overwrite`), or every run after the first stops at the overwrite
-> gate.
+> A pipeline that starts by itself writes to the same output every time.
+> Tick **Replace what is in the output** (`allow_overwrite`), or every run
+> after the first stops because the output is no longer empty.
 
-### Run a config with an open side
+### Run a pipeline with an open side
 
-An open row shows a storage-account picker for each open side, next to a
-**run** button:
-
-- Pick the account(s) and click **run** to submit immediately, at the
-  account root.
-- Leave a side unpicked (or click **browse…**) to fall back to the Submit
-  page with this pipeline pre-selected. There you can browse to a
-  sub-folder.
+**▶** starts the run at once when the pipeline knows its input and output.
+When a side is open, or a copy has no tables yet, a window asks for just
+that and nothing else.
 
 ## Pipeline packages
 
-**Packages** in the sidebar (`/pipeline-packages`) lists every installed
-`ovid2_pipelines.*` package. The **Pipelines** page lists saved configs only, so a
-package doesn't appear there until a config exists for it. To run a package with
-the input picked per run, save a config with both sides left open. Open a package to see:
+**Build → Packages** (`/pipeline-packages`) lists the installed
+`ovid2_pipelines.*` packages and whether a pipeline uses them. Open one to
+see:
 
-- its settings (CDM, mapper type, default database);
-- its **formatters** and **mappers**, with their adapter, sources and table;
-- its Python sources (read-only preview).
+- the **pipelines** that use it;
+- its **formatters** and **mappers**, with a check for each and **Check all**;
+- its **settings** and its **files**. Python files are shown read-only.
 
-Click **Customize** (on the package, the pipeline config or the pipeline
-row) to open the **pipeline builder** (`/pipeline-packages/<name>/builder`):
+**Customize** opens the **pipeline builder**
+(`/pipeline-packages/<name>/builder`):
 
-- the left tree lists package documents — *Name checks*, *Transform
-  assignments*, *Private transforms*, *Fixer chains*, *Settings* — and
-  every CDM table with four status dots (format · transform · map · fix);
-- picking a table draws its flow; click a stage to edit it;
-- every document has a **Form** tab (generated from its schema: transform
-  ops, mapper ops, fixers with their named arguments, formatter adapter and
-  projections, literal settings) and a **YAML** tab (CodeMirror,
-  linted live). They stay in sync; saving from the form re-serialises the
-  YAML and drops comments, the YAML tab keeps them.
+- the list on the left holds the documents of the whole package (*Names*,
+  *Transforms per table*, *Own transforms*, *Fixes per table*, *Settings*)
+  and every table of the data model, with what is set up for it;
+- choosing a table draws its flow *Format → Transform → Map → Fix*; click a
+  box to change that stage;
+- every document can be edited as a **Form** or as **YAML**. The two stay
+  the same. Saving from the form drops comments in the YAML; saving from the
+  YAML keeps them.
 
-Saves are validated on the server (schema, op parameters, the SQL
-expression allow-list, the fixer registry, CDM tables) and audited.
-Settings edits change only literal constants — computed values stay
-read-only. Custom Python formatters are shown read-only.
+A save is checked on the server first (the schema, the parameters of each
+step, the list of allowed SQL functions, the fixers, the tables of the data
+model) and recorded. In *Settings* only plain values can be changed; a value
+that Python computes is read-only, and so are formatters written in Python.
 
 ### Open in navigator
 
-Every place that shows a package links to the
-[pipeline navigator](navigator.md), opened on that package
-(`/navigator?p=<package>`):
-
-| Where | Link |
-| --- | --- |
-| Pipeline builder | **Open in navigator** button in the header |
-| Package page (`/pipeline-packages/<name>`) | **Open in navigator** button next to **Customize →** |
-| Pipelines list | the navigator icon in the row's actions |
-| Pipeline config page | **Navigator** button next to **Customize** |
+*Open in Navigator* on a pipeline, on a package and in the builder opens the
+[Navigator](navigator.md) at that package (`/navigator?p=<package>`).
 
 ### Delete a package
 
-Deleting a pipeline config on **Pipelines** removes only the config. The
-package stays installed. To remove the package itself, click **Delete
-package** on the package page or in the navigator's package panel, then
-confirm the dialog.
+Deleting a pipeline on **Pipelines** keeps its package. To remove the
+package itself, choose **⋯ → Delete** on the package's page or its row, then
+confirm.
 
 - The package folder is **moved**, not erased, to
   `$XDG_STATE_HOME/ovid2/trash/pipelines/<name>-<timestamp>/`. Restore it
   with `mv`.
-- The run configs that use the package are deleted with it. The
-  confirmation dialog lists them.
+- The pipelines that use the package are deleted with it. The question
+  names them.
 - The package disappears from the navigator and the package list
   immediately.
-- The button is shown only to users with the manage-config capability.
-  It is hidden for **template sources**: the packages every
-  *+ New pipeline* clone starts from cannot be deleted.
+- Only people with the manage-config capability see it, and never for a
+  **template source**: the packages that *New pipeline* copies from cannot
+  be deleted.
 - A package whose folder is a symlink is refused. Remove it by hand.
 
 From the command line:
@@ -172,75 +145,66 @@ set, and `400` for a template source or an unknown package.
 
 ## Transform library
 
-**Transforms** in the sidebar (`/transforms`) is the reusable transform
-library: chains ("UDFs") you create once and **assign** to tables of any
-pipeline. The left tree lists **My transforms** (yours, stored in
-`$XDG_CONFIG_HOME/ovid2/transforms/`) and **Shipped (read-only)** chains,
-plus **All ops**, the op catalogue. The concepts are in
-[Transforms library](../06-authoring/transforms.md).
+**Build → Transforms** (`/transforms`) is the reusable transform library:
+chains of steps ("UDFs") you create once and use for the tables of any
+pipeline. **My transforms** are yours, stored in
+`$XDG_CONFIG_HOME/ovid2/transforms/`; **Shipped with Ovid2** ones are
+read-only. The **Operations** tab explains every step a transform can have.
+The concepts are in [Transforms library](../06-authoring/transforms.md).
 
-Creating, saving and assigning need the manage-config capability.
+Creating, saving and using transforms in a package need the manage-config
+capability.
 
 ### 1. Create a transform
 
-1. Click **New transform** and enter a name: lower-case letters, digits
+1. Click **New transform** and give it a name: lower-case letters, digits
    and `_`, starting with a letter.
-2. The editor opens with an example `derive_column` step. Build the
-   chain on the **Form** tab (add, reorder and remove steps, fill in each
-   op's parameters) or write it on the **YAML** tab. The two tabs stay
-   in sync.
-3. Click **Save**. The chain is validated on the server first: the
-   schema, each op's parameters and the SQL allow-list.
+2. Build the **steps** as a **Form** (add, move and remove steps, fill in
+   what each needs) or as **YAML**. The two stay the same.
+3. Click **Create**. The server first checks the schema, what each step
+   needs and the list of allowed SQL functions.
 
-To customise a shipped chain, open it and click **Duplicate…**, then save
-the copy under a new name.
+To change a shipped transform, choose **Duplicate** and save the copy under
+a new name.
 
 ### 2. Test it on a sample
 
-- **Check the expressions as you type.** For `derive_column` and
-  `filter_expr`, the editor checks the expression against the allow-list
-  of row functions and shows *✓ allowed row expression* or the reason it
-  is refused. **Save** runs the full validation and lists any errors
-  under the editor.
-- **Run it on a small sample.** The library page does not run chains on
-  data. Assign the chain to a scratch copy of your pipeline (step 3),
-  then run that pipeline on a sample input with DuckDB, for example with
-  `--transformations format deduplicate transform`. Inspect the result in
-  the [Data Space](dataspace.md). See
+- **The formula is checked as you type.** For `derive_column` and
+  `filter_expr` the form says at once when a formula is not allowed, and
+  why.
+- **Run it on a small sample.** This page does not run transforms on data.
+  Use the transform in a scratch copy of your pipeline (step 3), then run
+  that pipeline on a sample input with DuckDB. Look at the result in the
+  [Data Space](dataspace.md). See
   [Test on a sample](../06-authoring/validate-and-test.md#test-on-a-sample).
 
-### 3. Assign it to a package table
+### 3. Use it for a table
 
-With a saved chain open, use the **Assign to a pipeline** panel:
+Open the transform and go to **Used in**:
 
-1. Pick the pipeline package.
-2. Pick one or more of its CDM tables, or `* (every table)`.
-3. Click **Assign**.
+1. **Use it in**: choose the package.
+2. **Tables**: choose one or more, or every table.
+3. Click **Add**.
 
-This appends the chain to the package's `transforms/assignments.yaml`.
-The status line links to the pipeline builder, opened on *Transform
-assignments*, where you can reorder or remove the assignment. The chain
-runs in the package's `transform` stage, between deduplicate and map.
-Shipped chains can be assigned as they are.
+This adds the transform to the package's `transforms/assignments.yaml`. It
+runs in the `transform` stage, between deduplicate and map. In the pipeline
+builder, *Transforms per table* changes the order or removes it. Shipped
+transforms can be used as they are.
 
 ### 4. See where it is used
 
-The same panel lists **Used by**: every *pipeline · table* the chain is
-assigned to, and the fields it writes. Each entry opens the navigator on
-that table. A chain that is not assigned anywhere shows *Not assigned to
-any pipeline yet.*
+**Used in** also lists every package and table the transform is used for.
 
 ### 5. Delete it
 
-**Delete** (in the editor's action bar) removes one of your own chains.
-Shipped chains cannot be deleted. Because assigned pipelines would fail
-on their next run, deleting a library chain needs a **human approval**
-(`transform.delete`). The first attempt shows *Awaiting human approval*
-with an approval id. Once a system admin has approved it on the
-[approvals](../07-assistant/approvals.md) API, click **Delete** again.
+**⋯ → Delete** removes one of your own transforms. Pipelines that use it
+would fail on their next run, so a second person has to agree
+(`transform.delete`): the page says that it is **waiting for approval** and
+names the request. Once a system admin has
+[approved it](../07-assistant/approvals.md), delete it again.
 
 > [!TIP]
-> Check **Used by** before you delete a chain, and remove its
-> assignments first.
+> Look at **Used in** before you delete a transform, and remove it from
+> those tables first.
 
 Authoring guide: [Authoring pipelines](../06-authoring/index.md).

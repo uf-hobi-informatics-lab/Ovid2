@@ -1,0 +1,29 @@
+# Conformance fixture — data only (tests/integration/_conformance.py).
+dataset: edc_small
+note: Metric rows on the shared edc_small dataset; checked by hand against its rows, identical on PySpark and DuckDB.
+expected:
+  columns: [source_table, metric, value_num, value_str, exception_flag]
+  rows:
+  - [CONDITION, ABSENT_FIELDS, 0.0, null, false]
+  - [DEATH, ABSENT_FIELDS, 0.0, null, false]
+  - [DEMOGRAPHIC, ABSENT_FIELDS, 0.0, null, false]
+  - [DIAGNOSIS, ABSENT_FIELDS, 0.0, null, false]
+  - [DISPENSING, ABSENT_FIELDS, 0.0, null, false]
+  - [ENCOUNTER, ABSENT_FIELDS, 0.0, null, false]
+  - [ENROLLMENT, ABSENT_FIELDS, 0.0, null, false]
+  - [EXTERNAL_MEDS, ABSENT_FIELDS, 0.0, null, false]
+  - [HARVEST, ABSENT_FIELDS, 30.0, null, true]
+  - [HASH_TOKEN, ABSENT_FIELDS, 30.0, null, true]
+  - [IMMUNIZATION, ABSENT_FIELDS, 0.0, null, false]
+  - [LAB_HISTORY, ABSENT_FIELDS, 0.0, null, false]
+  - [LAB_RESULT_CM, ABSENT_FIELDS, 0.0, null, false]
+  - [LDS_ADDRESS_HISTORY, ABSENT_FIELDS, 0.0, null, false]
+  - [MED_ADMIN, ABSENT_FIELDS, 0.0, null, false]
+  - [OBS_CLIN, ABSENT_FIELDS, 0.0, null, false]
+  - [OBS_GEN, ABSENT_FIELDS, 2.0, null, true]
+  - [PAT_RELATIONSHIP, ABSENT_FIELDS, 0.0, null, false]
+  - [PRESCRIBING, ABSENT_FIELDS, 0.0, null, false]
+  - [PROCEDURES, ABSENT_FIELDS, 0.0, null, false]
+  - [PROVIDER, ABSENT_FIELDS, 0.0, null, false]
+  - [PRO_CM, ABSENT_FIELDS, 4.0, null, true]
+  - [VITAL, ABSENT_FIELDS, 4.0, null, true]

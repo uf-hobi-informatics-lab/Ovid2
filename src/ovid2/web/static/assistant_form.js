@@ -20,7 +20,7 @@
  *                    visibility and highlights each changed field ("Changed
  *                    by Agent Ovid"). Returns the previous values (Undo).
  *   restore(before)  puts the previous values back and clears the marks.
- *   setField / isSecret / mark   shared with assistant_draft.js.
+ *   setField / isSecret / mark / rowOf   shared with assistant_draft.js.
  *
  * This file never submits a form, clicks a control or fetches anything:
  * only a person saves (test_assistant_never_submits.py).
@@ -32,6 +32,8 @@
   var SKIP_TYPES = ["hidden", "submit", "button", "reset", "image", "file", "password"];
   var NAME = /^[A-Za-z0-9_.:\[\]-]{1,80}$/;
   var CHANGED = "assistant-changed";
+  // What holds one field: its name, its "?" and its control.
+  var ROW = ".form-row, .pg-field, .pg-box--field, .field";
 
   function clean(text, max) {
     return String(text == null ? "" : text).replace(/[<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
@@ -76,7 +78,7 @@
     }
     if (!lab) lab = el.closest("label");
     if (!lab) {
-      var row = el.closest(".form-row, .field");
+      var row = el.closest(ROW);
       lab = row ? row.querySelector("label") : null;
     }
     var text = "";
@@ -87,6 +89,14 @@
       text = copy.textContent;
     }
     return clean(text || el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.name, 80);
+  }
+
+  // The field's name: the group's own for several radios or boxes (each of
+  // those is an option), else the control's.
+  function nameOf(els, kind) {
+    var group = els.length > 1 && (kind === "radio" || kind === "multi")
+      ? els[0].closest("[role=radiogroup][aria-label], [role=group][aria-label]") : null;
+    return group ? clean(group.getAttribute("aria-label"), 80) : labelOf(els[0]);
   }
 
   // Group the relevant controls by name: one entry per field.
@@ -144,7 +154,7 @@
     var fields = [];
     g.order.slice(0, MAX_FIELDS).forEach(function (name) {
       var els = g.byName[name], kind = kindOf(els), v = valueOf(els, kind);
-      var entry = { name: name, label: labelOf(els[0]), type: kind };
+      var entry = { name: name, label: nameOf(els, kind), type: kind };
       if (Array.isArray(v)) entry.value = v.slice(0, MAX_OPTIONS).map(function (x) { return clean(x, MAX_VALUE); });
       else if (typeof v === "boolean") entry.value = v;
       else entry.value = clean(v, MAX_VALUE);
@@ -254,7 +264,13 @@
     return applied;
   }
 
-  function rowOf(el) { return el.closest(".form-row, .field, tr") || null; }
+  // The part of the page that shows a field. What the panel of a flow's side
+  // holds shows in the side's box (static/flow_form.js).
+  function rowOf(el) {
+    var panel = el.closest("[data-flow-panel]");
+    if (panel) return document.querySelector('[data-flow-box="' + CSS.escape(panel.dataset.flowPanel) + '"]');
+    return el.closest(ROW + ", tr") || null;
+  }
 
   function mark(f, name) {
     Array.prototype.forEach.call(f.elements, function (el) {
@@ -267,8 +283,7 @@
       var tag = document.createElement("span");
       tag.className = CHANGED + "-tag";
       tag.textContent = "Changed by Agent Ovid";
-      var lab = row.querySelector("label");
-      (lab || row).appendChild(tag);
+      (row.querySelector(".pg-field-label, .pg-box-label") || row.querySelector("label") || row).appendChild(tag);
     });
   }
 
@@ -311,7 +326,8 @@
       if (setField(f, name, fields[name])) mark(f, name);
     });
     refreshVisibility();
-    var first = f.querySelector("." + CHANGED + ":not(.form-row)");
+    var first = Array.prototype.find.call(f.elements, function (el) { return el.classList.contains(CHANGED); });
+    first = (first && rowOf(first)) || first;
     if (first && first.scrollIntoView) {
       try { first.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* ignore */ }
     }
@@ -341,6 +357,7 @@
     setField: setField,
     isSecret: isSecret,
     mark: mark,
+    rowOf: rowOf,
     labelOf: labelOf
   };
 })();

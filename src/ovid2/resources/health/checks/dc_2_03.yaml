@@ -2,18 +2,33 @@ id: "2.03"
 name: DC 2.03
 part: part2
 edc_table: Table IIIC
-description: More than 5% of records have illogical date sequences
-operator: illogical_date
+description: >-
+  More than 5% of patients have illogical date relationships: service dates
+  before the patient's birth or after their death, procedure or diagnosis
+  dates more than 5 days before the admit date or after the discharge date of
+  the encounter, or stop dates before start dates
+operator: edc_ratio
 source_tables:
+  - DEMOGRAPHIC
+  - DEATH
   - ENCOUNTER
   - DIAGNOSIS
   - PROCEDURES
-  - DEATH
+  - VITAL
+  - LAB_RESULT_CM
+  - PRESCRIBING
+  - DISPENSING
+  - MED_ADMIN
+  - OBS_CLIN
+  - OBS_GEN
+  - IMMUNIZATION
+  - EXTERNAL_MEDS
+  - PAT_RELATIONSHIP
 params:
-  pairs:
-    - {table: ENCOUNTER, earlier: ADMIT_DATE, later: DISCHARGE_DATE}
-    - {table: DIAGNOSIS, earlier: ADMIT_DATE, later: DX_DATE}
-    - {table: PROCEDURES, earlier: ADMIT_DATE, later: PX_DATE}
+  decimals: 1
+  each:
+    rows: {d: XTBL_L3_DATE_LOGIC, s: DISTINCT_PATID_N}
+    over: {d: ENC_L3_N, t: ENCOUNTER, v: PATID, s: DISTINCT_N}
 metrics:
   - ILLOGICAL_DATE_PCT
 exception_metrics:
@@ -29,9 +44,8 @@ remediation:
     Correct with illogical_discharge_date / illogical_admit_date.
   fixers: [illogical_discharge_date, illogical_admit_date]
 doc_summary: >-
-  DC 2.03 (Table IIIC): fewer than 5% of records carry an illogical date
-  sequence (a later date preceding its earlier partner, e.g. DISCHARGE_DATE
-  before ADMIT_DATE).
+  DC 2.03 (Table IIIC): for each impossible order of two dates, the patients
+  who have it, as a share of the patients with encounters.
 doc_interpretation: >-
-  ILLOGICAL_DATE_PCT above 5% (EXCEPTION) means illogical date ordering is
-  common and should be corrected.
+  ILLOGICAL_DATE_PCT above 5% (EXCEPTION) means many patients have dates in an
+  order that cannot be right.

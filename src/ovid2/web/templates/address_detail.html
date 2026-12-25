@@ -1,68 +1,61 @@
 {% extends "base.html" %}
-{% block title %}Address &mdash; {{ name }}{% endblock %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% block title %}{{ name | location }} &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_help.html" as help %}
+{#
+  One location — an item page (rule U4): a storage account plus the exact
+  place in it, and the pipelines that read it or write to it. It is tested
+  through its storage account. A location in the old format has no account.
+#}
+{% set shown = name | location %}
+{% set where = name | location_path %}
 <section class="page">
-  <p><a href="/addresses">&larr; all addresses</a></p>
-  <h1>Address: {{ name }}</h1>
-  {% if address %}
-    {% if is_legacy %}
-      <div class="flash warning">
-        <strong>Legacy address.</strong>
-        This config predates the Connections resource. Credentials and
-        location are stored together in one file. To convert it into a
-        <a href="/connections">connection</a>-backed address, run
-        <code>ovid2 tools migrate-addresses --write</code> on the host.
-      </div>
-    {% endif %}
-    <p>
-      <a href="/addresses/{{ name }}/edit" class="button primary small">Edit</a>
-      {% if address.connection %}
-        <form action="/connections/{{ address.connection }}/test" method="post" style="display: inline;">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="button small"
-                  title="Probe the '{{ address.connection }}' connection this address views.">
-            Test underlying connection
-          </button>
-        </form>
+  {% call page.header(shown, parent="Locations", parent_url="/addresses", item=True) %}
+    {% if address %}
+    {% call page.menu("More for " ~ shown, item=name) %}
+      {% if address.connection and has_cap(request, "view_pipeline_data") %}
+      {{ page.menu_link("Browse in Data Space", "/dataspace" ~ (where | urlencode), "folder-open") }}
       {% endif %}
-      <form action="/addresses/{{ name }}/delete" method="post" style="display: inline;"
-            onsubmit="return confirm('Delete address {{ name }}?')">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="button danger small">Delete</button>
-      </form>
-    </p>
-    <dl class="detail">
-      <dt>Type</dt><dd>{{ address.src_name }}</dd>
-      <dt>Path</dt><dd class="mono">{{ address.path }}</dd>
-      {% if address.connection %}
-        <dt>Connection</dt>
-        <dd class="mono">
-          <a href="/connections/{{ address.connection }}">{{ address.connection }}</a>
-        </dd>
-      {% endif %}
-    </dl>
-    {% if address.connection and address.location %}
-      <h2>Location {% call help.tip_block() %}Location fields are non-sensitive by design &mdash; every credential lives on the connection.{% endcall %}</h2>
-      <table class="kv-table">
-        <tbody>
-          {% for key, value in address.location.items() %}
-            <tr><th class="mono">{{ key }}</th><td class="mono">{{ value }}</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    {% else %}
-      <h2>Arguments {% call help.tip_block() %}Sensitive keys are masked with <code>***</code>. Editing preserves masked values unless you replace them.{% endcall %}</h2>
-      <table class="kv-table">
-        <tbody>
-          {% for key, value in address.src_args.items() %}
-            <tr><th class="mono">{{ key }}</th><td class="mono">{{ value }}</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      {{ page.menu_post("Delete", "/addresses/" ~ name ~ "/delete", "trash",
+                        confirm="Delete location " ~ shown ~ "?", danger=True) }}
+    {% endcall %}
+    <a href="/addresses/{{ name }}/edit" class="button">{{ icons.icon("edit", size=16) }} Edit</a>
+    {% if address.connection %}{{ page.post_button("Test", "/connections/" ~ address.connection ~ "/test", "activity", busy="Testing…") }}{% endif %}
     {% endif %}
+  {% endcall %}
+  {% if not address %}
+  <p class="empty">There is no location with this name.</p>
   {% else %}
-    <p class="empty">Address config <code>{{ name }}</code> not found in any search path.</p>
+  {% if is_legacy %}
+  <p class="flash warning" role="status">This location is in the old format: its credentials are in the same file. To convert it, run <code>ovid2 tools migrate-addresses --write</code> on the server.</p>
+  {% endif %}
+
+  {% call page.facts() %}
+    {% if address.connection %}
+    {% call page.fact("Storage account") %}<a href="/connections/{{ address.connection }}">{{ address.connection }}</a>{% endcall %}
+    {{ page.fact("Where", where) }}
+    {% endif %}
+    {{ page.fact("Type", address.src_name | type_name) }}
+  {% endcall %}
+
+  {% call page.section("Pipelines that use it") %}
+    {% if pipelines %}
+    {% call page.lines("Pipelines that use it") %}
+      {% for p in pipelines %}
+      {{ page.line(p.name, "/pipelines/" ~ p.name,
+                   facts=("Input and output" if p.input_address == p.output_address else "Input" if p.input_address == name else "Output", p | starts),
+                   badge=page.badge("Enabled", "is-on") if p.enabled else page.badge("Disabled", "is-off")) }}
+      {% endfor %}
+    {% endcall %}
+    {% else %}
+    <p class="pg-none">No pipeline uses it yet.</p>
+    {% endif %}
+  {% endcall %}
+
+  {% call page.section("Settings") %}
+    {{ page.settings(address.location if address.connection else address.src_args, fields, more=[("File", address.path)]) }}
+  {% endcall %}
   {% endif %}
 </section>
 {% endblock %}

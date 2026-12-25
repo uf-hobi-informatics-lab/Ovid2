@@ -1,11 +1,13 @@
 {#- Shared sidebar: search box + numbered chapter list. The current
     chapter is expanded to show its pages. -#}
-<aside class="om-side" aria-label="Manual chapters">
+<aside class="om-side{{ ' card card--lite' if surface.name == 'web' }}" aria-label="Manual chapters">
   <div class="om-side-inner">
+    {% if surface.name != "web" %}
     <a class="om-brand" href="{{ surface.home_url() }}">
       <span class="om-brand-mark">Ovid<span class="om-accent">2</span></span>
       <span class="om-brand-sub">Manual</span>
     </a>
+    {% endif %}
     <div class="om-search" data-om-search>
       <label class="om-visually-hidden" for="om-search-input">Search the manual</label>
       <input id="om-search-input" class="om-search-input" type="search"

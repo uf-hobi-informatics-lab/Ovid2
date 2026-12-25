@@ -10,13 +10,14 @@ audience: [user, researcher]
 
 ## Navigating
 
-- **Left: the tree.** Storage accounts, either grouped by storage type
-  (*By type*) or flat (*A–Z*). Use the sort button to flip the order,
-  ⊞ / ⊟ to expand or collapse every group, and the filter box to narrow
-  the list. Folders, databases and schemas load as you expand them.
-- **Right: the view.** The root shows account cards. A folder or schema
-  shows a sortable listing (name, kind, size, rows, last modified). A table
-  or data file opens the **table detail**.
+- **Left: the tree.** Storage accounts, **By type** or **By name**. The
+  buttons next to that turn the order around, and open or close everything;
+  the search box narrows the tree. Folders, databases and schemas load as
+  you open them.
+- **Right: what you chose.** At the top, all storage accounts. For a folder
+  or schema, what is in it, with its kind, size, rows and last change; the
+  search box above looks only in there. For a table or data file, its
+  columns and rows.
 - **The URL follows the selection** (`/dataspace/<account>/<path…>`), so
   you can bookmark or share any view, and Back works.
 
@@ -24,7 +25,7 @@ audience: [user, researcher]
 
 | Shows | Comes from (never a full scan) |
 | --- | --- |
-| Rows | warehouse statistics, Parquet footers, or a CSV estimate from the first MiB (marked *estimate*). Click **Count rows** for an exact count. |
+| Rows | warehouse statistics, Parquet footers, or a CSV estimate from the first MiB (marked *Rows, estimated*). Click **Count rows** for an exact count. |
 | Fields | `INFORMATION_SCHEMA`, JDBC metadata, the Parquet schema, or the CSV header with types inferred from the first 200 rows |
 | Size, modified, created | catalogue views, object metadata, file `stat` |
 | Part files, delimiter | Spark `<table>.csv/` directories, delimiter sniffing |
@@ -32,7 +33,7 @@ audience: [user, researcher]
 Tabs:
 
 - **Fields**.
-- **Sample data** (25, 100 or 500 rows).
+- **Sample rows** (25, 100 or 500).
 - **Definition**, for databases. This is the DDL: Snowflake `GET_DDL`,
   Databricks `SHOW CREATE TABLE`, or a reconstruction for Postgres, SQL
   Server and Access.

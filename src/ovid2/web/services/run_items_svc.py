@@ -69,8 +69,18 @@ ITEM_CHECK = "check"
 #: them (it filters on its own item kind).
 ITEM_STAGE = "stage"
 
+#: Item statuses that end an item (``TERMINAL_ITEM`` in display/run/panel.js).
 _TERMINAL = frozenset(
-    {"completed", "failed", "skipped", "passed", "exception", "error", "cancelled"}
+    {
+        "completed",
+        "failed",
+        "skipped",
+        "passed",
+        "exception",
+        "error",
+        "not_applicable",
+        "cancelled",
+    }
 )
 #: Item statuses that are still open (their clock would keep ticking).
 _OPEN = frozenset({"running", "waiting"})

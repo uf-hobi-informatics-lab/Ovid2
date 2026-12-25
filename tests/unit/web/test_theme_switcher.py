@@ -173,7 +173,6 @@ _DECORATIONS = {
         ".card h2::after",
         ".kpi::after",
         ".flash::before",
-        ".cooking-now .cooking-now-label::before",
         ".live-banner::before",
         ".site-footer::before",
         "body.login-body::before",
@@ -190,7 +189,6 @@ _DECORATIONS = {
         ".card h2::after",
         ".kpi::before",
         ".flash::before",
-        ".cooking-now .cooking-now-label::before",
         ".live-banner::before",
         ".site-footer::before",
         "body.login-body::before",
@@ -271,7 +269,7 @@ def test_theme_animations_have_reduced_motion_off_switch(web_client: object) -> 
 
     body = web_client.get("/static/ovid2.css").text  # type: ignore[attr-defined]
     start = body.index("15.z  Reduced motion")
-    block = body[start : body.index("Flow graph", start)]
+    block = body[start : body.index("What a pipeline package holds", start)]
     for slug in ("data-factory", "dune"):
         layer_start = body.index(f" * 15.{slug} ")
         layer = body[layer_start : body.index("/* ---", layer_start + 10)]
@@ -284,14 +282,14 @@ def test_theme_animations_have_reduced_motion_off_switch(web_client: object) -> 
 
 
 @pytest.mark.unit
-def test_data_factory_is_the_default_theme(web_client: object) -> None:
-    """Without a saved theme, both pre-paint and theme.js fall back to Data Factory."""
+def test_clinical_is_the_default_theme(web_client: object) -> None:
+    """Without a saved theme, both pre-paint and theme.js fall back to Clinical."""
     page = web_client.get("/").text  # type: ignore[attr-defined]
     prepaint = page[page.index("window.OVID2_APPEARANCE") : page.index("/static/ovid2.css")]
-    assert 'slug = "data-factory";' in prepaint
+    assert 'slug = "clinical";' in prepaint
     assert "prefers-color-scheme" not in prepaint
     js = web_client.get("/static/theme.js").text  # type: ignore[attr-defined]
-    assert 'var DEFAULT_THEME = "data-factory";' in js
+    assert 'var DEFAULT_THEME = "clinical";' in js
     assert "return DEFAULT_THEME;" in js
 
 

@@ -1,10 +1,11 @@
 {#- Manual landing page: hero, audience paths, numbered chapter index. -#}
 <div class="om-shell">
-<div class="om om-home" data-om data-om-root="{{ surface.root }}" data-om-search-url="{{ surface.search_url() }}" data-om-suffix="{{ surface.suffix }}">
+<div class="om om-home{{ ' om-web' if surface.name == 'web' }}" data-om data-om-root="{{ surface.root }}" data-om-search-url="{{ surface.search_url() }}" data-om-suffix="{{ surface.suffix }}">
   {% include "_sidebar.html" %}
 
-  <article class="om-article" id="om-article">
+  <article class="om-article{{ ' card' if surface.name == 'web' }}" id="om-article">
     <header class="om-hero">
+      {% if surface.name != "web" %}
       <pre class="om-ascii" aria-hidden="true">
  ██████  ██    ██ ██ ██████  ██████
 ██    ██ ██    ██ ██ ██   ██      ██
@@ -12,6 +13,7 @@
 ██    ██  ██  ██  ██ ██   ██ ██
  ██████    ████   ██ ██████  ███████</pre>
       <h1>{{ manual.title }}</h1>
+      {% endif %}
       {% if manual.tagline %}<p class="om-lead">{{ manual.tagline|md_inline }}</p>{% endif %}
     </header>
 

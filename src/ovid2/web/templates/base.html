@@ -26,7 +26,7 @@
   stylesheet loads, so dark-mode users never see a flash of light.
 #}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-display-tz="{{ panel_tz() }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -50,6 +50,9 @@
      * above. */
     (function () {
       var root = document.documentElement;
+      /* Parts that need a script to open are closed before first paint
+       * (``.js``); without JavaScript they stay open. */
+      root.classList.add("js");
       try {
         /* Right tools panel open state (all viewports; on mobile the
          * panel overlays rather than shrinking main — handled in CSS). */
@@ -98,7 +101,9 @@
   <script src="/static/ovid_mark_status.js" defer></script>
   <script src="/static/help_tip.js" defer></script>
   <script src="/static/field_visibility.js" defer></script>
+  <script src="/static/words.js" defer></script>
   <script src="/static/url_filter.js" defer></script>
+  <script src="/static/menus.js" defer></script>
   <script src="/static/workspace_switcher.js" defer></script>
   <script src="/static/fullscreen.js" defer></script>
   <script src="/static/busy_button.js" defer></script>
@@ -108,6 +113,7 @@
      bootstraps. #}
   <script src="/static/vendor/d3.v7.min.js" defer></script>
   <script src="/static/live.js" type="module"></script>
+  <script src="/static/form_page.js" type="module"></script>
 </head>
 <body hx-headers='{"X-CSRF-Token": "{{ csrf_token() }}"}'>
   {% import "_icons.html" as icons %}

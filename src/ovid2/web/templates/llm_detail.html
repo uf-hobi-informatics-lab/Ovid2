@@ -1,59 +1,39 @@
 {% extends "base.html" %}
-{% block title %}LLM {{ llm.name }} &mdash; Ovid2{% endblock %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% block title %}{{ llm.name }} &mdash; Ovid2{% endblock %}
 {% block content %}
+{#
+  One LLM — an item page (rule U4): facts and settings. The key is named,
+  never shown. Which model answers is set under "Routing" on the list page.
+#}
+{% set in_use = llm.name in (routing.general, routing.system1) %}
 <section class="page">
-  <p><a href="/llms">&larr; all LLMs</a></p>
-  <h1>LLM: <span class="mono">{{ llm.name }}</span>
-    {% if routing.general == llm.name %}<span class="badge severity-ok">general</span>{% endif %}
-    {% if routing.system1 == llm.name %}<span class="badge severity-ok">system 1</span>{% endif %}
-  </h1>
+  {% call page.header(llm.name, parent="LLMs", parent_url="/llms", item=True,
+                      badge=page.badge("In use", "is-on") if in_use else page.badge("Not used", "is-off", {"title": "Choose it under Routing on the LLMs page"})) %}
+    {% call page.menu("More for " ~ llm.name, item=llm.name) %}
+      {{ page.menu_link("Routing", "/llms#routing", "zap") }}
+      {{ page.menu_post("Delete", "/llms/" ~ llm.name ~ "/delete", "trash",
+                        confirm="Delete LLM " ~ llm.name ~ "?", danger=True) }}
+    {% endcall %}
+    <a href="/llms/{{ llm.name }}/edit" class="button">{{ icons.icon("edit", size=16) }} Edit</a>
+    {{ page.post_button("Test", "/llms/" ~ llm.name ~ "/test", "activity", busy="Testing…") }}
+  {% endcall %}
+  {% if test_result %}{{ page.tested(test_result) }}{% endif %}
 
-  {% if flash %}<div class="flash ok">{{ flash }}</div>{% endif %}
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  {% call page.facts() %}
+    {{ page.fact("Type", llm.provider | type_name) }}
+    {{ page.fact("Role", "System 1" if llm.role == "system1" else "General") }}
+    {{ page.fact("Model", llm.model or "Not chosen") }}
+    {% call page.fact("Secret") %}{% if llm.secret_ref %}<a href="/secrets/{{ llm.secret_ref }}/edit">{{ llm.secret_ref }}</a>{% else %}None{% endif %}{% endcall %}
+  {% endcall %}
 
-  <table class="kv-table">
-    <tbody>
-      <tr><th>Role</th><td>{{ 'System 1 (decisions)' if llm.role == 'system1' else 'General' }}</td></tr>
-      <tr><th>Provider</th><td>{{ llm.provider }}</td></tr>
-      <tr><th>Model</th><td class="mono">{{ llm.model or '—' }}</td></tr>
-      <tr><th>Endpoint</th><td class="mono small">{{ llm.base_url or '—' }}</td></tr>
-      <tr><th>Secret ref</th><td class="mono">{{ llm.secret_ref or '(none)' }}</td></tr>
-      <tr><th>Path</th><td class="mono small">{{ llm.path }}</td></tr>
-    </tbody>
-  </table>
+  {% call page.section("Settings") %}
+    {{ page.settings(llm.args, fields, llm.secrets, more=[("File", llm.path)]) }}
+  {% endcall %}
 
-  <h2>Settings</h2>
-  <table class="kv-table">
-    <tbody>
-      {% for k, v in llm.args.items() %}
-        <tr><td class="mono">{{ k }}</td><td class="mono small">{{ v }}</td></tr>
-      {% endfor %}
-      {% for k, v in llm.secrets.items() %}
-        <tr><td class="mono">{{ k }}</td><td class="mono small">{{ v }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-
-  <div class="page-actions">
-    <a href="/llms/{{ llm.name }}/edit" class="button primary">Edit</a>
-    <form action="/llms/{{ llm.name }}/test" method="post" style="display: inline;">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="button">Test connection</button>
-    </form>
-  </div>
-
-  {% if test_result %}
-    <h2>Test result</h2>
-    <div class="flash {% if test_result.ok %}ok{% else %}error{% endif %}">
-      <strong>{{ test_result.code }}</strong>: {{ test_result.message }}
-    </div>
-    {% if test_result.detail %}
-      <table class="kv-table"><tbody>
-        {% for k, v in test_result.detail.items() %}
-          <tr><td class="mono">{{ k }}</td><td class="mono small">{{ v }}</td></tr>
-        {% endfor %}
-      </tbody></table>
-    {% endif %}
+  {% if test_result and test_result.detail %}
+  {% call page.section("Test result") %}{{ page.settings(test_result.detail) }}{% endcall %}
   {% endif %}
 </section>
 {% endblock %}

@@ -26,6 +26,7 @@ from typing import Any
 
 from ovid2.config import llms as _llms
 from ovid2.web import db as web_db
+from ovid2.web import words
 from ovid2.web.models import (
     LlmDetail,
     LlmFieldSpec,
@@ -56,12 +57,8 @@ class LlmError(ValueError):
 
 
 def _validate_name(name: str) -> None:
-    if not name:
-        raise LlmError("LLM connection name is required.")
-    if not all(c.isalnum() or c in "-_." for c in name):
-        raise LlmError(f"Invalid name '{name}'. Use letters, digits, '-', '_', '.' only.")
-    if name.startswith(".") or name.endswith(_SAMPLE_SUFFIX):
-        raise LlmError(f"Name '{name}' is reserved.")
+    if problem := words.name_problem(name, "LLM", sample_suffix=_SAMPLE_SUFFIX):
+        raise LlmError(problem)
 
 
 def _hash(payload: dict[str, Any]) -> str:
@@ -95,7 +92,7 @@ def _validate_against_spec(provider: str, args: dict[str, Any], secrets: dict[st
     known_secrets = {f["name"] for f in spec["secrets"]}
     for f in spec["args"]:
         if f.get("required") and not str(args.get(f["name"]) or "").strip():
-            raise LlmError(f"'{provider}' LLMs require the '{f['name']}' argument.")
+            raise LlmError(words.missing_text(f["name"]))
     misplaced = sorted(set(args) & known_secrets)
     if misplaced:
         raise LlmError(f"Fields {misplaced} are secrets; send them under 'secrets'.")
@@ -107,7 +104,9 @@ def _validate_against_spec(provider: str, args: dict[str, Any], secrets: dict[st
         raise LlmError(f"Unknown secrets {unknown_s} for '{provider}'.")
     base_url = str(args.get("base_url") or "")
     if base_url and not base_url.startswith(("https://", "http://")):
-        raise LlmError("base_url must start with https:// (or http:// for local endpoints).")
+        raise LlmError(
+            f"{words.label('base_url')} must start with https:// (or http:// on this server)."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -202,11 +201,11 @@ def write_llm(
     existing_raw: dict[str, Any] | None = None
     if existing_path is not None:
         if create_only:
-            raise LlmError(f"LLM connection '{name}' already exists.")
+            raise LlmError(f"An LLM called '{name}' already exists.")
         try:
             existing_raw = _read_raw(existing_path)
         except (OSError, json.JSONDecodeError, LlmError) as exc:
-            raise LlmError(f"Existing config is not readable: {exc}") from exc
+            raise LlmError(f"The settings saved for this LLM cannot be read: {exc}") from exc
 
     secret_ref = str(payload.secret_ref or (existing_raw or {}).get("secret_ref") or f"llm_{name}")
     required_secrets = [
@@ -217,9 +216,9 @@ def write_llm(
         try:
             secrets_svc.write_secret(secret_ref, SecretWrite(values=secrets), actor=actor)
         except secrets_svc.SecretError as exc:
-            raise LlmError(f"Secret write failed: {exc}") from exc
+            raise LlmError(f"The secret was not saved. {exc}") from exc
     elif required_secrets and secrets_svc.get_secret(secret_ref) is None:
-        raise LlmError(f"'{provider}' LLMs require: {required_secrets}.")
+        raise LlmError(" ".join(words.missing_text(key) for key in required_secrets))
 
     doc: dict[str, Any] = {"provider": provider, "role": role, "args": args}
     if secrets or secrets_svc.get_secret(secret_ref) is not None:
@@ -257,9 +256,9 @@ def _references(name: str) -> list[str]:
     llm = settings_svc.get_settings().llm
     refs = []
     if llm.general == name:
-        refs.append("settings.llm.general")
+        refs.append("the general model of Agent Ovid")
     if llm.system1 == name:
-        refs.append("settings.llm.system1")
+        refs.append("System 1 of Agent Ovid")
     return refs
 
 
@@ -268,10 +267,13 @@ def delete_llm(name: str, *, actor: str = "web") -> WriteResult:
     _validate_name(name)
     target = _llms.llms_dir() / f"{name}.json"
     if not target.is_file():
-        raise LlmError(f"LLM connection '{name}' not found under {_llms.llms_dir()}.")
+        raise LlmError(f"There is no LLM called '{name}' in {_llms.llms_dir()}.")
     refs = _references(name)
     if refs:
-        raise LlmError(f"LLM '{name}' is in use by {', '.join(refs)}. Change the routing first.")
+        raise LlmError(
+            f"LLM '{name}' is still in use: {', '.join(refs)}. "
+            "Choose another LLM there first, then delete it."
+        )
     try:
         before = _hash(_read_raw(target))
     except (OSError, json.JSONDecodeError, LlmError):
@@ -296,7 +298,7 @@ def delete_llm(name: str, *, actor: str = "web") -> WriteResult:
 def test_llm(name: str) -> LlmTestReport:
     """Probe an LLM connection in an executor subprocess."""
     if _llms.locate_llm(name) is None:
-        raise LlmError(f"LLM connection '{name}' not found.")
+        raise LlmError(f"There is no LLM called '{name}'.")
     try:
         result = llm_exec.run_probe(name, timeout=TEST_TIMEOUT_SECONDS)
     except llm_exec.ExecError as exc:

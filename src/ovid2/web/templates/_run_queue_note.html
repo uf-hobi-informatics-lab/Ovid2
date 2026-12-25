@@ -1,6 +1,10 @@
-{# Inline text for the queued-job note (no wrapper). Context: queue (dict|None). #}
+{# What a queued run is waiting for (no wrapper). Context: queue (dict | None). #}
 {%- set _r = queue.running if queue else 0 -%}
 {%- set _a = queue.ahead if queue else 0 -%}
-queued
-{%- if _r or _a %} — waiting for {% if _r %}{{ _r }} running job{{ "s" if _r != 1 else "" }}{% endif %}{% if _r and _a %} + {% endif %}{% if _a %}{{ _a }} queued ahead{% endif %}
-{%- else %} — starting…{% endif -%}
+{%- if _r -%}
+Waiting for {{ _r }} run{{ "s" if _r != 1 }} to finish{% if _a %}, with {{ _a }} more queued before it{% endif %}.
+{%- elif _a -%}
+Waiting for {{ _a }} run{{ "s" if _a != 1 }} queued before it.
+{%- else -%}
+Queued. It starts as soon as a worker picks it up.
+{%- endif -%}

@@ -1,70 +1,42 @@
 {% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% import "_cards.html" as cards with context %}
 {% block title %}Workspaces &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_icons.html" as icons %}
-{% import "_help.html" as help %}
-{% import "_cards.html" as cards with context %}
-{% import "_form.html" as form with context %}
-{#
-  Workspaces index — tile cards (U4) plus the create form as a standard
-  form section (U4 form skeleton).
-#}
-{% set ws_tip %}A workspace is a shared space for a team. Its members see the same pipelines, workflows, jobs, runs, reports, connections, addresses, secrets, engines, LLM connections, transform library and pipeline packages; nothing is visible across workspaces. What a member may do inside a workspace is still their own role. Every existing item lives in <code>default</code>.{% endset %}
-<section class="page pl-page">
-  {% call cards.header("Workspaces", new_url="#new-workspace", new_label="New workspace",
-                       help_text=ws_tip, help_label="What is a workspace?") %}{% endcall %}
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
-  {% if notice %}<div class="flash">{{ notice }}</div>{% endif %}
-
-  {{ cards.stats([
-    {"icon": "layers", "value": workspaces | length, "label": "workspaces", "tone": "total"},
-    {"icon": "users", "value": workspaces | sum(attribute="member_count"), "label": "memberships"},
-  ] + ([{"icon": "history", "value": archived_count, "label": "archived", "tone": "auto"}] if archived_count else []),
-  label="Workspace summary") }}
+{# Workspaces — a list page (rule U4). A row opens the workspace's members. #}
+{% set what %}
+  A <strong>workspace</strong> is a team's own space. Its members see the same
+  pipelines, workflows, runs, reports, storage, secrets, engines and packages,
+  and nothing of any other workspace. What a member may do there is still
+  their own role. Everything made before workspaces is in <code>default</code>.
+{% endset %}
+<section class="page">
+  {% call cards.header("Workspaces", new_url="/workspaces/new", new_label="New workspace",
+                       help_text=what, help_label="What is a workspace?") %}{% endcall %}
 
   {% if workspaces %}
-    <div class="pl-grid pl-grid--tiles">
+    {% call cards.bar(workspaces | length | plural("workspace"), placeholder="Search workspaces") %}
+      {% if archived_count %}
+      <a class="button" href="{{ '/workspaces' if show_archived else '/workspaces?show_archived=true' }}">{{ "Hide" if show_archived else "Show" }} archived ({{ archived_count }})</a>
+      {% endif %}
+    {% endcall %}
+    {% call cards.rows("Workspaces") %}
       {% for w in workspaces %}
-        {% set current = w.workspace_id == active_workspace %}
-        {% call cards.card(w.display_name, href="/workspaces/" ~ w.workspace_id, icon="layers", sub=w.workspace_id,
-                           pill="current" if current else w.status, pill_cls="is-ok" if current else "",
-                           tone="off" if w.status == "archived" else "", attrs='data-workspace-row="' ~ w.workspace_id ~ '"') %}
-          <div class="pl-flow" aria-label="Workspace {{ w.display_name }}">
-            {{ cards.node("users", w.member_count ~ " member" ~ ("" if w.member_count == 1 else "s"), primary=True) }}
-            {{ cards.link() }}
-            {{ cards.node("activity", w.status, title="Status") }}
-          </div>
-          <footer class="pl-card-foot">
-            <span class="pl-next small">{{ icons.icon("clock", size=13) }} {{ w.created_at | localtime }}</span>
-            <div class="row-actions pl-actions">
-              <a href="/workspaces/{{ w.workspace_id }}" class="icon-button" title="Manage members" aria-label="Manage {{ w.display_name }}">{{ icons.icon("users", size=15) }}</a>
-            </div>
-          </footer>
+        {% set state %}
+          {%- if w.status == "archived" %}{{ page.badge("Archived", "is-off") }}
+          {%- elif w.workspace_id == active_workspace %}{{ page.badge("Current", "is-on") }}{% endif -%}
+        {% endset %}
+        {% call cards.row(w.display_name, href="/workspaces/" ~ w.workspace_id, sub=w.description or w.workspace_id,
+                          meta=(w.member_count | plural("member")) ~ ", made " ~ (w.created_at | when | in_sentence),
+                          badge=state, attrs={"data-workspace-row": w.workspace_id}) %}
+          <a href="/workspaces/{{ w.workspace_id }}" class="icon-button" title="Members"
+             aria-label="Members of {{ w.display_name }}">{{ icons.icon("users", size=18) }}</a>
         {% endcall %}
       {% endfor %}
-    </div>
-  {% else %}
-    {{ cards.empty("No workspaces yet", art=("users", "layers", "package")) }}
-  {% endif %}
-  {% if archived_count %}
-    <p class="small">
-      {% if show_archived %}<a href="/workspaces">Hide archived</a>{% else %}<a href="/workspaces?show_archived=true">Show {{ archived_count }} archived</a>{% endif %}
-    </p>
-  {% endif %}
-
-  {% set new_tip %}The slug is permanent (it names the workspace's folder and is what API / MCP callers send in the <code>X-Ovid2-Workspace</code> header); the name can be changed later. Add members on the next page.{% endset %}
-  <form data-assistant-form="off" action="/workspaces" method="post" class="edit-form" id="new-workspace">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {% call form.section("New workspace", help_text=new_tip, icon="plus") %}
-      <div class="form-row"><label for="ws-name">Name</label>
-        <input id="ws-name" type="text" name="display_name" required maxlength="80" autocomplete="off"></div>
-      <div class="form-row"><label for="ws-slug">Slug</label>
-        <input id="ws-slug" type="text" name="workspace_id" required minlength="2" maxlength="40"
-               pattern="[a-z0-9][a-z0-9_-]{1,39}" autocomplete="off" spellcheck="false" data-allow-new></div>
-      <div class="form-row"><label for="ws-desc">Description</label>
-        <input id="ws-desc" type="text" name="description" maxlength="500" autocomplete="off"></div>
-      {% call form.actions("Create workspace") %}{% endcall %}
     {% endcall %}
-  </form>
+  {% else %}
+    {{ cards.empty("No workspaces yet", new_url="/workspaces/new", new_label="New workspace") }}
+  {% endif %}
 </section>
 {% endblock %}

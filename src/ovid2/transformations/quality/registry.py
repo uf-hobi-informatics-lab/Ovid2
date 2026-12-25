@@ -94,6 +94,8 @@ class CheckPackage:
     checks: tuple[str, ...]
     description: str = ""
     pack: str = ""
+    #: Characterization saved with a run of the whole package ("" = none).
+    characterization: str = ""
 
 
 def _package_from_dict(raw: dict[str, Any], *, pack: str = "") -> CheckPackage:
@@ -105,6 +107,7 @@ def _package_from_dict(raw: dict[str, Any], *, pack: str = "") -> CheckPackage:
         checks=tuple(str(c) for c in raw["checks"]),
         description=str(raw.get("description", "")),
         pack=pack,
+        characterization=str(raw.get("characterization", "")),
     )
 
 
@@ -229,6 +232,20 @@ def latest_package() -> str | None:
     return pkgs[0].id if pkgs else None
 
 
+def characterization_of(specs: list[CheckSpec]) -> str | None:
+    """Return the characterization a selection of checks saves, or ``None``.
+
+    A run saves one when it covers every enabled check of a package that
+    names one; a run of a few checks computes only the numbers it needs.
+    """
+    chosen = {spec.id for spec in specs}
+    enabled = {spec.id for spec in load_all_specs() if spec.enabled}
+    for package in load_all_packages():
+        if package.characterization and enabled.intersection(package.checks) <= chosen:
+            return package.characterization
+    return None
+
+
 def select_specs(
     *,
     parts: list[str] | None = None,
@@ -303,6 +320,7 @@ __all__ = [
     "SEVERITIES",
     "CheckPackage",
     "CheckSpec",
+    "characterization_of",
     "clear_cache",
     "get_package",
     "get_spec",

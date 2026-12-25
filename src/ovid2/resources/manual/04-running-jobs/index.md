@@ -25,8 +25,8 @@ tables, stages, engine and workers. Choose whichever suits you.
 
 ### Web
 
-Use **Run → Run a pipeline**, or click **run** on a saved pipeline. See
-[Submit](../03-web-panel/submit.md).
+Use **Run → Run a pipeline**, or press ▶ on a saved pipeline. See
+[Run a pipeline](../03-web-panel/submit.md).
 
 ### CLI
 

@@ -60,17 +60,20 @@ def test_create_draft_api_and_run_page(web_client: object, draft_env: str) -> No
     page = web_client.get(f"/runs/{body['instance_id']}")  # type: ignore[attr-defined]
     assert page.status_code == 200
     text = page.text
-    # Breathing ▶ launch control + discard + populated run details.
+    # The Run button, Discard beside it, the notice and the run's details.
     assert 'data-action="launch"' in text
-    assert "run-ready" in text
+    assert "This run is a draft: nothing has started yet. Check it, then press Run." in text
     assert f"/jobs/{body['job_id']}/launch" in text
     assert f"/jobs/{body['job_id']}/discard" in text
     assert 'data-status="draft"' in text
-    assert "dq_checks" in text and "dcq_v7_03" in text
+    assert "DQ checks" in text and "dcq_v7_03" in text
     # No cancel/stop control for a draft.
     assert 'data-action="cancel"' not in text
-    # Listed as DRAFT in the Jobs list.
     assert "status-draft" in text
+    # The list of runs calls it a draft too.
+    listed = web_client.get("/runs").text  # type: ignore[attr-defined]
+    row = listed.split(f'data-run-row="{body["instance_id"]}"', 1)[1].split("</li>", 1)[0]
+    assert ">Draft</span>" in row
 
 
 @pytest.mark.unit
@@ -111,7 +114,7 @@ def test_discard_api_and_html(web_client: object, draft_env: str) -> None:
     assert web_client.get(f"/api/v1/jobs/{a['job_id']}").status_code == 404  # type: ignore[attr-defined]
     b = web_client.post("/api/v1/job-drafts", json=_draft_payload(draft_env)).json()  # type: ignore[attr-defined]
     r = web_client.post(f"/jobs/{b['job_id']}/discard", follow_redirects=False)  # type: ignore[attr-defined]
-    assert r.status_code == 303 and r.headers["location"] == "/runs"
+    assert r.status_code == 303 and r.headers["location"].startswith("/runs?flash=")
 
 
 @pytest.mark.unit
@@ -149,7 +152,8 @@ def test_run_pipeline_config_binds_open_sides_and_drafts(
     )
 
     open_run = web_client.post("/api/v1/pipelines/DCX/run", json={})  # type: ignore[attr-defined]
-    assert open_run.status_code == 400 and "open" in open_run.json()["detail"]
+    assert open_run.status_code == 400
+    assert "Choose the input for this run" in open_run.json()["detail"]
 
     resp = web_client.post(
         "/api/v1/pipelines/DCX/run",

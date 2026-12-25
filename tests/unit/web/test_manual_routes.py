@@ -20,7 +20,7 @@ def test_manual_page_and_chapter_redirect(web_client: object) -> None:
     page = web_client.get("/manual/02-concepts/storage")  # type: ignore[attr-defined]
     assert page.status_code == 200
     assert 'href="/manual/02-concepts/dataspace"' in page.text or "/manual/" in page.text
-    assert 'class="om-toc"' in page.text
+    assert 'class="om-toc ' in page.text
     redirect = web_client.get(  # type: ignore[attr-defined]
         "/manual/02-concepts", follow_redirects=False
     )

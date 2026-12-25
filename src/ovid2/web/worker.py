@@ -636,6 +636,8 @@ class Worker:
         prev = job.extra_args.get("prev_input_address")
         if prev:
             argv.extend(["--prev_input_address", str(prev)])
+        if job.extra_args.get("as_of"):
+            argv.extend(["--as_of", str(job.extra_args["as_of"])])
         engine = str(job.extra_args.get("engine") or "pyspark")
         argv.extend(["--engine", engine])
         workers = int(job.extra_args.get("workers") or 25)

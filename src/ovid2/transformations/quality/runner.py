@@ -9,6 +9,8 @@ produces:
 2. A lazy metric-row DataFrame in the canonical ``DCQ_RESULTS`` shape, ready
    to be written to the output storage account as a durable, queryable
    ``dcq_results`` table.
+3. For a run of a whole EDC package, the characterization behind the checks:
+   the ``dcq_characterization`` table and the numbers the EDC report prints.
 
 Unlike :func:`ovid2.core.pipeline.run_pipeline` (which is table-centric and
 runs the format→dedup→map→fix chain), health checks are cross-table and read
@@ -22,8 +24,10 @@ Health checks are an **analysis pass**, like the existing ``mapping_gap`` /
 ``distinct_values`` transformers. Operators build lazy aggregations; the one
 place a materialising ``.count()`` happens is :meth:`_count`, marked
 ``# noqa: OVID2001`` per the same contract-test allowance those transformers
-use. No driver-side ``.collect()`` is ever issued — the durable results
-table is written through the normal lazy write path.
+use. The EDC checks read aggregated numbers from the *characterization*
+(:mod:`~ovid2.transformations.quality.characterize`), computed once per
+table; only those aggregates reach the driver. The durable tables are
+written through the normal lazy write path.
 """
 
 from __future__ import annotations
@@ -41,10 +45,16 @@ from ovid2.core.events import (
     check_failed,
     check_started,
     get_default_bus,
+    table_completed,
+    table_failed,
+    table_started,
     warning_event,
 )
-from ovid2.transformations.quality.ops import OpContext
+from ovid2.transformations.quality import characterization as facts_mod
+from ovid2.transformations.quality.characterize import Characterizer, read_characterization
+from ovid2.transformations.quality.ops import OpContext, fetch_rows
 from ovid2.transformations.quality.results import (
+    CheckNotApplicable,
     CheckOutcome,
 )
 
@@ -83,7 +93,8 @@ class HealthCheckRunner:
             batch_id: Batch label (the input's Data Space path).
             instance_id: Run instance id (also the results ``RUN_ID``).
             event_bus: Bus for check lifecycle events.
-            run_date: Reference date for future-date checks.
+            run_date: The query date (default: today). Sets the lookback, the
+                recent months and what counts as a future date.
             engine: The compute engine (required). Supplies the column DSL
                 and the typed results frame, so the same checks run on
                 every engine.
@@ -116,6 +127,8 @@ class HealthCheckRunner:
         #: tables; memoising saves one full scan (one warehouse query on
         #: Snowpark) per repeat.
         self._row_memo: dict[int, int] = {}
+        #: The numbers behind the EDC checks of the last :meth:`run`.
+        self.characterization: facts_mod.Characterization | None = None
 
     # ------------------------------------------------------------------ #
     # Table registration + availability                                  #
@@ -250,6 +263,20 @@ class HealthCheckRunner:
                 logger.debug("health: prior table '%s' not available: %s", table, exc)
         return out
 
+    def read_prior_characterization(
+        self, prior_address: BaseAddress | Driver
+    ) -> facts_mod.Characterization | None:
+        """Read the characterization a previous run saved, or ``None``.
+
+        With one, the previous refresh's CDM tables are not needed.
+        """
+        try:
+            frame = self._read_source(prior_address, facts_mod.TABLE_NAME)
+            return read_characterization(frame, self.engine.get_functions(), fetch_rows)
+        except Exception as exc:
+            logger.debug("health: no saved characterization at the previous refresh: %s", exc)
+            return None
+
     # ------------------------------------------------------------------ #
     # Execution                                                           #
     # ------------------------------------------------------------------ #
@@ -315,8 +342,40 @@ class HealthCheckRunner:
         *,
         available_tables: frozenset[str],
         prior_tables: dict[str, Any] | None = None,
+        prior_characterization: facts_mod.Characterization | None = None,
+        characterization: str | None = None,
     ) -> list[CheckOutcome]:
-        """Run each spec's operator and return the outcomes (events emitted)."""
+        """Run each spec's operator and return the outcomes (events emitted).
+
+        Args:
+            specs: The checks to run.
+            available_tables: Upper-case names of the tables read.
+            prior_tables: The previous refresh's tables, when given.
+            prior_characterization: The previous refresh's saved numbers.
+            characterization: Compute this characterization in full before
+                the checks (a run of a whole package). Otherwise each check
+                computes only the numbers it needs.
+        """
+        from ovid2.core.pause import gate as _pause_gate
+
+        hold = _pause_gate(
+            self.bus,
+            instance_id=self.instance_id,
+            pipeline=str(self.pipeline or ""),
+            batch_id=str(getattr(self, "batch_id", "") or ""),
+        )
+        characterizer = Characterizer(
+            characterization or facts_mod.DEFAULT_SPEC,
+            fetch=fetch_rows,
+            frames=self.frames,
+            functions=self.engine.get_functions(),
+            cdm=self.cdm,
+            as_of=self.run_date,
+            gate=hold,
+        )
+        if characterization:
+            self._characterize(characterizer)
+        self.characterization = characterizer.result
         ctx = OpContext(
             session=self.session,
             cdm=self.cdm,
@@ -328,16 +387,10 @@ class HealthCheckRunner:
             functions=self.engine.get_functions(),
             frames=self.frames,
             reference_reader=self._read_reference,
+            characterizer=characterizer,
+            prior_characterization=prior_characterization,
         )
         outcomes: list[CheckOutcome] = []
-        from ovid2.core.pause import gate as _pause_gate
-
-        hold = _pause_gate(
-            self.bus,
-            instance_id=self.instance_id,
-            pipeline=str(self.pipeline or ""),
-            batch_id=str(getattr(self, "batch_id", "") or ""),
-        )
         for spec in specs:
             # Operator pause holds between checks, never inside one.
             hold()
@@ -397,6 +450,9 @@ class HealthCheckRunner:
                         ctx, spec.na_when_empty, available_tables
                     ):
                         outcome.status = "not_applicable"
+                except CheckNotApplicable as exc:
+                    outcome.status = "not_applicable"
+                    outcome.skip_reason = str(exc)
                 except Exception as exc:
                     logger.exception("health check '%s' failed: %s", spec.id, exc)
                     outcome.status = "error"
@@ -427,7 +483,37 @@ class HealthCheckRunner:
                     )
                 )
             outcomes.append(outcome)
+        ctx.close()
         return outcomes
+
+    def _characterize(self, characterizer: Characterizer) -> None:
+        """Compute the whole characterization, reporting each table's progress."""
+        names: dict[str, Any] = {
+            "instance_id": self.instance_id,
+            "pipeline": self.pipeline,
+            "batch_id": self.batch_id,
+        }
+        began: dict[str, float] = {}
+
+        def finish() -> None:
+            for table, start in list(began.items()):
+                failure = characterizer.failures.get(table)
+                if failure:
+                    self.bus.emit(table_failed(table=table, error=failure, **names))
+                else:
+                    elapsed = (time.monotonic() - start) * 1000.0
+                    self.bus.emit(table_completed(table=table, elapsed_ms=elapsed, **names))
+                del began[table]
+
+        def start(table: str) -> None:
+            finish()
+            began[table] = time.monotonic()
+            self.bus.emit(table_started(table=table, **names))
+
+        characterizer.on_table = start
+        characterizer.run()
+        finish()
+        characterizer.on_table = lambda _table: None
 
     # ------------------------------------------------------------------ #
     # Durable results table                                              #
@@ -450,20 +536,48 @@ class HealthCheckRunner:
                 rows.append(metric.as_table_row(self.run_id))
         return self.engine.create_typed_dataframe(rows, RESULTS_SCHEMA)
 
+    def build_characterization_dataframe(self) -> Any | None:
+        """Return the characterization as a table, or ``None`` when incomplete."""
+        facts = self.characterization
+        if facts is None or not facts.complete:
+            return None
+        rows = [row.as_table_row(self.run_id) for row in facts.rows]
+        return self.engine.create_typed_dataframe(rows, list(facts_mod.SCHEMA))
 
-def all_candidate_tables(specs: list[CheckSpec], cdm_name: str | None = None) -> list[str]:
+
+def characterization_of(specs: list[CheckSpec]) -> str | None:
+    """Return the characterization a selection of checks saves, or ``None``."""
+    return algorithms.health_characterization(specs)
+
+
+def all_candidate_tables(
+    specs: list[CheckSpec],
+    cdm_name: str | None = None,
+    characterization: str | None = None,
+) -> list[str]:
     """Return the distinct source tables referenced across ``specs``.
+
+    With ``characterization``, every table that spec covers is included.
 
     When ``cdm_name`` is given, specs that do not apply to that CDM
     (``applies_to_cdms``) contribute no tables — they are reported
     ``not_applicable`` without reading anything.
     """
     seen: dict[str, None] = {}
+    if characterization:
+        whole = facts_mod.load_spec(characterization)
+        seen.update(dict.fromkeys([str(whole["harvest"]["table"]), *whole["tables"]]))
     for spec in specs:
         if cdm_name is not None and not spec.applies_to(cdm_name):
             continue
         for table in spec.source_tables:
             seen.setdefault(table.upper(), None)
+        if spec.operator.startswith("edc_") and not characterization:
+            # The characterization compares each table with these.
+            rules = facts_mod.load_spec(facts_mod.DEFAULT_SPEC)
+            seen.update(dict.fromkeys(facts_mod.support_tables(rules)))
+            if spec.params.get("cohorts"):
+                seen.update(dict.fromkeys(facts_mod.cohort_tables(rules)))
         # orphan_fk / freshness reference tables in params too.
         for rel in spec.params.get("relationships", []):
             seen.setdefault(str(rel.get("child", "")).upper(), None)
@@ -541,6 +655,7 @@ __all__ = [
     "RESULTS_SCHEMA",
     "HealthCheckRunner",
     "all_candidate_tables",
+    "characterization_of",
     "select_health_specs",
     "side_candidate_tables",
 ]

@@ -184,7 +184,7 @@ def test_write_watch_route_accepts_browsable_input(
 
 @pytest.mark.unit
 def test_write_watch_route_rejects_legacy_input(watch_pipeline: str) -> None:
-    with pytest.raises(pipelines_svc.PipelineError, match="connection-shape"):
+    with pytest.raises(pipelines_svc.PipelineError, match="in the old format"):
         pipelines_svc.write_pipeline(
             "wp",
             PipelineWrite(

@@ -6,15 +6,16 @@ audience: [user, admin]
 
 ## Storage accounts
 
-**Connect → Storage** (`/storage`) has two tabs. **Storage accounts**
-lists every connection as a card: type mark, name, a flow strip
-(type → secret → config file), and **Test**, **Edit** and **Delete**
-actions. **Locations** lists the saved input / output locations.
+**Connect → Storage** (`/storage`) has two tabs: **Storage accounts** and
+the saved **Locations** inside them. A row's **Test** button checks one and
+puts the answer on the row; **Test all** checks every row. **⋯** holds
+*Browse in Data Space* and *Delete*. Click a row to see its settings and
+which pipelines use it.
 
 ### Add a storage account
 
-1. Click **+ New storage account** and pick a type.
-2. Fill in the endpoint fields. They depend on the type:
+1. Click **New storage account**, give it a name and choose a type.
+2. Fill in where it is. The fields depend on the type:
 
    | Type | Typical fields |
    | --- | --- |
@@ -30,7 +31,7 @@ actions. **Locations** lists the saved input / output locations.
 3. Fill in the **secret** fields (keys, passwords, tokens). They are
    written to `secrets.d/<name>.json`, mode 0600, and are never shown
    again.
-4. Click **Test**. The test runs in a short-lived executor subprocess that
+4. Click **Create**, then **Test**. The test runs in a short-lived executor subprocess that
    sees only this secret.
 
 > [!TIP]
@@ -39,15 +40,13 @@ actions. **Locations** lists the saved input / output locations.
 
 ### Locations
 
-A **location** (an address) is a storage account plus the exact folder,
-or `DATABASE/SCHEMA`, a run reads from or writes to. Locations are created
-automatically when you pick a place in the location picker (Submit, the
-new-pipeline wizard, the Run dialog, the pipeline editor), and named
-`<connection>__<location>`. The **Locations** tab (`/addresses`) shows each
-one as a card: storage account → Data Space path, with **Test**, **Edit**
-and **Delete**. You can also create one by hand with **+ New location**.
+A **location** (an address) is a storage account plus the exact folder, or
+`DATABASE/SCHEMA`, a run reads from or writes to. Ovid2 saves one by itself
+when you pick a place in the location picker. The **Locations** tab
+(`/addresses`) lists them. To make one with a name of your own, click **New
+location**, choose the storage account and then the place.
 
-Deleting a connection that addresses still use is refused.
+A storage account that a location still uses cannot be deleted.
 
 ## Engines
 

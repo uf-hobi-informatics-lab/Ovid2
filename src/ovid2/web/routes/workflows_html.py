@@ -13,14 +13,17 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ovid2.web.auth.csrf import require_csrf
 from ovid2.web.auth.deps import require_capability
 from ovid2.web.auth.roles import Capability
+from ovid2.web.models import WorkflowSummary
+from ovid2.web.routes._say import go_to, not_here
 from ovid2.web.services import (
     addresses_svc,
     assistant_drafts_svc,
@@ -28,7 +31,7 @@ from ovid2.web.services import (
     workflow_runner_svc,
     workflows_svc,
 )
-from ovid2.web.templating import templates
+from ovid2.web.templating import starts, templates
 
 router = APIRouter()
 
@@ -95,16 +98,14 @@ def workflows_page(
     request: Request, flash: str | None = None, error: str | None = None
 ) -> HTMLResponse:
     """The workflows index."""
-    workflows = [w.model_dump(by_alias=True) for w in workflows_svc.list_workflows()]
-    kinds = {p.name: p.kind for p in pipelines_svc.list_pipelines()}
-    recent = workflow_runner_svc.list_runs(limit=8).runs
+    workflows = workflows_svc.list_workflows()
     return templates.TemplateResponse(
         request,
         "workflows.html",
         {
             "workflows": workflows,
-            "pipeline_kinds": kinds,
-            "recent_runs": [r.model_dump() for r in recent],
+            "step_order": {w.name: _step_order(w) for w in workflows},
+            "recent_runs": workflow_runner_svc.list_runs(limit=8).runs,
             "flash": flash,
             "error": error,
             "can_write": _can(request, "manage_config"),
@@ -113,10 +114,37 @@ def workflows_page(
     )
 
 
+def _step_order(workflow: WorkflowSummary) -> list[list[str]]:
+    """Return a workflow's steps in the order they start.
+
+    Args:
+        workflow: A row of the workflows index.
+
+    Returns:
+        One list per turn: a step comes one turn after the last step it
+        waits for, and steps in the same turn may run side by side.
+    """
+    waits_for: dict[str, set[str]] = {s.id: set() for s in workflow.steps}
+    for edge in workflow.edges:
+        if edge.source in waits_for and edge.target in waits_for:
+            waits_for[edge.target].add(edge.source)
+    names = {s.id: s.label or s.pipeline for s in workflow.steps}
+    turns: list[list[str]] = []
+    done: set[str] = set()
+    while len(done) < len(names):
+        # A saved workflow has no circle; if one slips in, stop there.
+        ready = [i for i in names if i not in done and waits_for[i] <= done] or [
+            i for i in names if i not in done
+        ]
+        turns.append([names[i] for i in ready])
+        done.update(ready)
+    return turns
+
+
 def _editor(request: Request, name: str | None, *, draft: bool = False) -> HTMLResponse:
     detail = workflows_svc.get_workflow(name) if name else None
     if name and detail is None:
-        raise HTTPException(status_code=404, detail=f"Workflow '{name}' not found.")
+        raise not_here("workflow", name)
     response = templates.TemplateResponse(
         request,
         "workflow_editor.html",
@@ -126,6 +154,7 @@ def _editor(request: Request, name: str | None, *, draft: bool = False) -> HTMLR
             "catalog": _editor_catalog(),
             "draft": draft,
             "triggers": TRIGGER_TYPES,
+            "starts_text": starts(detail.trigger) if detail else "",
             "can_write": _can(request, "manage_config"),
             "can_run": _can(request, "submit_jobs"),
             "runs": [
@@ -171,26 +200,23 @@ def workflow_run_page(request: Request, name: str, run_id: str) -> HTMLResponse:
     """A live, read-only canvas of one run."""
     run = workflow_runner_svc.get_run(run_id)
     if run is None or run.workflow != name:
-        raise HTTPException(status_code=404, detail=f"Workflow run '{run_id}' not found.")
+        raise not_here("workflow run", run_id)
+    trigger = run.definition.trigger if run.definition else None
+    by_itself = trigger is not None and run.trigger == trigger.type and run.trigger != "manual"
     response = templates.TemplateResponse(
         request,
         "workflow_run.html",
         {
             "name": name,
             "run": run.model_dump(by_alias=True),
+            "started_because": starts(trigger) if by_itself else "Someone started it",
+            "server_now_ms": int(time.time() * 1000),
             "catalog": _editor_catalog(),
             "can_run": _can(request, "submit_jobs"),
         },
     )
     response.headers["Cache-Control"] = "no-store"
     return response
-
-
-def _back(flash: str | None = None, error: str | None = None) -> RedirectResponse:
-    from urllib.parse import urlencode
-
-    query = urlencode({k: v for k, v in (("flash", flash), ("error", error)) if v})
-    return RedirectResponse(url="/workflows" + (f"?{query}" if query else ""), status_code=303)
 
 
 @router.post(
@@ -204,8 +230,8 @@ def workflow_delete_post(name: str) -> RedirectResponse:
     try:
         workflows_svc.delete_workflow(name, actor="web")
     except workflows_svc.WorkflowError as exc:
-        return _back(error=str(exc))
-    return _back(flash=f"Workflow '{name}' deleted.")
+        return go_to("/workflows", error=exc)
+    return go_to("/workflows", flash=f"Deleted {name}.")
 
 
 @router.post(
@@ -219,7 +245,7 @@ def workflow_duplicate_post(name: str, new_name: str = Form("")) -> RedirectResp
     try:
         result = workflows_svc.duplicate_workflow(name, new_name or None, actor="web")
     except workflows_svc.WorkflowError as exc:
-        return _back(error=str(exc))
+        return go_to("/workflows", error=exc)
     return RedirectResponse(url=f"/workflows/{result.name}", status_code=303)
 
 
@@ -233,11 +259,11 @@ async def workflow_run_post(request: Request, name: str) -> RedirectResponse:
     """Start a run and open its live view."""
     detail = workflows_svc.get_workflow(name)
     if detail is None:
-        return _back(error=f"Workflow '{name}' not found.")
+        return go_to("/workflows", error=f"There is no workflow called '{name}'.")
     try:
         run_id = workflow_runner_svc.start_run(detail, trigger="manual", actor="web")
     except workflow_runner_svc.WorkflowRunError as exc:
-        return _back(error=str(exc))
+        return go_to("/workflows", error=exc)
     form = {k: str(v) for k, v in (await request.form()).items()}
     assistant_drafts_svc.complete_from_form(request, form, {"name": name})
     return RedirectResponse(url=f"/workflows/{name}/runs/{run_id}", status_code=303)
@@ -255,8 +281,8 @@ def workflow_toggle_post(name: str, enabled: str = Form("0")) -> RedirectRespons
     try:
         workflows_svc.set_enabled(name, on, actor="web")
     except workflows_svc.WorkflowError as exc:
-        return _back(error=str(exc))
-    return _back(flash=f"Workflow '{name}' {'enabled' if on else 'disabled'}.")
+        return go_to("/workflows", error=exc)
+    return go_to("/workflows", flash=f"{'Enabled' if on else 'Disabled'} {name}.")
 
 
 if __name__ == "__main__":  # pragma: no cover

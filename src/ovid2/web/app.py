@@ -24,6 +24,7 @@ from ovid2.config.pipeline_packages import (
 )
 from ovid2.web import db as web_db
 from ovid2.web.routes import (
+    _errors,
     api_v1,
     atlas_api,
     auth,
@@ -87,6 +88,8 @@ def create_app() -> FastAPI:
       :func:`_inject_dev_pipelines_dir`).
     - Mounts static assets under ``/static``.
     - Registers HTML and JSON routers.
+    - Lets a browser see a page instead of JSON when an address or a
+      button does not work (:mod:`ovid2.web.routes._errors`).
     - Installs :class:`~ovid2.web.auth.middleware.AuthRedirectMiddleware`
       to redirect unauthenticated browser requests to ``/login`` (a no-op
       while ``settings.auth.enabled`` is False).
@@ -128,6 +131,7 @@ def create_app() -> FastAPI:
     app.include_router(manual_html.router)
     app.include_router(manual_api.router)
     app.include_router(auth.router)
+    _errors.install(app)
 
     # Added after the routers, but a ``BaseHTTPMiddleware`` still wraps the
     # whole app and runs *before* routing (Starlette reverse-registration) —

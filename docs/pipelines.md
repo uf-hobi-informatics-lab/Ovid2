@@ -68,23 +68,21 @@ Enforced in two places, both keyed off `PACKAGE_FREE_KINDS`:
 ## Open pipelines: choosing storage at run time
 
 A pipeline may keep its input and/or output side **open** — unbound at
-create time (the "Keep open — choose at run time" radio on the create
+create time (*Choose at run time* in the Input or Output box of the create
 form; stored as an empty `input_address` / `output_address`). The open
 side is bound per-run.
 
-On the **Pipelines page** (`GET /pipelines`), an open row's *Actions*
-cell renders an inline storage-account `<select>` for **each** open side
-(`input_connection` / `output_connection`, populated from the saved
-storage accounts) and a **run** button:
+On the **Pipelines page** (`GET /pipelines`), the run button of an open
+pipeline opens a dialog with the shared location picker for **each** open
+side:
 
-- Pick the account(s) for the open side(s) and click **run**. The batch
-  id is derived from the input (see *Addresses are exact locations*). `POST /pipelines/{name}/run` resolves each chosen
-  account into an address (at the account root) and submits the job
-  immediately — you land on `/runs/{id}`, no detour.
-- Leave an open side's account unpicked and the run **falls back** to
-  the Submit form (pre-selected on this pipeline), where you can *browse*
-  the account to a specific sub-folder. The row also carries a
-  `browse…` link straight to that form.
+- Pick the exact folder or schema and press **Run**. The batch id is
+  derived from the input (see *Addresses are exact locations*).
+  `POST /pipelines/{name}/run` resolves each pick into an address and
+  submits the job immediately — you land on `/runs/{id}`, no detour.
+- Without scripts, or when a side is left open, the run **falls back** to
+  the Submit form (pre-selected on this pipeline), where the sides are
+  picked. A pipeline's own page leads to the same form.
 
 A bound (non-open) side is never asked for at run time. Note that an
 open **input** cannot use the `watch` trigger — `watch` enumerates new
@@ -110,13 +108,13 @@ plain directories (`/dataspace`, `GET /api/v1/dataspace?path=/<account>/<…>`).
 - **Overwrite confirmation.** A run writes exactly at the output address,
   so re-running after fixing the input replaces the output. When the output
   already holds tables the run needs a confirmation: `--overwrite` on the
-  CLI, the *Overwrite existing data?* page on the web (on a run page the
-  ▶ launch / ▶ rerun button shows it as an in-page popup listing the
-  existing tables — Cancel sends nothing), `confirm_overwrite`
+  CLI, the *Overwrite the output?* page on the web (on a run's page the
+  **Run** / **Rerun** button shows it as a window that names the
+  existing tables; Cancel sends nothing), `confirm_overwrite`
   on the API (which otherwise answers `409 overwrite_required` listing the
   tables). Agent (MCP / assistant) confirmations become a `run.overwrite`
   approval a human must grant. `copy` / `move` only count the tables they
-  write; `health` only `dcq_results`.
+  write; `health` only `dcq_results` and `dcq_characterization`.
 - **Warehouse outputs need a schema.** A Snowflake / Databricks output
   address must name `DATABASE/SCHEMA` (or `catalog/schema`). One that names
   only a database is rejected at submit time (web / API / MCP, including
@@ -126,54 +124,26 @@ plain directories (`/dataspace`, `GET /api/v1/dataspace?path=/<account>/<…>`).
   configs — pick the schema as the address. ADR:
   the adr-address-is-exact-location design note.
 
-## Submitting a job: the job builder (`/submit`)
+## Running a pipeline from the browser (`/submit`)
 
-`/submit` is a graphical job builder. The page has two halves.
+**Run a pipeline** is one form. At the top is the flow *Input → Pipeline →
+Output*; each box opens the fields behind it, one at a time.
 
-**Navigator (left).** Four collapsible sections, one open at a time. Each section closes once you have filled it in, and the next one opens:
+- **Pipeline** holds the type, the package and the engine. A package is
+  listed under a type only when a **saved pipeline of that type**
+  (`/pipelines`) uses it. Health names its report; Copy and Move take a free
+  name.
+- **Input** and **Output** use the shared location picker: a *saved
+  location*, or a storage account opened level by level through
+  `GET /api/v1/storage/{name}/browse`. **Use** takes a place. The root of a
+  warehouse account is not a valid place; choose a `DATABASE/SCHEMA`.
+- Below the flow are the tables, the stages or checks, and *Advanced*: only
+  what applies to the chosen type and engine.
+- The bar at the bottom names what is still missing. **Run** starts it.
 
-1. **Job & pipeline.** Job-type tiles (ETL, Analysis, DQ checks, Health,
-   Copy, Move — the same tiles and colours as the Pipelines page, with a
-   count of saved pipelines per type) and pipeline cards. A package is
-   listed under a job type only when a **saved pipeline of that type**
-   (`/pipelines`) references it, so switching ETL → Analysis hides
-   ETL-only packages; when none match, a "No <type> pipelines yet →
-   Create one" box links to `/pipelines/new`. Changing the job type always
-   clears the chosen pipeline (a `?pipeline=` pre-selection is kept on
-   first load). Health kinds also show the generic EDC labels. Copy and
-   move take a free-form job name.
-2. **Source** and 3. **Target.** A lazy tree of *saved addresses* plus
-   *storage accounts*. Each node shows a type mark: Snowflake, S3, Azure Blob,
-   Databricks, GCS, Postgres, MSSQL, disc or Access. The marks are simple
-   original glyphs, not vendor trademark files. Accounts expand into
-   folders or database → schema levels, then files or tables, through
-   `GET /api/v1/storage/{name}/browse`.
-4. **Options** (optional). Tables, transformation stages, report cycle
-   and checks, and engine plus overrides.
-
-**Selecting an item:** **click its icon.** The icon gets a green ring and
-a check badge. Clicking a *name* opens or closes that node. Files, tables
-and saved addresses can't be opened, so clicking their name selects them.
-Keyboard: ↑/↓ moves between rows, → expands, ← collapses, Enter selects.
-The web UI no longer uses "use" link-buttons anywhere. The same
-icon-click rule applies to the storage pickers on `/pipelines` and
-`/pipelines/new`.
-
-**Job graph (right).** A sticky graph of Source → Pipeline → Target.
-Each node is grey and dashed until assigned, then turns green. An edge
-turns green once both of its ends are assigned. Clicking a node opens
-its section. The chips under the graph (Tables, Stages or Checks, Engine)
-show the current option values and highlight when you change them from
-the defaults. **Submit job** stays disabled until every node is green. The
-read-only **Batch id** under the graph fills in from the chosen source (its
-complete path).
-
-A warehouse account root is not a valid selection. Clicking its icon
-opens the account and prompts you to pick a database or schema.
-
-The POST contract is unchanged. The builder writes the same form fields
-as before (`kind`, `pipeline`, `<role>_mode` / `_address` / `_connection`
-/ `_location`, `tables`, `transformations`, …).
+The form posts the same fields as before (`kind`, `pipeline`,
+`<role>_mode` / `_address` / `_connection` / `_location`, `tables`,
+`transformations`, …), and works without scripts.
 
 ## Health checks: report-cycle packages (`20r1`, `20r2`, …)
 
@@ -237,10 +207,30 @@ Enforced by `tests/contract/test_health_packages_valid.py` (every
 manifest validates, every referenced check id resolves, packages ordered
 most-recent first).
 
+### The counts behind the DC checks
+
+The DC checks follow `edc_report.sas` v7.03 and never read CDM tables.
+`transformations/quality/characterize.py` computes the counts named in
+`resources/health/characterization/dcq_v7_03.yaml`, one table at a time, and
+the `edc_*` operators judge them. The Ovid2-native panels still read the
+tables.
+
+- **Saved counts.** A run of the whole package `dcq_v7_03` writes them as
+  `dcq_characterization` beside `dcq_results`, and into the run's report. The
+  *PCORnet EDC report* in the Report Studio needs such a run.
+- **Query date.** `--as_of YYYY-MM-DD` (form: *Query date*; API / MCP:
+  `as_of`), today by default. It sets the look-back and the months of the
+  trends.
+- **Previous refresh.** `--prev_input_address` names the previous CDM tables,
+  or a folder with the previous `dcq_characterization`. Without it, DC 4.01
+  to 4.03 are *not applicable*.
+
+ADR: the adr-edc-report design note.
+
 ### Any engine, any storage
 
 Health / EDC checks run unchanged on every compute engine — `pyspark`,
-`databricks_spark` and `snowpark` — against any storage driver the engine's
+`databricks_spark`, `snowpark` and `duckdb` — against any storage driver the engine's
 stager can reach (Snowflake, disc, S3, Azure Blob, GCS, …). The three axes
 are independent:
 
@@ -298,7 +288,7 @@ and select the storage account, database, and schema at run time.
 
 | Surface | How you select storage → database → schema |
 | --- | --- |
-| Web submit form | *Pipeline* dropdown → pick `pcornet_edc` (under "Reusable EDC / health labels"). Input/Output storage cards → **Browse storage** → choose account, then click into the database and schema. |
+| Web submit form | *Pipeline*: type Health, then `pcornet_edc`. *Input* and *Output*: open the storage account and press **Use** next to the schema. |
 | CLI | `ovid2 health --pipeline pcornet_edc --input_connection <account> --input_location "DATABASE/SCHEMA" --output_connection <account> --output_location "DATABASE/SCHEMA" --packages 20r1` (a saved `--input_address` / `--output_address` still works; `--batch_id` labels the run). |
 | REST | `POST /api/v1/runs` with `kind:"health"`, `pipeline:"pcornet_edc"`, and `input_connection`/`input_location` (+ `output_connection`/`output_location`) instead of `input_address`/`output_address`. |
 | MCP | `submit_health(input_connection=<account>, input_location="DATABASE/SCHEMA", output_connection=<account>, output_location="DATABASE/SCHEMA", packages=["20r1"])`; discover accounts via `list_connections` and their databases/schemas via `browse_storage`. |

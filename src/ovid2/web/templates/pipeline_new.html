@@ -1,95 +1,37 @@
 {% extends "base.html" %}
-{% block title %}New pipeline &mdash; Ovid2{% endblock %}
+{% import "_form.html" as form with context %}
+{% block title %}New package &mdash; Ovid2{% endblock %}
 {% block content %}
-{# ``form`` carries submitted values back on an error re-render so a
-   scaffold failure never wipes the name / template the operator chose. #}
-{% set f = form or {} %}
-{% import "_icons.html" as icons %}
-{% import "_help.html" as help %}
-<section class="page wz-workspace sc-page">
-  <div class="wz-head">
-    <a class="wz-back" href="/pipelines">{{ icons.icon("chevron-left", size=15) }} All pipelines</a>
-    <h1 class="sc-title">New pipeline
-      {% call help.tip_block(label="About pipelines") %}
-        A <strong>pipeline</strong> reads from an input storage account,
-        runs on a warehouse, and writes to an output storage account.
-        <strong>ETL</strong> pipelines are scaffolded from a template: a fresh
-        copy of an existing pipeline package (its formatters, dictionaries,
-        and fixer chains) that you then personalise. The other types don't
-        bind a pipeline package &mdash; they open the pipeline editor directly.
+{#
+  A new package — a form page (rule U4). It starts as a copy of a template;
+  the next page is the package itself, where its tables are changed.
+  ``typed`` are the submitted fields, so a mistake never empties the form.
+#}
+{% set typed = typed or {} %}
+<section class="page form-page">
+  {{ form.page_head("New package", parent="Packages", back_url="/pipeline-packages", error=error,
+                    help_text="A package holds how each table is read, mapped and repaired. A new one starts as a copy of a template, and you change it afterwards. New pipeline makes one too, and also asks where to read, compute and write.") }}
+  {% if templates %}
+  <form method="post" action="/pipeline-packages/new" class="edit-form" data-assistant-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% call form.section("Basics") %}
+      {% call form.fields() %}
+        {% call form.field("Name", for_id="name", required=True, help_text="It starts with a letter and holds only letters, digits and _.") %}
+          <input type="text" id="name" name="name" required pattern="[A-Za-z_][A-Za-z0-9_]*" maxlength="128" value="{{ typed.get('name', '') }}"
+                 title="Start with a letter and use only letters, digits and _." placeholder="clinic_etl" autocomplete="off" spellcheck="false">
+        {% endcall %}
+        {% set template_help %}<span class="help-tip-list">{% for t in templates %}<span><strong>{{ t.label }}</strong> &mdash; {{ t.description }}</span>{% endfor %}</span>{% endset %}
+        {% call form.field("Template", for_id="template", required=True, help_text=template_help) %}
+          <select id="template" name="template" required>
+            {% for t in templates %}<option value="{{ t.id }}"{{ " selected" if t.id == typed.get("template") }}>{{ t.label }} ({{ t.cdm }})</option>{% endfor %}
+          </select>
+        {% endcall %}
       {% endcall %}
-    </h1>
-  </div>
-
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
-
-  <section class="wz-step builder-card sc-card">
-    <header class="wz-step-head">
-      <span class="wz-step-icon">{{ icons.icon("workflow", size=20) }}</span>
-      <div>
-        <h2>ETL &mdash; from a template
-          {% call help.tip_block() %}
-            Scaffold a fresh, personalisable pipeline package. The scaffolder copies the template's pipeline package under the
-            new name (its identity fields &mdash; DB name, HARVEST datamart id,
-            DATAVANT key &mdash; are reset to placeholders) and opens the
-            pipeline editor so you can wire storage + warehouse.
-          {% endcall %}
-        </h2>
-      </div>
-    </header>
-
-    {% if templates %}
-      <form data-assistant-form method="post" action="/pipeline-packages/new" class="sc-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div class="form-row">
-          <label for="name">Pipeline name</label>
-          <input type="text" id="name" name="name" required
-                 pattern="[A-Za-z0-9._-]+" value="{{ f.get('name', '') }}"
-                 placeholder="e.g. myhospital">
-        </div>
-        <div class="picker-list wz-tiles" role="radiogroup" aria-label="Template">
-          {% for t in templates %}
-            <label class="picker-option" for="tmpl_{{ t.id }}">
-              <input type="radio" name="template" value="{{ t.id }}"
-                     id="tmpl_{{ t.id }}"
-                     {% if t.id == f.get('template') or (not f.get('template') and loop.first) %}checked{% endif %}>
-              <span class="picker-option-body">
-                <span class="picker-option-title mono">{{ t.label }}</span>
-                <span class="picker-option-sub small">{{ t.source_pipeline }} &rarr; {{ t.cdm }}</span>
-              </span>
-              {% if t.description %}<span class="wz-opt-tip">{{ help.tip(t.description) }}</span>{% endif %}
-            </label>
-          {% endfor %}
-        </div>
-        <div class="sc-actions">
-          <a href="/pipelines" class="button">Cancel</a>
-          <button type="submit" class="button primary">{{ icons.icon("check", size=15) }} Create &amp; personalise</button>
-        </div>
-      </form>
-    {% else %}
-      <p class="empty">No pipeline templates are registered.</p>
-    {% endif %}
-  </section>
-
-  <section class="wz-step builder-card sc-card">
-    <header class="wz-step-head">
-      <span class="wz-step-icon">{{ icons.icon("layers", size=20) }}</span>
-      <div>
-        <h2>Other pipeline types
-          {{ help.tip("Configure these directly in the pipeline editor. Analysis and DQ checks run against existing pipeline packages; Copy and Move transfer data verbatim. None of them scaffold a new package.") }}
-        </h2>
-      </div>
-    </header>
-    <div class="sc-kinds">
-      {# Registry-driven: every kind that does not scaffold a package. #}
-      {% set kind_icons = {"analysis": "chart", "dq_checks": "shield-check", "health": "activity", "copy": "copy", "move": "move"} %}
-      {% for k in kind_choices if k.create_flow != "scaffold_package" %}
-        <a class="wz-kind-tile" data-kind="{{ k.name }}" href="/pipelines/new?kind={{ k.name }}">
-          <span class="wz-kind-tile-icon">{{ icons.icon(kind_icons.get(k.name, "pipelines"), size=22) }}</span>
-          <span class="wz-kind-tile-label">{{ k.label }}</span>
-        </a>
-      {% endfor %}
-    </div>
-    <p class="sc-actions"><a class="button primary" href="/pipelines/new">Open the pipeline editor {{ icons.icon("arrow-right", size=15) }}</a></p>
-  </section>
+    {% endcall %}
+    {{ form.actions("Create", cancel_url="/pipeline-packages") }}
+  </form>
+  {% else %}
+  <p class="empty">There is no template to start from.</p>
+  {% endif %}
 </section>
 {% endblock %}

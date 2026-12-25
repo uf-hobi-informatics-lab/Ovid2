@@ -1,66 +1,45 @@
 {% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% import "_cards.html" as cards with context %}
 {% block title %}Packages &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_icons.html" as icons %}
-{% import "_cards.html" as cards with context %}
 {#
-  Packages index — the code behind pipelines (formatters, mappers,
-  dictionaries, fixer chains). Same card language as every other index
-  page (U4). Each card: head (badge + name + mapper type) | flow strip
-  (formatters -> mappers -> default DB) | foot (used by + actions).
+  Packages — a list page (rule U4): the code behind pipelines. A row counts
+  what is in the package and names the pipelines that use it.
 #}
-{% set n_formatters = pipelines | sum(attribute="formatter_count") %}
-{% set n_mappers = pipelines | sum(attribute="mapper_count") %}
-{% set n_unused = pipelines | rejectattr("name", "in", used_by.keys() | list) | list | length %}
-<section class="page pl-page">
+{% set unused = pipelines | rejectattr("name", "in", used_by.keys() | list) | list | length %}
+<section class="page">
   {% call cards.header("Packages", new_url="/pipeline-packages/new", new_label="New package",
-                       help_text="A package is the code behind a pipeline: formatters, mappers, dictionaries and fixer chains. A pipeline (run config) points at one package and adds its input, engine and output.",
+                       help_text="A package is what an ETL pipeline does: formatters read the files, mappers translate the values, fixers repair the rest. A pipeline names one package and adds its input, engine and output.",
                        help_label="What is a package?") %}{% endcall %}
 
   {% if pipelines %}
-    {{ cards.stats([
-      {"icon": "package", "value": pipelines | length, "label": "packages", "tone": "total"},
-      {"icon": "file", "value": n_formatters, "label": "formatters"},
-      {"icon": "wand", "value": n_mappers, "label": "mappers"},
-      {"icon": "eye-off", "value": n_unused, "label": "not used yet", "tone": "auto"},
-    ], label="Package summary") }}
-    {{ cards.filter("Filter packages…") }}
-
-    <div class="pl-grid">
+    {{ cards.bar(pipelines | length | plural("package") ~ (", " ~ unused ~ " not used" if unused else ""),
+                 placeholder="Search packages") }}
+    {% call cards.rows("Packages") %}
       {% for p in pipelines %}
         {% set users = used_by.get(p.name, []) %}
-        {% call cards.card(p.name, href="/pipeline-packages/" ~ p.name, icon="package",
-                           sub=p.mappers_type or "package", attrs='data-package-row="' ~ p.name ~ '"',
-                           pill=("used by " ~ users | length) if users else "unused",
-                           pill_cls="is-ok" if users else "") %}
-          <div class="pl-flow" aria-label="Package {{ p.name }}">
-            {{ cards.node("file", p.formatter_count ~ " formatter" ~ ("" if p.formatter_count == 1 else "s"), title="Formatters (source → CDM tables)") }}
-            {{ cards.link() }}
-            {{ cards.node("wand", p.mapper_count ~ " mapper" ~ ("" if p.mapper_count == 1 else "s"), title="Mappers (value translation)") }}
-            {{ cards.link() }}
-            {{ cards.node("database", p.default_db or "no default DB", title="Default database", open=not p.default_db) }}
-          </div>
-          <footer class="pl-card-foot">
-            <span class="pl-next" title="{{ users | join(', ') }}">
-              {% for u in users[:3] %}<a href="/pipelines/{{ u }}" class="pl-pill">{{ u }}</a> {% endfor %}
-              {% if users | length > 3 %}<span class="small muted">+{{ users | length - 3 }}</span>{% endif %}
-            </span>
-            <div class="row-actions pl-actions">
-              <a href="/pipeline-packages/{{ p.name }}/builder" class="icon-button" title="Customize in the builder"
-                 aria-label="Customize {{ p.name }}">{{ icons.icon("edit", size=15) }}</a>
-              <a href="/navigator?p={{ p.name | urlencode }}" class="icon-button" title="Open in the navigator"
-                 aria-label="Navigator for {{ p.name }}">{{ icons.icon("navigator", size=15) }}</a>
-              <a href="/pipelines/new" class="icon-button pl-run" title="New pipeline"
-                 aria-label="New pipeline">{{ icons.icon("plus", size=15) }}</a>
-            </div>
-          </footer>
+        {% set uses %}
+          {%- if users %}Used by {% for u in users[:3] %}<a href="/pipelines/{{ u }}">{{ u }}</a>{{ ", " if not loop.last }}{% endfor -%}
+          {%- if users | length > 3 %} and {{ users | length - 3 }} more{% endif %}{% endif -%}
+        {% endset %}
+        {% call cards.row(p.name, href="/pipeline-packages/" ~ p.name,
+                          sub=(p.formatter_count | plural("formatter")) ~ ", " ~ (p.mapper_count | plural("mapper") | lower),
+                          meta=uses, badge=page.badge("In use", "is-on") if users else page.badge("Not used", "is-off"),
+                          attrs={"data-package-row": p.name}) %}
+          <a href="/pipeline-packages/{{ p.name }}/builder" class="icon-button" title="Customize"
+             aria-label="Customize {{ p.name }}">{{ icons.icon("sliders", size=18) }}</a>
+          {% call page.menu("More for " ~ p.name, item=p.name) %}
+            {{ page.menu_link("Open in Navigator", "/navigator?p=" ~ (p.name | urlencode), "navigator") }}
+            {{ page.menu_link("New pipeline", "/pipelines/new", "plus") }}
+          {% endcall %}
         {% endcall %}
       {% endfor %}
-    </div>
+    {% endcall %}
   {% else %}
-    {{ cards.empty("No packages yet", art=("file", "package", "wand"),
-                   new_url="/pipeline-packages/new", new_label="New package",
-                   help_text="Packages live under pipelines/ovid2_pipelines/<name>/ or are installed with pip.") }}
+    {{ cards.empty("No packages yet", new_url="/pipeline-packages/new", new_label="New package",
+                   help_text="A package can also be installed with pip.") }}
   {% endif %}
 </section>
 {% endblock %}

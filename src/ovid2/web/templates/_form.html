@@ -1,51 +1,144 @@
 {#
-  Shared form skeleton for every create / edit page (rule U4).
-
-  Every form page has the same shape: a back link, one page header with an
-  H1 and an optional "?" tip, the flash line, then a form made of titled
-  sections, an optional *Advanced* section, and one action bar at the end.
-  Fields themselves still render through ``_field.html``.
+  The form page (rule U4): title row, the flow boxes when the thing has a
+  flow (``page.flow_field``), groups of fields, *Advanced*, and one save bar
+  that stays at the bottom of the window.
 
   Usage
   -----
 
       {% import "_form.html" as form with context %}
       <section class="page form-page">
-        {{ form.page_head("Edit secret", back_url="/secrets", back_label="all secrets",
+        {{ form.page_head("New secret", parent="Secrets", back_url="/secrets",
                           help_text="...", error=error) }}
-        <form method="post" class="edit-form">
+        <form method="post" class="edit-form" data-assistant-form>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          {% call form.section("Basics") %} ... {% endcall %}
+          {% call form.section("Basics") %}
+            {% call form.fields() %}
+              {% call form.field("Name", for_id="name", required=True) %}
+                <input type="text" id="name" name="name" required>
+              {% endcall %}
+            {% endcall %}
+          {% endcall %}
           {% call form.advanced() %} ... {% endcall %}
-          {% call form.actions("Save", cancel_url="/secrets") %}{% endcall %}
+          {{ form.actions("Save", cancel_url="/secrets") }}
         </form>
       </section>
+
+  Catalogue fields are drawn by ``_field.html``. static/form_page.js says in
+  the save bar what is still needed and helps every plain form; with
+  ``data-keep-typed`` on the <form>, a refused save keeps what was typed.
+
+  A form with a flow starts with the three boxes. Input and Output are
+  buttons that show the choice; each opens its panel right below the boxes
+  (static/flow_form.js, one at a time — without it both panels show):
+
+      <div class="pg-flow" role="group" aria-label="Flow">
+        {{ form.flow_side("input", "Input") }}
+        {{ page.flow_arrow() }}
+        {% call page.flow_field("Engine", "cpu", for_id="engine") %}<select …>{% endcall %}
+        {{ page.flow_arrow() }}
+        {{ form.flow_side("output", "Output") }}
+      </div>
+      {% call form.flow_panel("input", "Input", open_field="input_open") %} the location picker {% endcall %}
+      {% call form.flow_panel("output", "Output", open_field="output_open") %} … {% endcall %}
 #}
 {% import "_icons.html" as icons %}
 {% import "_help.html" as help %}
+{% import "_page.html" as page with context %}
 
-{#- Name of an existing item on its edit page: saving a new name renames it
-    and every reference to it (web/services/rename_svc.py). ``refs`` names
-    what is updated, for the "?" tip. -#}
-{%- macro rename_row(name, refs="") -%}
-<div class="form-row">
-  <label for="name">Name {{ help.tip("Saving under a new name renames it" ~ ((" and updates " ~ refs) if refs else "") ~ ". Run history keeps the old name.") }}</label>
-  <input type="text" id="name" name="name" required pattern="[A-Za-z0-9._-]+" maxlength="128"
-         value="{{ name }}" class="mono" autocomplete="off">
+{#- What a name may hold. Browsers read the rule with the ``v`` flag: a "-"
+    in a list of characters needs its backslash, or the rule is ignored. -#}
+{%- set name_rule = "[A-Za-z0-9._\\-]+" -%}
+
+{#- Title row and the flash line. ``parent`` is the list the form came from
+    (its menu name); ``back_label`` ("all secrets") is the older way to say it.
+    ``item`` and ``badge`` as in ``page.header``: the title holds a name. -#}
+{%- macro page_head(title, back_url="", back_label="", parent="", help_text="", help_label="More information", error="", notice="", item=False, badge="") -%}
+{%- set from = back_label | replace("all ", "") | replace("back to ", "") -%}
+{%- set crumb = parent or ((from[0] | upper ~ from[1:]) if from else "") -%}
+{%- if caller is defined -%}
+{%- set buttons = caller() -%}
+{%- call page.header(title, parent=crumb, parent_url=back_url, item=item, badge=badge, help_text=help_text, help_label=help_label, flash=notice, error=error) -%}{{ buttons }}{%- endcall -%}
+{%- else -%}
+{{ page.header(title, parent=crumb, parent_url=back_url, item=item, badge=badge, help_text=help_text, help_label=help_label, flash=notice, error=error) }}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Fields side by side, two to a row where there is room. -#}
+{%- macro fields(attrs={}) -%}
+<div class="pg-fields"{{ attrs | xmlattr }}>{{ caller() }}</div>
+{%- endmacro -%}
+
+{#- One field: its name (and "?") above its control (caller). ``wide`` takes
+    the whole row; without ``for_id`` the name labels a group of choices. -#}
+{%- macro field(label, for_id="", help_text="", required=False, wide=False, attrs={}) -%}
+<div class="pg-field{{ ' pg-field--wide' if wide }}"{% if not for_id %} role="group" aria-label="{{ label }}"{% endif %}{{ attrs | xmlattr }}>
+  <div class="pg-field-label">
+    {%- if for_id %}<label for="{{ for_id }}">{{ label }}</label>{% else %}<span>{{ label }}</span>{% endif -%}
+    {%- if required %}<span class="pg-required" aria-hidden="true" title="Needed">*</span>{% endif -%}
+    {%- if help_text %} {{ help.tip(help_text) }}{% endif -%}
+  </div>
+  {{ caller() }}
 </div>
 {%- endmacro -%}
 
-{#- Back link + header + flash. -#}
-{%- macro page_head(title, back_url="", back_label="", help_text="", help_label="More information", error="", notice="") -%}
-{%- if back_url %}
-<p class="form-back"><a href="{{ back_url }}">{{ icons.icon("chevron-left", size=14) }} {{ back_label or "back" }}</a></p>
-{%- endif %}
-<div class="page-header form-header">
-  <h1>{{ title }}{% if help_text %} {{ help.tip(help_text, label=help_label) }}{% endif %}</h1>
-  {%- if caller is defined %}<div class="page-actions">{{ caller() }}</div>{% endif %}
+{#- The name of a new item, or of an existing one (``value``): saving a new
+    name renames it and every reference to it (web/services/rename_svc.py).
+    ``refs`` names what is updated, for the "?". -#}
+{%- macro name_field(value="", refs="", example="", help_text="") -%}
+{%- set renames = "Saving under a new name renames it" ~ (" and updates " ~ refs if refs) ~ ". Run history keeps the old name." -%}
+{%- call field("Name", for_id="name", required=True, help_text=renames if value else help_text) -%}
+<input type="text" id="name" name="name" required pattern="{{ name_rule }}" maxlength="128" value="{{ value }}"
+       {%- if example %} placeholder="{{ example }}"{% endif %} autocomplete="off" spellcheck="false">
+{%- endcall -%}
+{%- endmacro -%}
+
+{#- What the item is, on a form whose fields depend on it. Choosing another
+    one loads the page again with its fields: ``form_id`` is a small GET form
+    of the page (static/form_page.js sends it, the button does without
+    JavaScript). The caller holds the options. -#}
+{%- macro reload_field(label, name, form_id, help_text="", required=False) -%}
+{%- set options = caller() -%}
+{%- call field(label, for_id=name ~ "_selector", help_text=help_text, required=required) -%}
+<select id="{{ name }}_selector" name="{{ name }}" form="{{ form_id }}" data-reload{{ " required" if required }}>{{ options }}</select>
+<noscript><button type="submit" form="{{ form_id }}" class="button small">Show its fields</button></noscript>
+{%- endcall -%}
+{%- endmacro -%}
+
+{#- What cannot be changed any more, with the reason under its "?". -#}
+{%- macro fixed_field(label, value, help_text="") -%}
+{%- set id = "fixed-" ~ (label | lower | replace(" ", "-")) -%}
+{%- call field(label, for_id=id, help_text=help_text) -%}
+<input type="text" id="{{ id }}" value="{{ value }}" readonly>
+{%- endcall -%}
+{%- endmacro -%}
+
+{#- Names and values the user makes up, one pair per line: ``known`` pairs,
+    ``blank`` empty ones, and "Add" for one more. They post ``arg_key_N`` and
+    ``arg_val_N``. ``secret`` hides the values; a known name is then fixed. -#}
+{%- macro pairs(known=(), blank=1, secret=False, add="Add a line", heads=("Name", "Value"), id="pairs") -%}
+{%- macro _pair(n, key="", value="", fixed=False) -%}
+<div class="pg-pair" data-row>
+  <input type="text" name="arg_key_{{ n }}" value="{{ key }}" class="mono" aria-label="{{ heads[0] }}" autocomplete="off" spellcheck="false"{{ " readonly" if fixed }}>
+  <input type="{{ 'password' if secret else 'text' }}" name="arg_val_{{ n }}" value="{{ value }}" class="mono" aria-label="{{ heads[1] }}{{ ' of ' ~ key if key }}"
+         autocomplete="{{ 'new-password' if secret else 'off' }}" spellcheck="false">
 </div>
-{%- if error %}<p class="flash error">{{ error }}</p>{% endif %}
-{%- if notice %}<p class="flash ok">{{ notice }}</p>{% endif %}
+{%- endmacro -%}
+<div class="pg-pairs" id="{{ id }}">
+  <div class="pg-pair pg-quiet" aria-hidden="true"><span>{{ heads[0] }}</span><span>{{ heads[1] }}</span></div>
+  {%- for key, value in known %}
+  {{ _pair(loop.index0, key, value, fixed=secret) }}
+  {%- endfor %}
+  {%- for n in range(known | length, known | length + blank) %}
+  {{ _pair(n) }}
+  {%- endfor %}
+  {%- if add %}
+  <template>{{ _pair("") }}</template>
+  {%- endif %}
+</div>
+{%- if add %}
+<p class="pg-pairs-add" data-js-only><button type="button" class="button small" data-add-row="{{ id }}" data-assistant-control="off">{{ icons.icon("plus", size=14) }} {{ add }}</button></p>
+{%- endif %}
 {%- endmacro -%}
 
 {#- A titled group of fields. -#}
@@ -56,19 +149,85 @@
 </fieldset>
 {%- endmacro -%}
 
+{#- One box of the flow that opens a panel: a side ("input", "output"), or
+    what runs in between ("pipeline"). ``value`` is what is chosen so far;
+    ``at_run_time`` says a side is chosen on every run instead. -#}
+{%- macro flow_side(role, label, value="", at_run_time=False) -%}
+{%- set text = "Choose at run time" if at_run_time else value -%}
+<div class="card card--lite pg-box pg-box--field{{ ' is-open' if at_run_time }}" data-flow-box="{{ role }}">
+  <div class="pg-box-label">
+    <span class="pg-box-icon">{{ icons.icon({"input": "folder", "pipeline": "workflow"}.get(role, "database"), size=16) }}</span>
+    <span>{{ label }}</span>
+  </div>
+  <button type="button" class="pg-pick" data-flow-open="{{ role }}" aria-expanded="false" aria-controls="{{ role }}-panel"
+          data-assistant-control="flow-side" data-assistant-item="{{ role }}" data-assistant-label="Open a side of the flow">
+    <span class="sr-only">{{ label }}:</span>
+    <span class="pg-pick-value{{ ' is-empty' if not text }}" data-flow-value>{{ text or "Choose…" }}</span>
+    {{ icons.icon("chevron-down", size=16) }}
+  </button>
+</div>
+{%- endmacro -%}
+
+{#- What a box opens: for a side the location picker (caller). With ``open_field``
+    the side may stay open until a run: the field posts "1" for "Choose at
+    run time" and the picker is put away. The heading only shows without
+    JavaScript; with it the panel hangs below its box. -#}
+{%- macro flow_panel(role, label, help_text="", open_field="", at_run_time=False, attrs={}) -%}
+<section class="card card--lite pg-panel" id="{{ role }}-panel" data-flow-panel="{{ role }}" aria-label="{{ label }}">
+  <h2>{{ label }}</h2>
+  <div class="pg-panel-head">
+    {%- if open_field %}
+    {{ choice(open_field, [("0", "Choose now"), ("1", "Choose at run time")], value="1" if at_run_time else "0",
+              label="When the " ~ label | lower ~ " is chosen", attrs=dict(attrs, **{"data-flow-when": role})) }}
+    {%- else %}
+    <span>Choose the {{ label | lower }}</span>
+    {%- endif %}
+    {%- if help_text %} {{ help.tip(help_text) }}{% endif %}
+    <button type="button" class="button small" data-flow-close data-assistant-control="flow-side-done" data-assistant-item="{{ role }}"
+            data-assistant-label="Close a side of the flow">Done</button>
+  </div>
+  <div data-flow-now="{{ role }}"{{ " hidden" if at_run_time }}>{{ caller() }}</div>
+</section>
+{%- endmacro -%}
+
+{#- Two or three ways to answer, side by side: ``[(value, text), …]``. -#}
+{%- macro choice(name, options, value="", label="", attrs={}) -%}
+<div class="pg-choice" role="radiogroup" aria-label="{{ label }}">
+  {%- for key, text in options %}
+  <label><input type="radio" name="{{ name }}" value="{{ key }}"{{ attrs | xmlattr }}{{ " checked" if key == value }}><span>{{ text }}</span></label>
+  {%- endfor %}
+</div>
+{%- endmacro -%}
+
+{#- In the save bar: what is still missing, as buttons that go there. The
+    page's own script says what that is; ``auto`` is every empty field that
+    is required (static/form_page.js). -#}
+{%- macro todo(auto=False) -%}
+<div class="pg-todo" data-form-todo{{ '="auto"' | safe if auto }} aria-live="polite"></div>
+{%- endmacro -%}
+
 {#- Rarely used knobs, closed by default (U1). -#}
-{%- macro advanced(title="Advanced", open=False) -%}
-<details class="form-advanced"{{ ' open' if open }}>
+{%- macro advanced(title="Advanced", open=False, attrs={}) -%}
+<details class="form-advanced"{{ ' open' if open }}{{ attrs | xmlattr }}>
   <summary data-assistant-control="advanced" data-assistant-item="{{ title }}" data-assistant-label="Advanced settings">{{ icons.icon("sliders", size=15) }} {{ title }}</summary>
   <div class="form-advanced-body">{{ caller() }}</div>
 </details>
 {%- endmacro -%}
 
-{#- The one action bar: primary submit, cancel, then extra buttons (caller). -#}
-{%- macro actions(primary="Save", cancel_url="", name="", value="") -%}
+{#- The button of a small form that is one section of a page: it stays in its
+    section. A form page has the save bar instead. -#}
+{%- macro section_save(text="Save") -%}
+<div class="pg-section-save"><button type="submit" class="button primary">{{ text }}</button></div>
+{%- endmacro -%}
+
+{#- The save bar: at the left what is still needed (or the caller), then
+    Cancel and the primary button at the right. -#}
+{%- macro actions(primary="Save", cancel_url="", name="", value="", attrs={}, danger=False) -%}
 <div class="form-actions">
-  <button type="submit" class="button primary"{% if name %} name="{{ name }}" value="{{ value }}"{% endif %}>{{ primary }}</button>
-  {%- if cancel_url %}<a href="{{ cancel_url }}" class="button">Cancel</a>{% endif %}
-  {%- if caller is defined %}<span class="form-actions-extra">{{ caller() }}</span>{% endif %}
+  <div class="form-actions-lead">{% if caller is defined %}{{ caller() }}{% else %}{{ todo(auto=True) }}{% endif %}</div>
+  {%- if cancel_url %}
+  <a href="{{ cancel_url }}" class="button">Cancel</a>
+  {%- endif %}
+  <button type="submit" class="button {{ "danger" if danger else "primary" }}"{% if name %} name="{{ name }}" value="{{ value }}"{% endif %}{{ attrs | xmlattr }}>{{ primary }}</button>
 </div>
 {%- endmacro -%}

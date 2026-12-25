@@ -107,7 +107,16 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     parser.add_argument(
         "--prev_input_address",
         default=None,
-        help="Prior-refresh input address for the freshness / volume-trend panel.",
+        help="Previous refresh to compare with: an address holding its CDM "
+        "tables, or the results of its own checks run (dcq_characterization).",
+    )
+    parser.add_argument(
+        "--as_of",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="Query date of the run (default: today). Sets the 10-year "
+        "lookback, the recent months and the age of the patients; give the "
+        "date of an official EDC report to compare with it.",
     )
     parser.add_argument("--engine", default="pyspark")
     parser.add_argument(

@@ -173,7 +173,7 @@ def test_login_page_shows_breakglass_when_configured(monkeypatch: pytest.MonkeyP
     breakglass.set_password("hunter2-correct-horse", actor="test")
     resp = _client().get("/login")
     assert resp.status_code == 200
-    assert "Break-glass" in resp.text
+    assert "Emergency sign-in" in resp.text
 
 
 def test_login_page_redirects_when_already_authed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -318,7 +318,7 @@ def test_breakglass_wrong_password_reprompts(monkeypatch: pytest.MonkeyPatch) ->
         data={"password": "totally-wrong", "next": "/", "csrf_token": csrf.issue_token()},
     )
     assert resp.status_code == 401
-    assert "Incorrect break-glass password." in resp.text
+    assert "That is not the emergency password." in resp.text
     with web_db.connect() as conn:
         count = conn.execute("SELECT COUNT(*) FROM web_sessions").fetchone()[0]
     assert count == 0

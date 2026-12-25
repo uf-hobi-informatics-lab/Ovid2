@@ -1,6 +1,6 @@
 # Data Space explorer
 
-The **Data Space** page (`/dataspace`, nav: *Explore → Data Space*) is a
+The **Data Space** page (`/dataspace`, nav: *Data → Data Space*) is a
 navigable view of every storage account the signed-in user may see
 (capability `view_pipeline_data`).
 
@@ -13,7 +13,7 @@ navigable view of every storage account the signed-in user may see
   folders, databases and schemas expand lazily. Icons are the same
   storage-type marks as the Submit page. Grouping, sort and open groups
   are remembered per browser.
-- **Right pane.** The root shows storage-type and account cards; an
+- **Right pane.** The root lists the storage accounts; an
   account / folder / schema shows a sortable listing (name, kind, size,
   rows, last modified) with a filter; a table / data file opens the
   **table detail**.
@@ -98,7 +98,7 @@ values* are marked "+ agent approval" above. For an agent principal
 (MCP service token `mcp:…`, assistant token `llm:…`) they answer
 `202 {"status": "awaiting_approval", "approval_id": …, "action":
 "dataspace.agent_row_access", "target": "rows:<path>"}` until a human
-approves on the approvals page. Each approval is single-use and covers
+approves it (`POST /api/v1/approvals/{id}/approve`). Each approval is single-use and covers
 one table. Humans are never gated. The assistant catalogue exposes only
 `ods_describe_table`. MCP's `ods_sample_table` goes through the
 approval gate.

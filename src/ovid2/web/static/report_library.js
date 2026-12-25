@@ -1,39 +1,37 @@
-/* Ovid2 Report Studio — library page (/reports).
+/* The Reports page (/reports), over /api/v1/reports* and
+ * /api/v1/report-results.
  *
- * Scopes, folders, search and tag filters over GET /api/v1/reports; the
- * Sources tab over GET /api/v1/report-sources; "New report" dialog
- * (POST /api/v1/reports). ?ingest=<instance_id> ingests that run's
- * artifacts first (POST /api/v1/report-sources/ingest) and pre-selects its
- * health source. All DOM text goes through textContent.
+ * Two lists behind two tabs: the reports, and the results of finished runs
+ * they are drawn from. A run may leave several report sources; the server
+ * groups them into one result and names the templates each result can fill. Their rows are clones of
+ * the rows in the page's <template data-row>s, which cards.row drew, so this
+ * file decides what a row says and never how it looks. Three windows: "New
+ * report" (POST /reports), "Add an older run" (POST /report-sources/ingest)
+ * and "New trend" (POST /report-sources/trend).
+ *
+ * ?tab=sources opens the second tab, ?ingest=<instance_id> adds that run's
+ * results first and ?source=<id> opens "New report" for its result. Everything from
+ * the API is written with textContent.
  */
 (function () {
   "use strict";
 
   var root = document.getElementById("report-library");
   if (!root) return;
+  var words = window.Ovid2Words;
   var canWrite = root.getAttribute("data-can-write") === "true";
-  var state = { scope: "all", folder: null, q: "", tag: "", sort: "updated", reports: [], folders: [],
-                sources: [], kinds: [], templates: [], selected: {} };
+  var state = { reports: [], results: [], on: null, chosen: null };
 
   function $(sel, el) { return (el || root).querySelector(sel); }
   function $$(sel, el) { return Array.prototype.slice.call((el || root).querySelectorAll(sel)); }
-  function el(tag, cls, text) {
+  function el(tag, attrs, text) {
     var n = document.createElement(tag);
-    if (cls) n.className = cls;
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
     if (text != null) n.textContent = text;
     return n;
   }
-  function icon(name) {
-    var s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    s.setAttribute("width", "15"); s.setAttribute("height", "15"); s.setAttribute("viewBox", "0 0 24 24");
-    s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "2");
-    s.setAttribute("aria-hidden", "true");
-    var paths = { star: "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z" };
-    var p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    p.setAttribute("d", paths[name] || "");
-    s.appendChild(p);
-    return s;
-  }
+  function listText(parts) { return parts.filter(Boolean).join(", "); }
+  function when(iso) { return words.inSentence(words.when(iso)); }
 
   function api(method, path, body) {
     var opts = { method: method, credentials: "same-origin", headers: { Accept: "application/json" } };
@@ -50,375 +48,352 @@
     });
   }
 
-  function notice(text, kind) {
-    var n = $("[data-notice]");
-    n.textContent = text || "";
-    n.className = "rs-notice" + (kind ? " rs-notice-" + kind : "");
-    n.hidden = !text;
+  // The line below the title. ``undo`` is a button that takes the cause away.
+  function notice(text, kind, undo) {
+    var b = null;
+    if (undo) {
+      b = el("button", { type: "button", "class": "button small", "data-assistant-control": "off" }, undo.label);
+      b.addEventListener("click", function () { notice(""); undo.run(); });
+    }
+    window.Ovid2Say(text, kind, b);
+  }
+  function failed(e) { notice(e.message, "error"); }
+
+  /* One row: a clone of the page's own. "{}" anywhere in it is the name. */
+  function row(kind, parts) {
+    var li = $('template[data-row="' + kind + '"]').content.firstElementChild.cloneNode(true);
+    $$("*", li).concat(li).forEach(function (n) {
+      Array.prototype.forEach.call(n.attributes, function (a) {
+        if (a.value.indexOf("{}") === -1) return;
+        a.value = a.value.replace("{}", a.name === "data-assistant-item" ? parts.item : parts.name);
+      });
+    });
+    $(".pg-row-name", li).textContent = parts.name;
+    if (parts.href) $(".pg-row-name", li).setAttribute("href", parts.href);
+    $(".pg-row-sub", li).textContent = parts.sub;
+    $(".pg-row-meta", li).textContent = parts.meta;
+    var badge = $(".pg-row-status .badge", li);
+    if (badge && parts.badge) { badge.textContent = parts.badge[0]; badge.classList.add(parts.badge[1]); }
+    else if (badge) badge.remove();
+    return li;
   }
 
-  function fmtDate(iso) {
-    if (!iso) return "";
-    try { return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); }
-    catch (e) { return iso; }
+  // The rows, the count beside the search, and what to say when there are none.
+  function draw(tab, rows, all, noun, filtered) {
+    $("[data-" + tab + "]").replaceChildren.apply($("[data-" + tab + "]"), rows);
+    var panel = $('[data-tab="' + tab + '"]');
+    $("[data-list-count]", panel).textContent = rows.length === all
+      ? words.plural(all, noun) : rows.length + " of " + all + " shown";
+    $('[data-none="' + tab + '"]').hidden = rows.length > 0 || !filtered;
+    $('[data-empty="' + tab + '"]').hidden = rows.length > 0 || filtered;
+  }
+
+  function fill(select, options, current) {
+    var first = select.options[0];
+    select.replaceChildren(first);
+    options.forEach(function (o) { select.appendChild(el("option", { value: o[0] }, o[1])); });
+    select.value = options.some(function (o) { return o[0] === current; }) ? current : "";
   }
 
   /* ---------------- reports ---------------- */
 
   function loadReports() {
     var qs = new URLSearchParams();
-    if (state.scope === "archived") qs.set("archived", "true");
-    else qs.set("scope", state.scope);
-    if (state.folder !== null) qs.set("folder", state.folder);
+    var scope = $("[data-scope]").value, folder = $("[data-folder]").value;
+    if (scope === "archived") qs.set("archived", "true");
+    else qs.set("scope", scope || "all");
+    if (folder) qs.set("folder", folder);
     return api("GET", "/reports?" + qs.toString()).then(function (d) {
       state.reports = d.reports || [];
-      state.folders = d.folders || [];
-      if (state.scope === "all" && state.folder === null) {
-        var c = $("[data-count=all]"); if (c) c.textContent = String(d.total || 0);
-      }
-      renderFolders(); renderTags(); renderReports();
-    }).catch(function (e) { $("[data-reports]").textContent = "Could not load reports: " + e.message; });
+      var folders = (d.folders || []).filter(function (f) { return f.folder; });
+      fill($("[data-folder]"), folders.map(function (f) { return [f.folder, f.folder + " (" + f.count + ")"]; }), folder);
+      var known = $("[data-folder-list]");
+      if (known) known.replaceChildren.apply(known, folders.map(function (f) { return el("option", { value: f.folder }); }));
+      var tags = {};
+      state.reports.forEach(function (r) { (r.tags || []).forEach(function (t) { tags[t] = true; }); });
+      fill($("[data-tag]"), Object.keys(tags).sort().map(function (t) { return [t, t]; }), $("[data-tag]").value);
+      drawReports();
+    }).catch(function (e) { notice("The reports could not be read: " + e.message, "error"); });
   }
 
-  function renderFolders() {
-    var box = $("[data-folders]");
-    box.innerHTML = "";
-    var named = state.folders.filter(function (f) { return f.folder; });
-    if (!named.length) { box.appendChild(el("p", "note small", "No folders yet.")); }
-    named.forEach(function (f) {
-      var b = el("button", "rs-side-item rs-folder");
-      b.type = "button";
-      b.setAttribute("data-folder", f.folder);
-      b.setAttribute("data-assistant-control", "folder");
-      b.setAttribute("data-assistant-item", f.folder);
-      b.setAttribute("data-assistant-label", "Show the reports in a folder");
-      if (state.folder === f.folder) b.setAttribute("aria-current", "true");
-      var depth = f.folder.split("/").length - 1;
-      b.style.paddingLeft = (0.6 + depth * 0.8) + "rem";
-      b.appendChild(el("span", null, f.folder.split("/").pop()));
-      b.appendChild(el("span", "rs-count", String(f.count)));
-      b.title = f.folder;
-      box.appendChild(b);
+  function drawReports() {
+    var tag = $("[data-tag]").value, sort = $("[data-sort]").value;
+    var typed = $("[data-q]").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    var shown = state.reports.filter(function (r) {
+      if (tag && (r.tags || []).indexOf(tag) === -1) return false;
+      if (state.on && state.on.indexOf(r.source_id) === -1) return false;
+      var text = [r.title, r.description, r.folder, r.owner].concat(r.tags || []).join(" ").toLowerCase();
+      return typed.every(function (w) { return text.indexOf(w) !== -1; });
     });
-    var dl = document.querySelector("[data-folder-list]");
-    if (dl) {
-      dl.innerHTML = "";
-      named.forEach(function (f) { var o = el("option"); o.value = f.folder; dl.appendChild(o); });
-    }
-  }
-
-  function renderTags() {
-    var sel = $("[data-tag]"), cur = sel.value, seen = {};
-    state.reports.forEach(function (r) { (r.tags || []).forEach(function (t) { seen[t] = true; }); });
-    sel.innerHTML = "";
-    var any = el("option", null, "Any tag"); any.value = ""; sel.appendChild(any);
-    Object.keys(seen).sort().forEach(function (t) { var o = el("option", null, t); o.value = t; sel.appendChild(o); });
-    sel.value = seen[cur] ? cur : "";
-    state.tag = sel.value;
-  }
-
-  function visibleReports() {
-    var q = state.q.toLowerCase();
-    var out = state.reports.filter(function (r) {
-      if (state.tag && (r.tags || []).indexOf(state.tag) === -1) return false;
-      if (!q) return true;
-      return [r.title, r.description, r.folder, r.owner].concat(r.tags || []).join(" ").toLowerCase().indexOf(q) !== -1;
-    });
-    out.sort(function (a, b) {
-      if (state.sort === "title") return a.title.localeCompare(b.title);
-      var k = state.sort === "created" ? "created_at" : "updated_at";
+    shown.sort(function (a, b) {
+      if (sort === "title") return a.title.localeCompare(b.title);
+      var k = sort === "created" ? "created_at" : "updated_at";
       return (b[k] || "").localeCompare(a[k] || "");
     });
-    return out;
+    var filtered = !!(tag || typed.length || state.on || $("[data-scope]").value || $("[data-folder]").value);
+    draw("reports", shown.map(reportRow), state.reports.length, "report", filtered);
   }
 
-  function renderReports() {
-    var box = $("[data-reports]");
-    box.innerHTML = "";
-    var list = visibleReports();
-    if (!list.length) {
-      var empty = el("div", "rs-empty");
-      empty.appendChild(el("p", null, state.scope === "all" && !state.q && !state.tag
-        ? "No reports yet. Create one from a report source — every finished health, analysis or ETL run publishes one."
-        : "No reports match."));
-      if (canWrite && state.scope === "all") {
-        var b = el("button", "button primary", "New report"); b.type = "button"; b.setAttribute("data-assistant-control", "off");
-        b.addEventListener("click", function () { openNew(); });
-        empty.appendChild(b);
-      }
-      box.appendChild(empty);
-      return;
-    }
-    list.forEach(function (r) { box.appendChild(card(r)); });
+  function reportState(r) {
+    if (r.status === "draft") return ["Draft", "status-draft"];
+    if (r.permission === "edit") return ["Can edit", "is-off"];
+    if (r.permission !== "owner") return ["View only", "is-off"];
+    return r.shared ? ["Shared", "is-on"] : null;
   }
 
-  function card(r) {
-    var c = el("article", "rs-card" + (r.archived ? " rs-archived" : ""));
-    var head = el("div", "rs-card-head");
-    var a = el("a", "rs-card-title", r.title);
-    a.href = "/reports/" + encodeURIComponent(r.report_id);
-    head.appendChild(a);
-    var fav = el("button", "rs-fav" + (r.favorite ? " on" : ""));
-    fav.type = "button";
-    fav.setAttribute("data-assistant-control", "off");
-    fav.title = r.favorite ? "Remove from favourites" : "Add to favourites";
+  function reportRow(r) {
+    var url = "/reports/" + encodeURIComponent(r.report_id);
+    var tags = (r.tags || []).map(function (t) { return "#" + t; }).join(" ");
+    var holds = words.plural(r.sections, "section") + ", " + words.plural(r.blocks, "block").toLowerCase();
+    var li = row("report", {
+      name: r.title, item: r.report_id, href: url,
+      sub: [r.description || holds, tags].filter(Boolean).join(" "),
+      meta: listText([r.permission === "owner" ? "" : "by " + r.owner, r.folder, "changed " + when(r.updated_at)]),
+      badge: reportState(r),
+    });
+    var fav = $("[data-favourite]", li);
     fav.setAttribute("aria-pressed", r.favorite ? "true" : "false");
-    fav.appendChild(icon("star"));
     fav.addEventListener("click", function () {
-      api("PUT", "/reports/" + encodeURIComponent(r.report_id) + "/favorite", { favorite: !r.favorite })
-        .then(function () { r.favorite = !r.favorite; renderReports(); })
-        .catch(function (e) { notice(e.message, "error"); });
+      api("PUT", url + "/favorite", { favorite: !r.favorite })
+        .then(function () { r.favorite = !r.favorite; drawReports(); }).catch(failed);
     });
-    head.appendChild(fav);
-    c.appendChild(head);
-    if (r.description) c.appendChild(el("p", "rs-card-desc", r.description));
-    var meta = el("div", "rs-card-meta");
-    if (r.status === "draft") meta.appendChild(el("span", "badge status-draft", "draft"));
-    if (r.permission !== "owner") meta.appendChild(el("span", "badge", (r.permission === "edit" ? "can edit · " : "view · ") + r.owner));
-    else if (r.shared) meta.appendChild(el("span", "badge status-ok", "shared"));
-    if (r.folder) meta.appendChild(el("span", "rs-chip rs-chip-folder", r.folder));
-    (r.tags || []).forEach(function (t) {
-      var chip = el("button", "rs-chip", "#" + t); chip.type = "button";
-      chip.setAttribute("data-assistant-control", "tag-chip");
-      chip.setAttribute("data-assistant-item", t);
-      chip.setAttribute("data-assistant-label", "Filter the reports by a tag");
-      chip.addEventListener("click", function () { $("[data-tag]").value = t; state.tag = t; renderReports(); });
-      meta.appendChild(chip);
+    var restore = $("[data-restore]", li);
+    if (!r.archived || r.permission !== "owner") restore.remove();
+    else restore.addEventListener("click", function () {
+      api("POST", url + "/restore", {})
+        .then(function () { notice("Restored " + r.title + ".", "ok"); loadReports(); }).catch(failed);
     });
-    c.appendChild(meta);
-    var foot = el("div", "rs-card-foot");
-    foot.appendChild(el("span", "note small", r.sections + " sections · " + r.blocks + " blocks · v" + r.version + " · " + r.theme));
-    foot.appendChild(el("span", "note small", "Updated " + fmtDate(r.updated_at)));
-    c.appendChild(foot);
-    if (r.archived && r.permission === "owner") {
-      var rb = el("button", "button small", "Restore"); rb.type = "button"; rb.setAttribute("data-assistant-control", "off");
-      rb.addEventListener("click", function () {
-        api("POST", "/reports/" + encodeURIComponent(r.report_id) + "/restore", {})
-          .then(function () { notice("Restored " + r.title + ".", "ok"); loadReports(); })
-          .catch(function (e) { notice(e.message, "error"); });
-      });
-      c.appendChild(rb);
-    }
-    return c;
+    return li;
   }
 
-  /* ---------------- sources ---------------- */
+  /* ---------------- results ---------------- */
 
-  function loadSources() {
-    var qs = new URLSearchParams();
-    var q = $("[data-src-q]").value.trim(), k = $("[data-src-kind]").value;
-    if (q) qs.set("q", q);
-    if (k) qs.set("kind", k);
-    return api("GET", "/report-sources?" + qs.toString()).then(function (d) {
-      state.sources = d.sources || [];
-      renderSources();
-    }).catch(function (e) { $("[data-sources]").textContent = "Could not load sources: " + e.message; });
-  }
-
-  function kindLabel(kind) {
-    var k = state.kinds.filter(function (x) { return x.kind === kind; })[0];
-    return k ? k.label : kind;
-  }
-
-  function renderSources() {
-    var box = $("[data-sources]");
-    box.innerHTML = "";
-    if (!state.sources.length) {
-      var empty = el("p", "note", "No report sources yet. ");
-      if (window.Ovid2HelpTip) empty.appendChild(window.Ovid2HelpTip.tip("Sources appear when a run finishes, or ingest a past run above."));
-      box.appendChild(empty);
-      return;
-    }
-    var table = el("table", "data-table rs-src-table");
-    var thead = el("thead"), tr = el("tr");
-    ["", "Source", "Kind", "Pipeline", "Batch", "Generated", "Datasets", ""].forEach(function (h) { tr.appendChild(el("th", null, h)); });
-    thead.appendChild(tr); table.appendChild(thead);
-    var tbody = el("tbody");
-    state.sources.forEach(function (s) {
-      var row = el("tr");
-      var pick = el("td"), cb = el("input"); cb.type = "checkbox";
-      cb.disabled = s.kind !== "health";
-      cb.title = s.kind === "health" ? "Select for a trend" : "Only health sources can be combined into a trend";
-      cb.checked = !!state.selected[s.source_id];
-      cb.addEventListener("change", function () { if (cb.checked) state.selected[s.source_id] = true; else delete state.selected[s.source_id]; });
-      pick.appendChild(cb); row.appendChild(pick);
-      var t = el("td"); t.appendChild(el("div", null, s.title)); t.appendChild(el("div", "mono small note", s.source_id)); row.appendChild(t);
-      row.appendChild(el("td", null, kindLabel(s.kind)));
-      row.appendChild(el("td", "mono small", s.pipeline || "—"));
-      row.appendChild(el("td", "mono small", s.batch_id || "—"));
-      row.appendChild(el("td", "small", fmtDate(s.generated_at || s.ingested_at)));
-      var ds = s.datasets || {};
-      row.appendChild(el("td", "small", Object.keys(ds).map(function (k) { return k + " (" + ds[k] + ")"; }).join(", ")));
-      var act = el("td", "rs-src-actions");
-      var b = el("button", "button small primary", "Create report"); b.type = "button"; b.disabled = !canWrite;
-      b.setAttribute("data-assistant-control", "off");
-      b.addEventListener("click", function () { openNew(s.source_id); });
-      act.appendChild(b);
-      var v = el("a", "button small", "Reports"); v.href = "#";
-      v.addEventListener("click", function (ev) {
-        ev.preventDefault();
-        api("GET", "/reports?source_id=" + encodeURIComponent(s.source_id)).then(function (d) {
-          showTab("reports"); state.reports = d.reports || []; renderReports();
-          notice((d.total || 0) + " report(s) on " + s.title + ".", "ok");
-        });
-      });
-      act.appendChild(v);
-      row.appendChild(act);
-      tbody.appendChild(row);
+  // Every result with its templates; the lists filter what is here.
+  function loadResults() {
+    return api("GET", "/report-results?limit=500").then(function (d) {
+      state.results = d.results || [];
+      var kinds = {};
+      state.results.forEach(function (r) { kinds[r.kind_label] = true; });
+      fill($("[data-src-kind]"), Object.keys(kinds).sort().map(function (k) { return [k, k]; }), $("[data-src-kind]").value);
     });
-    table.appendChild(tbody);
-    var wrap = el("div", "table-wrap"); wrap.appendChild(table);
-    box.appendChild(wrap);
+  }
+
+  function refreshResults() {
+    return loadResults().then(drawResults)
+      .catch(function (e) { notice("The results could not be read: " + e.message, "error"); });
+  }
+
+  // Words typed anywhere in the name, the path, the templates or the run id.
+  function matches(r, typed) {
+    var text = [r.name, r.path, r.pipeline, r.result_id].concat(r.templates.map(function (t) { return t.name; })).join(" ").toLowerCase();
+    return typed.trim().toLowerCase().split(/\s+/).every(function (w) { return text.indexOf(w) !== -1; });
+  }
+
+  function drawResults() {
+    var q = $("[data-src-q]").value, kind = $("[data-src-kind]").value;
+    var shown = state.results.filter(function (r) { return (!kind || r.kind_label === kind) && matches(r, q); });
+    draw("sources", shown.map(resultRow), state.results.length, "result", !!(q.trim() || kind));
+  }
+
+  function resultRow(r) {
+    var li = row("source", {
+      name: r.name, item: r.result_id,
+      sub: r.templates.map(function (t) { return t.name; }).join(", "),
+      meta: when(r.generated_at),
+    });
+    if (r.path) $(".pg-row-name", li).setAttribute("title", r.path);
+    var from = $("[data-report-from]", li);
+    if (from) from.addEventListener("click", function () { openNew(r.result_id); });
+    $("[data-reports-on]", li).addEventListener("click", function () {
+      state.on = r.sources.map(function (s) { return s.source_id; });
+      showTab("reports");
+      loadReports();
+      notice("Only reports drawn from " + r.name + ".", "", { label: "Show all", run: function () { state.on = null; loadReports(); } });
+    });
+    var run = $("a.pg-menu-item", li);
+    if (r.instance_id) run.setAttribute("href", "/runs/" + encodeURIComponent(r.instance_id));
+    else run.remove();  // a trend is made from several runs
+    return li;
   }
 
   function showTab(name) {
     $$("[data-tab]").forEach(function (t) { t.hidden = t.getAttribute("data-tab") !== name; });
-    if (name === "sources") loadSources();
-  }
-
-  /* ---------------- new report ---------------- */
-
-  function fillTemplates(sourceId) {
-    var src = state.sources.filter(function (s) { return s.source_id === sourceId; })[0];
-    var sel = $("[data-new-template]", document);
-    sel.innerHTML = "";
-    if (!src) return;
-    var rec = src.recommended_templates || [];
-    var list = state.templates.filter(function (t) { return t.source_kind === src.kind; });
-    list.sort(function (a, b) { return (rec.indexOf(b.template_id) !== -1) - (rec.indexOf(a.template_id) !== -1); });
-    list.forEach(function (t) {
-      var o = el("option", null, t.name + (rec.indexOf(t.template_id) !== -1 ? " (recommended)" : t.builtin ? "" : " (yours)"));
-      o.value = t.template_id; o.setAttribute("data-desc", t.description || "");
-      sel.appendChild(o);
+    $$("[data-tab-btn]").forEach(function (b) {
+      b.setAttribute("aria-selected", b.getAttribute("data-tab-btn") === name ? "true" : "false");
     });
-    var blank = el("option", null, "Blank report"); blank.value = ""; sel.appendChild(blank);
-    descTemplate();
+    var url = new URL(window.location.href);
+    if (name === "sources") url.searchParams.set("tab", name); else url.searchParams.delete("tab");
+    window.history.replaceState(null, "", url.pathname + url.search);
+    if (name === "sources") refreshResults();
   }
 
-  function descTemplate() {
-    var sel = $("[data-new-template]", document), o = sel.options[sel.selectedIndex];
-    // UI rule U3: the template's description sits under a "?" next to the select.
-    var host = $("[data-new-template-desc]", document);
-    host.replaceChildren();
-    var d = o ? (o.getAttribute("data-desc") || "") : "";
-    if (d && window.Ovid2HelpTip) host.appendChild(window.Ovid2HelpTip.tip(d));
+  /* ---------------- windows ---------------- */
+
+  // One choice of "New report": a radio button, a name and a line below it.
+  function option(group, value, name, sub, checked) {
+    var input = el("input", { type: "radio", name: group, value: value, "data-assistant-control": "off" });
+    input.checked = checked;
+    var text = el("span", { "class": "pg-option-text" });
+    text.append(el("span", { "class": "pg-option-name" }, name));
+    if (sub) text.append(el("span", { "class": "pg-option-sub" }, sub));
+    var label = el("label", { "class": "pg-option" });
+    label.append(input, text);
+    return label;
   }
 
-  function openNew(sourceId) {
+  function drawChoices() {
+    var q = $("[data-new-q]").value, box = $("[data-new-results]");
+    var shown = state.results.filter(function (r) { return matches(r, q); });
+    box.replaceChildren.apply(box, shown.map(function (r) {
+      return option("result", r.result_id, r.name, when(r.generated_at), r === state.chosen);
+    }));
+    $("[data-new-none]").hidden = shown.length > 0;
+  }
+
+  // The templates follow the result: only what it can fill, the best first.
+  function chooseResult(id) {
+    var r = state.results.filter(function (x) { return x.result_id === id; })[0];
+    if (!r) return;
+    state.chosen = r;
+    var box = $("[data-new-templates]");
+    box.replaceChildren.apply(box, r.templates.map(function (t, i) {
+      return option("template", String(i), t.name + (t.builtin ? "" : " (added)"), t.description, i === 0);
+    }).concat([option("template", "", "Empty report", "", !r.templates.length)]));
+    box.scrollTop = 0;
+    var note = $("[data-new-missing]");
+    note.textContent = r.missing.join(" ");
+    note.hidden = !r.missing.length;
+    $("[data-new-errors]").hidden = true;
+  }
+
+  // ``id`` is a result or one of its sources; without it the newest is chosen.
+  function openNew(id) {
     if (!canWrite) return;
-    var dlg = $("[data-new-dialog]");
-    var p = state.sources.length ? Promise.resolve() : api("GET", "/report-sources?limit=500").then(function (d) { state.sources = d.sources || []; });
-    Promise.all([p, api("GET", "/report-templates").then(function (t) { state.templates = t; })]).then(function () {
-      var sel = $("[data-new-source]", document);
-      sel.innerHTML = "";
-      if (!state.sources.length) { notice("No report sources yet — run a health / analysis / ETL job first, or ingest a past run on the Sources tab.", "warn"); return; }
-      state.sources.forEach(function (s) {
-        var o = el("option", null, s.title + " — " + kindLabel(s.kind) + (s.batch_id ? " · " + s.batch_id : ""));
-        o.value = s.source_id; sel.appendChild(o);
-      });
-      if (sourceId) sel.value = sourceId;
-      fillTemplates(sel.value);
-      $("[data-new-errors]", document).hidden = true;
-      dlg.showModal();
-    }).catch(function (e) { notice(e.message, "error"); });
+    loadResults().then(function () {
+      if (!state.results.length) {
+        notice("A report needs the results of a finished run, and there are none yet. Run a pipeline or a health check first.", "error");
+        return;
+      }
+      var wanted = state.results.filter(function (r) {
+        return r.result_id === id || r.sources.some(function (s) { return s.source_id === id; });
+      })[0];
+      if (id && !wanted) notice("That result is not here any more. Choose another one.", "error");
+      $("[data-new-q]").value = "";
+      chooseResult((wanted || state.results[0]).result_id);
+      drawChoices();
+      window.Ovid2Dialog.open("new-report");
+      var box = $("[data-new-results]"), on = $("input:checked", box);
+      if (on) { on.focus({ preventScroll: true }); box.scrollTop = on.parentNode.offsetTop - box.offsetTop; }
+    }).catch(failed);
   }
 
   function submitNew(ev) {
     ev.preventDefault();
-    var f = ev.target, errs = $("[data-new-errors]", document);
-    var tags = (f.tags.value || "").split(",").map(function (t) { return t.trim(); }).filter(Boolean);
-    var body = { source_id: f.source_id.value, folder: f.folder.value.trim(), tags: tags };
-    if (f.template_id.value) body.template_id = f.template_id.value;
-    else body.layout = { v: 1, title: f.title.value.trim() || "Untitled report", sections: [] };
-    if (f.title.value.trim()) body.title = f.title.value.trim();
+    var f = ev.target, title = f.title.value.trim(), result = state.chosen;
+    var picked = $("[data-new-templates] input:checked");
+    var template = picked && picked.value !== "" ? result.templates[Number(picked.value)] : null;
+    var body = {
+      source_id: template ? template.source_id : result.sources[0].source_id,
+      folder: f.folder.value.trim(),
+      tags: f.tags.value.split(",").map(function (t) { return t.trim(); }).filter(Boolean),
+    };
+    if (template) body.template_id = template.template_id;
+    else body.layout = { v: 1, title: title || "Untitled report", sections: [] };
+    if (title) body.title = title;
     api("POST", "/reports", body).then(function (r) {
       window.location.assign("/reports/" + encodeURIComponent(r.report_id));
     }).catch(function (e) {
-      errs.innerHTML = "";
-      (e.errors && e.errors.length ? e.errors : [e.message]).forEach(function (m) { errs.appendChild(el("li", null, m)); });
-      errs.hidden = false;
+      var out = $("[data-new-errors]");
+      out.replaceChildren.apply(out, (e.errors.length ? e.errors : [e.message]).map(function (m) { return el("li", {}, m); }));
+      out.hidden = false;
     });
   }
 
-  /* ---------------- ingest + trend ---------------- */
-
   function ingest(instanceId) {
-    notice("Ingesting run " + instanceId + "…");
+    notice("Adding the results of the run…");
     return api("POST", "/report-sources/ingest", { instance_id: instanceId }).then(function (d) {
-      var n = (d.sources || []).length;
-      if (!n) { notice("That run produced no report data (no health report, analysis artifact or event log).", "warn"); return null; }
-      notice("Ingested " + n + " source(s) from " + instanceId + ".", "ok");
-      state.sources = [];
-      return d.sources;
-    }).catch(function (e) { notice("Ingest failed: " + e.message, "error"); return null; });
+      var added = d.sources || [];
+      if (!added.length) {
+        notice("That run left no results: no health report, no analysis and no log.", "error");
+        return null;
+      }
+      notice("Added the results of the run.", "ok");
+      return added;
+    }).catch(function (e) { notice("The results were not added: " + e.message, "error"); return null; });
   }
 
-  function buildTrend() {
-    var ids = Object.keys(state.selected);
-    if (ids.length < 2) { notice("Tick two or more health sources to combine into a trend.", "warn"); return; }
+  function openTrend() {
+    api("GET", "/report-results?kind=health&limit=500").then(function (d) {
+      var box = $("[data-trend-choices]"), found = d.results || [];
+      if (found.length < 2) {
+        notice("A trend needs the results of two or more health checks. There " + (found.length ? "is one." : "are none yet."), "error");
+        return;
+      }
+      box.replaceChildren.apply(box, found.map(function (s) {
+        var label = el("label");
+        var health = s.sources.filter(function (x) { return x.kind === "health"; })[0];
+        label.append(el("input", { type: "checkbox", value: health.source_id, "data-assistant-control": "off" }),
+          listText([s.name, when(s.generated_at)]));
+        return label;
+      }));
+      $("[data-trend-error]").hidden = true;
+      window.Ovid2Dialog.open("new-trend");
+    }).catch(failed);
+  }
+
+  function submitTrend(ev) {
+    ev.preventDefault();
+    var ids = $$("[data-trend-choices] input:checked").map(function (c) { return c.value; });
+    var error = $("[data-trend-error]");
+    error.textContent = "Choose two or more.";
+    error.hidden = ids.length > 1;
+    if (ids.length < 2) return;
     api("POST", "/report-sources/trend", { source_ids: ids }).then(function (s) {
-      state.selected = {};
-      notice("Built trend source " + s.source_id + ".", "ok");
-      loadSources();
-    }).catch(function (e) { notice(e.message, "error"); });
+      document.getElementById("new-trend").close();
+      notice("Added " + s.title + ".", "ok");
+      refreshResults();
+    }).catch(function (e) { error.textContent = e.message; error.hidden = false; });
   }
 
   /* ---------------- wiring ---------------- */
 
   root.addEventListener("click", function (ev) {
-    var t = ev.target.closest("button, a");
-    if (!t || !root.contains(t)) return;
-    if (t.hasAttribute("data-scope")) {
-      state.scope = t.getAttribute("data-scope"); state.folder = null;
-      $$("[data-scope], [data-folder]").forEach(function (b) { b.removeAttribute("aria-current"); });
-      t.setAttribute("aria-current", "true");
-      showTab("reports"); loadReports();
-    } else if (t.hasAttribute("data-folder")) {
-      state.folder = t.getAttribute("data-folder"); state.scope = "mine";
-      $$("[data-scope], [data-folder]").forEach(function (b) { b.removeAttribute("aria-current"); });
-      t.setAttribute("aria-current", "true");
-      showTab("reports"); loadReports();
-    } else if (t.hasAttribute("data-tab-btn")) {
-      showTab(t.getAttribute("data-tab-btn"));
-    } else if (t.hasAttribute("data-new-report")) {
-      openNew();
-    } else if (t.hasAttribute("data-trend")) {
-      buildTrend();
-    } else if (t.hasAttribute("data-ingest-btn")) {
-      var id = $("[data-ingest-id]").value.trim();
-      if (id) ingest(id).then(function () { loadSources(); });
-    } else if (t.hasAttribute("data-close")) {
-      $("[data-new-dialog]").close();
-    }
+    var t = ev.target.closest("[data-tab-btn], [data-new-report], [data-trend]");
+    if (!t) return;
+    if (t.hasAttribute("data-tab-btn")) showTab(t.getAttribute("data-tab-btn"));
+    else if (t.hasAttribute("data-trend")) openTrend();
+    else openNew();
   });
-  $("[data-q]").addEventListener("input", function (e) { state.q = e.target.value; renderReports(); });
-  state.q = $("[data-q]").value || "";  // ?q= (url_filter.js) pre-fills the box
-  $("[data-tag]").addEventListener("change", function (e) { state.tag = e.target.value; renderReports(); });
-  $("[data-sort]").addEventListener("change", function (e) { state.sort = e.target.value; renderReports(); });
-  var srcTimer = null;
-  $("[data-src-q]").addEventListener("input", function () { clearTimeout(srcTimer); srcTimer = setTimeout(loadSources, 250); });
-  $("[data-src-kind]").addEventListener("change", loadSources);
-  $("[data-new-source]", document).addEventListener("change", function (e) { fillTemplates(e.target.value); });
-  $("[data-new-template]", document).addEventListener("change", descTemplate);
-  $("[data-new-form]", document).addEventListener("submit", submitNew);
+  $("[data-q]").addEventListener("input", drawReports);
+  $("[data-tag]").addEventListener("change", drawReports);
+  $("[data-sort]").addEventListener("change", drawReports);
+  $("[data-scope]").addEventListener("change", loadReports);
+  $("[data-folder]").addEventListener("change", loadReports);
+  $("[data-src-q]").addEventListener("input", drawResults);
+  $("[data-src-kind]").addEventListener("change", drawResults);
+  if (canWrite) {
+    $("[data-new-results]").addEventListener("change", function (e) { chooseResult(e.target.value); });
+    $("[data-new-q]").addEventListener("input", drawChoices);
+    // Enter in the search box must not create the report.
+    $("[data-new-q]").addEventListener("keydown", function (e) { if (e.key === "Enter") e.preventDefault(); });
+    $("[data-new-form]").addEventListener("submit", submitNew);
+    $("[data-trend-form]").addEventListener("submit", submitTrend);
+    var older = $("[data-ingest-form]");
+    if (older) older.addEventListener("submit", function () { ingest(older.instance_id.value).then(refreshResults); });
+  }
 
-  api("GET", "/report-catalogue").then(function (c) {
-    state.kinds = c.source_kinds || [];
-    var sel = $("[data-src-kind]");
-    state.kinds.forEach(function (k) { var o = el("option", null, k.label); o.value = k.kind; sel.appendChild(o); });
-  }).catch(function () { /* catalogue is cosmetic here */ });
-
+  if (new URLSearchParams(window.location.search).get("tab") === "sources") showTab("sources");
   loadReports();
+
   var pending = root.getAttribute("data-ingest");
   var preSource = root.getAttribute("data-source");
-  if (pending && /^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$/.test(pending)) {
-    ingest(pending).then(function (stored) {
-      if (!stored) return;
-      var health = stored.filter(function (s) { return s.kind === "health"; })[0] || stored[0];
-      history.replaceState(null, "", "/reports");
-      if (canWrite) openNew(health.source_id); else showTab("sources");
+  if (/^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$/.test(pending)) {
+    ingest(pending).then(function (added) {
+      if (!added) return;
+      window.history.replaceState(null, "", "/reports");
+      if (canWrite) openNew(pending); else showTab("sources");
     });
-  } else if (preSource && canWrite) {
+  } else if (preSource) {
     openNew(preSource);
   }
 })();

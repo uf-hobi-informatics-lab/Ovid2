@@ -6,23 +6,23 @@ audience: [user, admin]
 
 ## LLMs
 
-**Connect → LLMs** (`/llms`, needs `manage_config`) holds the
-assistant's model connections and its routing: general model, System 1
-model, confidence threshold, and tools on or off. Full guide:
-[Assistant & agents](../07-assistant/index.md).
+**Connect → LLMs** (`/llms`, needs `manage_config`) lists the models Agent
+Ovid can use. **Routing** below the list says which one answers: *System 1*
+first, with the confidence it needs, and the *General* model when System 1
+is not sure. It also switches Agent Ovid and its look-ups on and off. Full
+guide: [Assistant & agents](../07-assistant/index.md).
 
 ## Secrets
 
-**Connect → Secrets** (`/secrets`, needs `manage_secrets`) lists every
-file in `secrets.d/` with its keys, file mode and modification time. You
-can create, update or delete a secret. **Secret values are never
-displayed.** The page only shows key names. Forms are CSRF-protected.
+**Connect → Secrets** (`/secrets`, needs `manage_secrets`) lists every file
+in `secrets.d/` with the names of its keys and whether anything uses it. You
+can create, change and delete a secret. **Values are never shown**: the
+pages only name the keys.
 
 ## CDMs
 
-**Admin → CDMs** (`/cdms`) lists every registered data model as a
-card: origin and number of tables. Open one to browse its tables, fields,
-types, keys and valuesets. Everyone can see this page. Researchers:
+**Admin → CDMs** (`/cdms`) lists every registered data model. Open one to see its tables and their
+fields, its id columns, and the columns that have a list of codes. Everyone can see this page. Researchers:
 [Data & data models](../05-data/index.md).
 
 ## Settings
@@ -32,27 +32,26 @@ types, keys and valuesets. Everyone can see this page. Researchers:
 
 | Section | Keys |
 | --- | --- |
-| Defaults | `engine`, `workers` used when a job doesn't specify them |
+| Defaults | `engine` and `workers` of a run that doesn't name them |
 | Worker | `poll_interval_seconds`, `route_dispatch_enabled` (cron / interval / watch on or off) |
-| UI | `dashboard_poll_ms`, `run_events_poll_ms`, `display_timezone` |
-| Notifications | SMTP host, port, from, to, secret ref (batch completion e-mails) |
+| Display | `display_timezone`, `dashboard_poll_ms`, `run_events_poll_ms` |
+| E-mail | SMTP host, port, from, to, secret ref (batch completion e-mails) |
 | Retention | `event_log_days` (30), `web_jobs_days` (90) |
-| Admin storage account | where admin artefacts are stored |
+| Ovid2's own records | the storage account for them |
 
 Authentication (`auth`) and assistant routing (`llm`) live in the same
 file. See [Configuration](../08-operations/configuration.md).
 
 ## Setup wizard
 
-**Admin → Setup wizard** (`/install`, `admin_all`) is a checklist for
-a fresh server:
+**Admin → Setup wizard** (`/install`, `admin_all`) is a checklist for a
+fresh server:
 
-1. Bootstrap the XDG tree (same as `ovid2 init`).
-2. Save Snowflake credentials.
-3. Add storage accounts.
-4. Build the Docker image (progress streams on the page).
-5. Install the systemd service (shows the commands to run as root).
-6. Verify a first pipeline.
-7. Ready to run.
+1. **Folders** for settings and secrets (the same as `ovid2 init`).
+2. **Snowflake sign-in**, when you use Snowflake.
+3. **Storage**: storage accounts and locations.
+4. **Docker image**: is it on this server, and *Build the image*.
+5. **Scheduler service**: the commands to run as root.
+6. **Packages**: check that a package can be loaded.
 
-Each step shows its status, so you can come back to finish later.
+Each step says *Done* or *To do* and why, so you can come back later.

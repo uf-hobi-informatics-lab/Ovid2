@@ -27,10 +27,12 @@ from ovid2.reports.catalogue import ReportTheme, get_chart, get_theme
 from ovid2.reports.charts import build_spec
 from ovid2.reports.data import (
     SUPPRESSED,
+    SUPPRESSED_KEY,
     aggregate,
     apply_filters,
     apply_top_n,
     count_columns,
+    derived_columns,
     suppress_small_cells,
 )
 
@@ -45,6 +47,11 @@ def markdown_html(text: str) -> str:
     """Render markdown to HTML with raw HTML disabled (XSS-safe)."""
     html: str = _MD.render(text or "")
     return html
+
+
+#: Formats with a fixed number of decimals (the value is shown as it is: a
+#: percentage is already in percent).
+_FIXED = {"decimals_1": 1, "decimals_2": 2}
 
 
 def format_number(value: Any, fmt: str = "number") -> str:
@@ -63,6 +70,8 @@ def format_number(value: Any, fmt: str = "number") -> str:
         return "—"
     if fmt == "raw":
         return str(value)
+    if fmt in _FIXED:
+        return f"{v:,.{_FIXED[fmt]}f}"
     if fmt == "percent":
         return f"{v:.1%}" if abs(v) <= 1.0 else f"{v:.1f}%"
     if fmt == "integer":
@@ -81,7 +90,10 @@ def _block_rows(
     block: Mapping[str, Any], dataset: Mapping[str, Any], threshold: int
 ) -> tuple[list[dict[str, Any]], int]:
     rows = apply_filters(dataset.get("rows") or [], block.get("filters"))
-    rows, hits = suppress_small_cells(rows, count_columns(dataset.get("columns") or []), threshold)
+    columns = dataset.get("columns") or []
+    rows, hits = suppress_small_cells(
+        rows, count_columns(columns), threshold, derived=derived_columns(columns)
+    )
     rows = apply_top_n(rows, block.get("top_n"))
     return rows, hits
 
@@ -112,29 +124,101 @@ def _kpi(
     }
 
 
+def _header_groups(params: Mapping[str, Any], chosen: list[str]) -> list[dict[str, Any]] | None:
+    """Return the header row above the column titles as ``{title, span}`` cells."""
+    over = {
+        str(name): str(group.get("title") or "")
+        for group in params.get("column_groups") or []
+        for name in group.get("columns") or []
+    }
+    if not any(name in over for name in chosen):
+        return None
+    cells: list[dict[str, Any]] = []
+    for name in chosen:
+        title = over.get(name, "")
+        if title and cells and cells[-1]["title"] == title:
+            cells[-1]["span"] += 1
+        else:
+            cells.append({"title": title, "span": 1})
+    return cells
+
+
+def _only_first(row: Mapping[str, Any], chosen: list[str]) -> bool:
+    """Return whether the first chosen column is the only one with a value."""
+    return all(row.get(c) in (None, "") for c in chosen[1:])
+
+
 def _table(
-    params: Mapping[str, Any], rows: list[dict[str, Any]], columns: list[Mapping[str, Any]]
+    params: Mapping[str, Any],
+    rows: list[dict[str, Any]],
+    columns: list[Mapping[str, Any]],
+    hidden: list[list[str]],
 ) -> dict[str, Any]:
+    """Return a table as display text plus what a renderer needs to draw it.
+
+    ``levels`` holds the indent of each row's first cell and ``flags`` the
+    ``[row, column, status]`` of the cells to highlight in that status colour.
+    ``hidden`` names the suppressed columns of each row.
+    """
     names = [str(c["name"]) for c in columns]
     chosen = [c for c in (params.get("columns") or names) if c in names][:20]
     meta = {str(c["name"]): c for c in columns}
+    options = {str(o["column"]): o for o in params.get("column_options") or []}
+    without = {
+        c
+        for c in chosen
+        if (options.get(c) or {}).get("hide_empty")
+        and all(
+            row.get(c) in (None, "") and c not in gone
+            for row, gone in zip(rows, hidden, strict=False)
+        )
+    }
+    chosen = [c for c in chosen if c not in without]
     max_rows = int(params.get("max_rows", 200))
     fmt = params.get("number_format", "number")
-    out_rows = []
-    for row in rows[:max_rows]:
+    blank = str(params.get("blank") or "")
+    level_by = params.get("level_by")
+    out_rows, levels, flags = [], [], []
+    for index, row in enumerate(rows[:max_rows]):
         cells = []
-        for c in chosen:
+        # A group heading names its rows and has no values of its own.
+        heading = bool(level_by) and not hidden[index] and _only_first(row, chosen)
+        for position, c in enumerate(chosen):
             v = row.get(c)
-            if v is None and meta[c].get("is_count") and c in row:
+            option = options.get(c) or {}
+            if v is None and c in hidden[index]:
                 cells.append(SUPPRESSED)
+            elif heading and position:
+                cells.append("")
+            elif v is None or v == "":
+                quantitative = meta[c].get("type") == "quantitative"
+                shown = option.get("blank", blank)
+                cells.append(shown or (format_number(None) if quantitative else ""))
             elif meta[c].get("type") == "quantitative":
-                cells.append(format_number(v, fmt))
+                cells.append(format_number(v, option.get("format") or fmt))
             else:
-                cells.append("" if v is None else str(v))
+                cells.append(str(v))
+            flag = row.get(str(option.get("flag"))) if option.get("flag") else None
+            if flag:
+                flags.append([index, position, str(flag)])
         out_rows.append(cells)
+        if level_by:
+            level = row.get(str(level_by))
+            levels.append(int(level) if isinstance(level, (int, float)) else 0)
     return {
-        "columns": [{"name": c, "title": str(meta[c].get("title") or c)} for c in chosen],
+        "columns": [
+            {
+                "name": c,
+                "title": str((options.get(c) or {}).get("title") or meta[c].get("title") or c),
+                "align": (options.get(c) or {}).get("align"),
+                "width": (options.get(c) or {}).get("width"),
+            }
+            for c in chosen
+        ],
+        "header_groups": _header_groups(params, chosen),
         "rows": out_rows,
+        "levels": levels if any(levels) else [],
+        "flags": flags,
         "status_column": params.get("status_column")
         if params.get("status_column") in chosen
         else None,
@@ -282,6 +366,7 @@ def _render_block(
         return base
     columns = list(dataset.get("columns") or [])
     rows, hits = _block_rows(block, dataset, threshold)
+    hidden = [row.pop(SUPPRESSED_KEY, []) for row in rows]
     params = dict(block.get("params") or {})
     base.update(
         chart=kind.name, dataset=block.get("dataset"), suppressed_cells=hits, row_count=len(rows)
@@ -292,7 +377,7 @@ def _render_block(
         if kind.renderer == "kpi":
             base.update(renderer="kpi", kpi=_kpi(params, rows, cols))
         elif kind.renderer == "table":
-            base.update(renderer="table", table=_table(params, rows, columns))
+            base.update(renderer="table", table=_table(params, rows, columns, hidden))
         else:
             spec = build_spec(kind.name, params, rows, columns, theme, width=width)
             _chart_overrides(spec, style)
@@ -300,6 +385,11 @@ def _render_block(
     except (KeyError, TypeError, ValueError) as exc:
         base.update(renderer="error", error=f"could not build {kind.name}: {exc}")
     return base
+
+
+def _has_rows(blocks: list[dict[str, Any]]) -> bool:
+    """Return whether any chart or table of a section has something to show."""
+    return any(b.get("row_count") for b in blocks)
 
 
 def render_model(
@@ -335,7 +425,7 @@ def render_model(
         sec_visible = section.get("visible", True) is not False
         if not sec_visible and mode != "edit":
             continue
-        blocks = []
+        blocks: list[dict[str, Any]] = []
         for block in section.get("blocks") or []:
             visible = block.get("visible", True) is not False
             if not visible and mode != "edit":
@@ -346,6 +436,8 @@ def render_model(
             if visible and sec_visible:
                 suppressed += int(rendered.get("suppressed_cells") or 0)
             blocks.append(rendered)
+        if section.get("hide_when_empty") and mode != "edit" and not _has_rows(blocks):
+            continue
         if (
             mode == "export"
             and section.get("kind") == "notes"
@@ -360,6 +452,8 @@ def render_model(
                 "description_html": markdown_html(section.get("description") or ""),
                 "description": section.get("description") or "",
                 "page_break_before": bool(section.get("page_break_before")),
+                "hide_when_empty": bool(section.get("hide_when_empty")),
+                "repeat_title": bool(section.get("repeat_title")),
                 "kind": section.get("kind", "content"),
                 "visible": sec_visible,
                 "style": dict(section.get("style") or {}),

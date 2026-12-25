@@ -2202,6 +2202,19 @@
       "JobSubmitRequest": {
         "description": "Payload for ``POST /api/v1/runs`` \u2014 one ETL invocation.",
         "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "``kind='health'`` only. Query date of the run (default: today); sets the lookback and the recent months. Ignored otherwise.",
+            "title": "As Of"
+          },
           "batch_id": {
             "default": "",
             "description": "Run label. Always *derived* server-side from the input: the complete Data Space path of the input location \u2014 storage account followed by the folder path or ``DATABASE/SCHEMA`` (e.g. ``inbox/landing/2026_03``, ``sf_prod/CHAR_DB/SITE_X``). A supplied value is used only when the input has no derivable location (legacy addresses). Never appended to an address: every address is the exact location its data is read from / written to.",
@@ -2320,7 +2333,7 @@
                 "type": "null"
               }
             ],
-            "description": "``kind='health'`` only. Prior-refresh input address for the freshness / volume-trend panel. Ignored otherwise.",
+            "description": "``kind='health'`` only. Previous refresh to compare with: an address holding its CDM tables or its saved check results. Ignored otherwise.",
             "title": "Prev Input Address"
           },
           "sf_account": {
@@ -4071,6 +4084,18 @@
             ],
             "title": "Cdm"
           },
+          "cron": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cron expression (UTC) of a `cron` trigger.",
+            "title": "Cron"
+          },
           "description": {
             "default": "",
             "title": "Description",
@@ -4112,6 +4137,18 @@
             ],
             "description": "Data model the pipeline reads (see PipelineConfigDetail.input_cdm).",
             "title": "Input Cdm"
+          },
+          "interval_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Step of an `interval` trigger.",
+            "title": "Interval Minutes"
           },
           "kind": {
             "default": "etl",
@@ -5720,6 +5757,54 @@
             "title": "Batch Id",
             "type": "string"
           },
+          "config": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Saved pipeline the run was started from.",
+            "title": "Config"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the run ended (UTC).",
+            "title": "Ended At"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Engine the run uses.",
+            "title": "Engine"
+          },
+          "input_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Location the run reads.",
+            "title": "Input Address"
+          },
           "instance_id": {
             "anyOf": [
               {
@@ -5741,6 +5826,18 @@
               }
             ],
             "title": "Job Id"
+          },
+          "output_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Location the run writes.",
+            "title": "Output Address"
           },
           "path": {
             "anyOf": [
@@ -5801,6 +5898,18 @@
             "default": false,
             "title": "Report Available",
             "type": "boolean"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the worker started the run (UTC).",
+            "title": "Started At"
           },
           "status": {
             "description": "``NEW`` | ``PROCESSING`` | ``PROCESSED`` | ``ERROR``.",
@@ -8035,6 +8144,17 @@
       "WorkflowSummary": {
         "description": "Listing entry for the workflows index page.",
         "properties": {
+          "cron": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cron"
+          },
           "description": {
             "default": "",
             "title": "Description",
@@ -8056,6 +8176,17 @@
             "default": true,
             "title": "Enabled",
             "type": "boolean"
+          },
+          "interval_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Minutes"
           },
           "last_fired_at": {
             "anyOf": [
@@ -15647,13 +15778,13 @@
         ]
       }
     },
-    "/api/v1/report-sources": {
+    "/api/v1/report-results": {
       "get": {
-        "description": "Return a page of report sources, newest first (no rows).",
-        "operationId": "api_list_report_sources_api_v1_report_sources_get",
+        "description": "Group report sources by run, newest first; each template names its source.",
+        "operationId": "api_list_report_results_api_v1_report_results_get",
         "parameters": [
           {
-            "description": "health | analysis | run_summary | health_trend",
+            "description": "Only results holding this source kind.",
             "in": "query",
             "name": "kind",
             "required": false,
@@ -15666,7 +15797,110 @@
                   "type": "null"
                 }
               ],
-              "description": "health | analysis | run_summary | health_trend",
+              "description": "Only results holding this source kind.",
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "Only the result of this run.",
+            "in": "query",
+            "name": "instance_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the result of this run.",
+              "title": "Instance Id"
+            }
+          },
+          {
+            "description": "Words of the name, path or run id.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Words of the name, path or run id.",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api List Report Results Api V1 Report Results Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List results of finished runs, each with the report templates it can fill",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/api/v1/report-sources": {
+      "get": {
+        "description": "Return a page of report sources, newest first (no rows).",
+        "operationId": "api_list_report_sources_api_v1_report_sources_get",
+        "parameters": [
+          {
+            "description": "health | edc | analysis | run_summary | health_trend",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "health | edc | analysis | run_summary | health_trend",
               "title": "Kind"
             }
           },

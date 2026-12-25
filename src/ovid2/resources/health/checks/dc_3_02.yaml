@@ -2,24 +2,32 @@ id: "3.02"
 name: DC 3.02
 part: part3
 edc_table: Table IVB
-description: Too few procedure records with a known type per encounter
-operator: records_per_encounter
+description: >-
+  The average number of procedure records with known procedure types per
+  encounter is below threshold [0.75 for ambulatory (AV) encounters, 0.75 for
+  emergency department (ED) encounters, 1.00 for ED to inpatient (EI)
+  encounters, and 1.00 for inpatient (IP) encounters]
+operator: edc_ratio
 source_tables:
   - ENCOUNTER
   - PROCEDURES
 params:
-  child_table: PROCEDURES
-  type_column: PX_TYPE
-  min_per_type:
-    AV: 0.75
-    ED: 0.75
-    EI: 1.0
-    IP: 1.0
+  percent: false
+  items:
+    - {table: PROCEDURES, category: AV, threshold: 0.75, of: {d: PRO_L3_PXTYPE_ENCTYPE, c: AV, cv: PX_TYPE,
+        x: Populated}, over: {d: ENC_L3_ENCTYPE, t: ENCOUNTER, v: ENC_TYPE, s: RECORD_N, c: AV}}
+    - {table: PROCEDURES, category: ED, threshold: 0.75, of: {d: PRO_L3_PXTYPE_ENCTYPE, c: ED, cv: PX_TYPE,
+        x: Populated}, over: {d: ENC_L3_ENCTYPE, t: ENCOUNTER, v: ENC_TYPE, s: RECORD_N, c: ED}}
+    - {table: PROCEDURES, category: EI, threshold: 1.0, of: {d: PRO_L3_PXTYPE_ENCTYPE, c: EI, cv: PX_TYPE,
+        x: Populated}, over: {d: ENC_L3_ENCTYPE, t: ENCOUNTER, v: ENC_TYPE, s: RECORD_N, c: EI}}
+    - {table: PROCEDURES, category: IP, threshold: 1.0, of: {d: PRO_L3_PXTYPE_ENCTYPE, c: IP, cv: PX_TYPE,
+        x: Populated}, over: {d: ENC_L3_ENCTYPE, t: ENCOUNTER, v: ENC_TYPE, s: RECORD_N, c: IP}}
 metrics:
   - RECORDS_PER_ENCOUNTER
 exception_metrics:
   - RECORDS_PER_ENCOUNTER
-thresholds: {}
+thresholds:
+  records_per_encounter_lt: 1.0
 enabled: true
 severity: warning
 applies_to_cdms: [pcornet_7_0]
@@ -28,8 +36,8 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 3.02 (Table IVB): sufficient PROCEDURES records with a known PX_TYPE per
-  encounter (AV/ED at least 0.75; EI/IP at least 1.0).
+  DC 3.02 (Table IVB): procedure records with a known PX_TYPE per encounter,
+  for each encounter type that has encounters.
 doc_interpretation: >-
-  RECORDS_PER_ENCOUNTER below the per-type minimum (EXCEPTION) means procedure
-  capture is low for that encounter type.
+  RECORDS_PER_ENCOUNTER below the threshold of the encounter type (EXCEPTION)
+  means procedure data is thin for that setting.

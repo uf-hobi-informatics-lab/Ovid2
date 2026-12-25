@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 
@@ -241,13 +242,19 @@ def test_api_image_build_detail_404(web_client: object, isolated_xdg: Path) -> N
 
 @pytest.mark.unit
 def test_html_install_page(web_client: object, isolated_xdg: Path) -> None:
-    """``GET /install`` renders the wizard checklist."""
+    """``GET /install`` shows one line per step; only the next one is open."""
+    from ovid2.web.services import install_svc
+
     r = web_client.get("/install")  # type: ignore[attr-defined]
     assert r.status_code == 200
     body = r.text
-    assert "Install wizard" in body
-    assert "Bootstrap XDG tree" in body
-    assert "Snowflake credentials" in body
+    assert '<span class="page-name">Setup wizard</span>' in body
+    lines = re.findall(r'<details class="[^"]*pg-fold[^"]*"[^>]*>.*?</summary>', body, flags=re.S)
+    names = [name for key, name in install_svc.STEP_NAMES.items() if key != "done"]
+    assert len(lines) == len(names)
+    for line, name in zip(lines, names, strict=True):
+        assert name in line
+    assert sum(" open" in line.split(">", 1)[0] for line in lines) == 1
 
 
 @pytest.mark.unit

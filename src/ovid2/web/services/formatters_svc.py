@@ -24,12 +24,15 @@ import hashlib
 import importlib.resources as pkg_resources
 import json
 import logging
+import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
 import yaml
 
 from ovid2.web import db as web_db
+from ovid2.web import words
 from ovid2.web.models import (
     FormatterSpecDetail,
     FormatterValidationEntry,
@@ -43,6 +46,9 @@ from ovid2.web.services import pipelines_meta_svc
 logger = logging.getLogger(__name__)
 
 _SCHEMA_CACHE: dict[str, Any] = {}
+
+#: The columns a formatter can name (``projections`` in its schema).
+_COLUMN_RE = re.compile(r"[A-Z][A-Z0-9_]*")
 
 
 class FormatterError(ValueError):
@@ -166,7 +172,7 @@ def validate_pipeline(pipeline: str) -> FormatterValidationReport:
                         table=table,
                         source_kind="yaml",
                         status="error",
-                        message=f"YAML parse error: {exc}",
+                        message=words.yaml_problem(exc),
                     )
                 )
                 continue
@@ -178,7 +184,7 @@ def validate_pipeline(pipeline: str) -> FormatterValidationReport:
                         table=table,
                         source_kind="yaml",
                         status="error",
-                        message=exc.message,
+                        message=words.schema_problem(exc),
                     )
                 )
                 continue
@@ -215,14 +221,30 @@ def _hash_text(text: str) -> str:
 
 def _validate_table_name(table: str) -> None:
     """Reject spec names that could escape the ``formatters/`` directory."""
-    if not table:
-        raise FormatterError("Table name is required.")
-    if not all(c.isalnum() or c in "-_." for c in table):
-        raise FormatterError(
-            f"Invalid table name '{table}'. Use letters, digits, '-', '_', '.' only."
-        )
-    if table.startswith("."):
-        raise FormatterError(f"Table name '{table}' is reserved.")
+    if problem := words.name_problem(table, "table"):
+        raise FormatterError(problem)
+
+
+def start_text(table: str, columns: Sequence[str]) -> str:
+    """Return the text a new formatter starts with; it can be saved as it is.
+
+    Args:
+        table: The table it makes.
+        columns: The table's columns in the data model. Each one is taken
+            from the input column of the same name; a few cannot be named in
+            a formatter (``ICD-O-3``) and are left out.
+    """
+    names = [c.upper() for c in columns if _COLUMN_RE.fullmatch(c.upper())]
+    return yaml.safe_dump(
+        {
+            "v": 1,
+            "formatter": table,
+            "adapter": "source_passthrough",
+            "sources": {"main": {"glob": f"*{table}*.csv"}},
+            "projections": {name: name.lower() for name in names or ("ID",)},
+        },
+        sort_keys=False,
+    )
 
 
 def save_formatter(
@@ -231,6 +253,7 @@ def save_formatter(
     payload: FormatterWrite,
     *,
     actor: str = "web",
+    create_only: bool = False,
 ) -> WriteResult:
     """Create or update a formatter YAML spec.
 
@@ -244,6 +267,7 @@ def save_formatter(
         table: Table stem.
         payload: Parsed :class:`FormatterWrite` from the client.
         actor: Audit label.
+        create_only: Refuse when the package already has one for the table.
 
     Returns:
         :class:`WriteResult` describing the change.
@@ -256,26 +280,30 @@ def save_formatter(
     _validate_table_name(table)
     directory = _formatters_dir(pipeline)
     if directory is None:
-        raise FormatterError(f"Pipeline '{pipeline}' has no formatters/ directory.")
+        raise FormatterError(f"Package '{pipeline}' has no formatters folder.")
 
     py_path = directory / f"{table}.py"
     if py_path.is_file():
         raise FormatterError(
-            f"Refusing to overwrite Python-dict spec {py_path}. Edit on disk per AGENTS.md."
+            f"The formatter of '{table}' is written in Python. Change it in the file: {py_path}"
         )
+    if create_only and get_formatter(pipeline, table) is not None:
+        raise FormatterError(f"Package '{pipeline}' already has a formatter for '{table}'.")
 
     try:
         parsed = yaml.safe_load(payload.raw_text)
     except yaml.YAMLError as exc:
-        raise FormatterError(f"YAML parse error: {exc}") from exc
+        raise FormatterError(words.yaml_problem(exc)) from exc
     if not isinstance(parsed, dict):
-        raise FormatterError("Formatter YAML must be a mapping at the top level.")
+        raise FormatterError(
+            "The text must be lines with a name, a colon and a value, for example v: 1."
+        )
 
     schema = _load_schema()
     try:
         jsonschema.validate(parsed, schema)
     except jsonschema.ValidationError as exc:
-        raise FormatterError(f"Schema validation failed: {exc.message}") from exc
+        raise FormatterError(words.schema_problem(exc)) from exc
 
     # Prefer the existing extension; default to `.yaml` for new files.
     existing = directory / f"{table}.yaml"
@@ -326,11 +354,13 @@ def delete_formatter(
     _validate_table_name(table)
     directory = _formatters_dir(pipeline)
     if directory is None:
-        raise FormatterError(f"Pipeline '{pipeline}' has no formatters/ directory.")
+        raise FormatterError(f"Package '{pipeline}' has no formatters folder.")
 
     py_path = directory / f"{table}.py"
     if py_path.is_file():
-        raise FormatterError(f"Refusing to delete Python-dict spec {py_path}. Edit on disk.")
+        raise FormatterError(
+            f"The formatter of '{table}' is written in Python. Delete the file: {py_path}"
+        )
 
     target: Path | None = None
     for suffix in (".yaml", ".yml"):
@@ -339,7 +369,7 @@ def delete_formatter(
             target = candidate
             break
     if target is None:
-        raise FormatterError(f"Formatter '{pipeline}/{table}' not found.")
+        raise FormatterError(f"Package '{pipeline}' has no formatter for '{table}'.")
 
     before_hash = _hash_text(target.read_text(encoding="utf-8"))
     target.unlink()

@@ -1,74 +1,63 @@
 {% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% import "_page.html" as page with context %}
+{% import "_cards.html" as cards with context %}
 {% block title %}Locations &mdash; Ovid2{% endblock %}
 {% block content %}
-{% import "_icons.html" as icons %}
-{% import "_cards.html" as cards with context %}
 {#
-  Locations (saved addresses) — the second tab of the Storage hub. A
-  location is a storage account plus the exact place a run reads its
-  input from or writes its output to. Most are created for you by the
-  shared location picker; this page lists, tests and edits them.
+  Locations (saved addresses) — a list page (rule U4), the second Storage tab.
+
+  A location is a storage account plus the exact place a run reads its input
+  from or writes its output to. Most are made by the location picker. A row
+  is tested through its storage account (static/card_tests.js).
 #}
-<section class="page pl-page">
-  {% set has_connection_addresses = addresses | selectattr('connection') | list | length > 0 %}
+{% set can_browse = has_cap(request, "view_pipeline_data") %}
+{% set testable = addresses | selectattr("connection") | list | length > 0 %}
+<section class="page">
   {% call cards.header("Storage", new_url="/addresses/new", new_label="New location",
-                       help_text="A location is a storage account plus the exact folder, or DATABASE/SCHEMA, a run reads its input from or writes its output to. The location picker creates them for you.",
+                       help_text="A location is a storage account plus the exact folder, or DATABASE/SCHEMA, a run reads its input from or writes its output to. Choosing an input or an output in a pipeline makes one for you.",
                        help_label="What is a location?") %}
-    {% if has_connection_addresses %}
-      <button type="button" id="test-all-btn" class="button small"
-              data-test-all="addresses" data-assistant-control="test-all" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }} Test all</button>
+    {% if testable %}
+    <button type="button" class="button" id="test-all-btn" data-test-all="addresses"
+            data-assistant-control="test-all" data-assistant-control-kind="probe">{{ icons.icon("activity", size=16) }} Test all</button>
     {% endif %}
   {% endcall %}
   {% include "_storage_tabs.html" %}
 
   {% if addresses %}
-    {% set n_legacy = addresses | rejectattr('connection') | list | length %}
-    {% set n_accounts = addresses | selectattr('connection') | map(attribute='connection') | unique | list | length %}
-    {{ cards.stats([
-      {"icon": "folder", "value": addresses | length, "label": "locations", "tone": "total"},
-      {"icon": "database", "value": n_accounts, "label": "storage accounts"},
-    ] + ([{"icon": "clock", "value": n_legacy, "label": "legacy", "tone": "warn"}] if n_legacy else []),
-    label="Location summary") }}
-    {{ cards.filter("Filter locations…") }}
-    <div id="test-all-summary" class="flash" hidden></div>
-    <div class="pl-grid">
+    {{ cards.bar(addresses | length | plural("location"), placeholder="Search locations") }}
+    {% call cards.rows("Locations") %}
       {% for a in addresses %}
-        {% set attrs = 'data-address-row="' ~ a.name ~ '" data-connection="' ~ (a.connection or '') ~ '"' %}
-        {% call cards.card(a.name, href="/addresses/" ~ a.name, icon="folder", sub=a.src_name, attrs=attrs) %}
-          <div class="pl-flow" aria-label="Location {{ a.name }}">
-            {% if a.connection %}
-              {{ cards.node("database", a.connection, title="Storage account", primary=True, href="/connections/" ~ a.connection) }}
-            {% else %}
-              {{ cards.node("database", "legacy", title="Legacy pre-W7 address. Run 'ovid2 tools migrate-addresses' to convert.", open=True) }}
+        {% set shown = a.name | location %}
+        {% set where = a.name | location_path %}
+        {% set old %}{{ page.badge("Old format", "severity-warning", {"title": "Convert it with: ovid2 tools migrate-addresses"}) }}{% endset %}
+        {% call cards.row(shown, href="/addresses/" ~ a.name, sub=where if where != shown else "",
+                          meta=types.get(a.connection, "") | type_name,
+                          badge=cards.test_result(a.name) if a.connection else old,
+                          attrs={"data-address-row": a.name, "data-connection": a.connection or ""}) %}
+          {% if a.connection %}
+          <button type="button" class="icon-button is-main" title="Test" aria-label="Test {{ shown }}"
+                  data-test-address="{{ a.name }}" data-connection="{{ a.connection }}" data-assistant-control="test-address"
+                  data-assistant-item="{{ a.name }}" data-assistant-control-kind="probe">{{ icons.icon("activity", size=18) }}</button>
+          {% endif %}
+          <a href="/addresses/{{ a.name }}/edit" class="icon-button" title="Edit"
+             aria-label="Edit {{ shown }}">{{ icons.icon("edit", size=18) }}</a>
+          {% call page.menu("More for " ~ shown, item=a.name) %}
+            {% if a.connection and can_browse %}
+            {{ page.menu_link("Browse in Data Space", "/dataspace" ~ (where | urlencode), "folder-open") }}
             {% endif %}
-            {{ cards.link() }}
-            {{ cards.node("folder-open", "/" ~ where.get(a.name, a.name), title="Data Space path (config file: " ~ a.path ~ ")") }}
-          </div>
-          <footer class="pl-card-foot">
-            <span class="pl-result" data-test-cell="{{ a.name }}"><span class="small muted">&mdash;</span></span>
-            <div class="row-actions pl-actions">
-              {% if a.connection %}
-                <button type="button" class="icon-button pl-run" title="Test" aria-label="Test {{ a.name }}"
-                        data-test-address="{{ a.name }}" data-connection="{{ a.connection }}" data-assistant-control="test-address" data-assistant-item="{{ a.name }}" data-assistant-control-kind="probe">{{ icons.icon("activity", size=15) }}</button>
-              {% endif %}
-              <a href="/addresses/{{ a.name }}/edit" class="icon-button" title="Edit" aria-label="Edit {{ a.name }}">{{ icons.icon("edit", size=15) }}</a>
-              <form action="/addresses/{{ a.name }}/delete" method="post" class="pl-inline-form"
-                    onsubmit="return confirm('Delete location {{ a.name }}?')">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="icon-button danger" title="Delete" aria-label="Delete {{ a.name }}">{{ icons.icon("trash", size=15) }}</button>
-              </form>
-            </div>
-          </footer>
+            {{ page.menu_post("Delete", "/addresses/" ~ a.name ~ "/delete", "trash",
+                              confirm="Delete location " ~ shown ~ "?", danger=True) }}
+          {% endcall %}
         {% endcall %}
       {% endfor %}
-    </div>
+    {% endcall %}
   {% else %}
-    {{ cards.empty("No saved locations yet", art=("database", "folder", "table"),
-                   new_url="/addresses/new", new_label="New location",
-                   help_text="Locations are created automatically when you pick an input or output on a run, a pipeline or a workflow step.") }}
+    {{ cards.empty("No saved locations yet", new_url="/addresses/new", new_label="New location",
+                   help_text="Choosing an input or an output in a pipeline, a run or a workflow step makes a location for you.") }}
   {% endif %}
 </section>
-{% if has_connection_addresses %}
+{% if testable %}
 <script src="/static/card_tests.js" defer></script>
 {% endif %}
 {% endblock %}

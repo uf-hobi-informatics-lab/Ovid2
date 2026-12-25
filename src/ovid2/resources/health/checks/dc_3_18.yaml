@@ -2,20 +2,25 @@ id: "3.18"
 name: DC 3.18
 part: part3
 edc_table: Table IB
-description: Fewer than 80% of address records have ADDRESS_ZIP5 and COUNTY_FIPS populated
-operator: field_completeness
+description: >-
+  Less than 80% of patients with a face-to-face visit in the past 5 years have
+  ADDRESS_ZIP5 and COUNTY_FIPS address data for their current physical
+  addresses
+operator: edc_ratio
 source_tables:
+  - ENCOUNTER
   - LDS_ADDRESS_HISTORY
 params:
-  fields:
-    - {table: LDS_ADDRESS_HISTORY, column: ADDRESS_ZIP5}
-    - {table: LDS_ADDRESS_HISTORY, column: ADDRESS_COUNTY}
+  cohorts: true
+  items:
+    - {table: LDS_ADDRESS_HISTORY, field: ADDRESS_ZIP5 and COUNTY_FIPS, of: {d: XTBL_L3_CFIPSZIP_5Y,
+        v: ADDRESS_ZIP5 and COUNTY_FIPS, s: DISTINCT_PATID_N}, over: {d: ENC_L3_DASH2, c: 5 yrs, s: DISTINCT_PATID_N}}
 metrics:
-  - MISSING_PCT
+  - PATIENT_COVERAGE_PCT
 exception_metrics:
-  - MISSING_PCT
+  - PATIENT_COVERAGE_PCT
 thresholds:
-  missing_pct_ge: 20.0
+  coverage_pct_lt: 80.0
 enabled: true
 severity: warning
 applies_to_cdms: [pcornet_7_0]
@@ -24,8 +29,8 @@ remediation:
     Investigate the source extract for the listed tables; this check has no
     automatic fixer.
 doc_summary: >-
-  DC 3.18 (Table IB): geocode completeness - ADDRESS_ZIP5 and county/FIPS are
-  populated for at least 80% of address records (missing rate below 20%).
+  DC 3.18 (Table IB): the share of patients seen face to face in the past 5
+  years whose current address has both a ZIP code and a county.
 doc_interpretation: >-
-  MISSING_PCT at or above 20% (EXCEPTION) means geocoding inputs are largely
-  absent, blocking neighbourhood-level linkage.
+  PATIENT_COVERAGE_PCT below 80%, or no such patient at all (EXCEPTION), means
+  many patients cannot be placed on a map.

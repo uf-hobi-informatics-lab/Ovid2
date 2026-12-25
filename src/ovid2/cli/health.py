@@ -23,6 +23,7 @@ import argparse
 import logging
 import os
 import sys
+from datetime import date
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -116,7 +117,16 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
     parser.add_argument(
         "--prev_input_address",
         default=None,
-        help="Prior-refresh input address for the freshness / volume-trend panel.",
+        help="Previous refresh to compare with: an address holding its CDM "
+        "tables, or the results of its own checks run (dcq_characterization).",
+    )
+    parser.add_argument(
+        "--as_of",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="Query date of the run (default: today). Sets the 10-year "
+        "lookback, the recent months and the age of the patients; give the "
+        "date of an official EDC report to compare with it.",
     )
     parser.add_argument("--engine", default="pyspark", help="Compute engine (default: pyspark).")
     parser.add_argument(
@@ -347,12 +357,20 @@ def _run_container_mode(args: argparse.Namespace) -> int:
     from ovid2.transformations.quality.runner import (
         HealthCheckRunner,
         all_candidate_tables,
+        characterization_of,
         select_health_specs,
         side_candidate_tables,
     )
 
     pipeline = args.pipeline
     batch_id = args.batch_id
+
+    as_of = getattr(args, "as_of", None)
+    try:
+        run_date = date.fromisoformat(as_of) if as_of else None
+    except ValueError:
+        print(f"error: --as_of must be YYYY-MM-DD, not {as_of!r}", file=sys.stderr)
+        return 2
 
     parts_arg = args.parts
     if parts_arg == ["all"] or parts_arg == "all":
@@ -441,9 +459,10 @@ def _run_container_mode(args: argparse.Namespace) -> int:
     engine.prepare_workspace(fallback_dbs)
 
     # Overwrite gate: the output is the exact write location. Health only
-    # writes its ``dcq_results`` table (often next to the CDM tables it
-    # reads), so only an existing ``dcq_results`` needs ``--overwrite``.
+    # writes its own results tables (often next to the CDM tables it reads),
+    # so only an existing one needs ``--overwrite``.
     from ovid2.drivers.overwrite import OutputNotEmptyError, assert_output_writable
+    from ovid2.run_kinds import HEALTH_OUTPUT_TABLES
 
     try:
         _out_conn = getattr(args, "output_connection", None)
@@ -459,7 +478,7 @@ def _run_container_mode(args: argparse.Namespace) -> int:
             overwrite=bool(getattr(args, "overwrite", False)),
             driver=_out_driver,
             pipeline=pipeline,
-            only_tables=["dcq_results"],
+            only_tables=list(HEALTH_OUTPUT_TABLES),
         )
     except OutputNotEmptyError as exc:
         print(f"[ovid2] ERROR {exc}", file=sys.stderr)
@@ -501,19 +520,22 @@ def _run_container_mode(args: argparse.Namespace) -> int:
         batch_id=batch_id,
         instance_id=instance_id,
         event_bus=bus,
+        run_date=run_date,
         engine=engine,
         reference_reader=local_file_reader(engine, pipeline=pipeline, batch_id=batch_id),
     )
 
     failures = 0
     try:
-        candidates = all_candidate_tables(specs, cdm_name)
+        whole = characterization_of([s for s in specs if s.applies_to(cdm_name)])
+        candidates = all_candidate_tables(specs, cdm_name, whole)
         available = runner.register_input_tables(input_address, candidates)
         available |= runner.register_side_tables(
             input_address, side_candidate_tables(specs, cdm_name)
         )
 
         prior_tables: dict[str, object] = {}
+        prior_facts = None
         prev_name = getattr(args, "prev_input_address", None)
         if prev_name:
             prev_address: Any
@@ -527,25 +549,36 @@ def _run_container_mode(args: argparse.Namespace) -> int:
                 prev_address = load_address(
                     prev_name, sf_overrides=sf_overrides, pipeline=pipeline, cdm_name=cdm_name
                 )
+            prior_facts = runner.read_prior_characterization(prev_address)
             prior_tables = runner.register_prior_tables(prev_address, candidates)
 
-        outcomes = runner.run(specs, available_tables=available, prior_tables=prior_tables)
+        outcomes = runner.run(
+            specs,
+            available_tables=available,
+            prior_tables=prior_tables,
+            prior_characterization=prior_facts,
+            characterization=whole,
+        )
         failures = sum(1 for o in outcomes if o.status == "error")
 
-        # Durable results table -> output storage account.
-        results_uri: str | None = None
-        try:
-            results_df = runner.build_results_dataframe(outcomes)
-            if staged:
-                engine.get_stager().persist(
-                    results_df, output_address, pipeline, batch_id, "dcq_results"
-                )
-            else:
-                output_address.write(results_df, session, pipeline, batch_id, "dcq_results")
-            results_uri = f"{output_desc}:dcq_results"
-        except Exception as exc:
-            logger.exception("health: results table write failed: %s", exc)
-            print(f"[ovid2] WARNING results write failed: {exc}", file=sys.stderr)
+        # Durable results tables -> output storage account.
+        def _save(frame: Any, table: str) -> str | None:
+            try:
+                if staged:
+                    engine.get_stager().persist(frame, output_address, pipeline, batch_id, table)
+                else:
+                    output_address.write(frame, session, pipeline, batch_id, table)
+            except Exception as exc:
+                logger.exception("health: %s write failed: %s", table, exc)
+                print(f"[ovid2] WARNING {table} write failed: {exc}", file=sys.stderr)
+                return None
+            return f"{output_desc}:{table}"
+
+        results_table, facts_table = HEALTH_OUTPUT_TABLES
+        results_uri = _save(runner.build_results_dataframe(outcomes), results_table)
+        facts_df = runner.build_characterization_dataframe()
+        if facts_df is not None:
+            _save(facts_df, facts_table)
 
         # JSON report artifact -> work dir (web viewer reads this).
         report = report_mod.build_report(
@@ -557,6 +590,7 @@ def _run_container_mode(args: argparse.Namespace) -> int:
             output_address=output_desc,
             outcomes=outcomes,
             results_uri=results_uri,
+            characterization=runner.characterization,
         )
         report_mod.write_report(report_mod.report_path(WORK_DIR, instance_id), report)
 
